@@ -25,3 +25,7 @@ var JWKSPrefetchFailure = newEvent("jwks.prefetch.failure")
 // JWKSALBKeyFailure is emitted when fetching an ALB OIDC public key fails
 // (Error).
 var JWKSALBKeyFailure = newEvent("jwks.alb_key.failure")
+
+// JWKSALBKeyRateLimited is emitted when an ALB public key download is rate-limited
+// (Warn).
+var JWKSALBKeyRateLimited = newEvent("jwks.alb_key.rate_limited")

@@ -702,7 +702,7 @@ func TestSelfExtractorFallsBackWhenNoConfigPinned(t *testing.T) {
 	}
 }
 
-func TestALBKeyCache_GetDropsExpiredEntry(t *testing.T) {
+func TestALBKeyCache_GetReportsExpiredEntryStale(t *testing.T) {
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	c := albKeyCache{entries: map[string]albKeyCacheEntry{
@@ -712,11 +712,12 @@ func TestALBKeyCache_GetDropsExpiredEntry(t *testing.T) {
 
 	_, ok := c.get("live")
 	assert.True(t, ok)
-	_, ok = c.get("expired")
+	key, ok := c.get("expired")
 	assert.False(t, ok)
-	assert.NotContains(t, c.entries, "expired")
-	_, ok = c.get("absent")
+	assert.Same(t, &priv.PublicKey, key)
+	key, ok = c.get("absent")
 	assert.False(t, ok)
+	assert.Nil(t, key)
 }
 
 func TestALBKeyCache_ConcurrentGetSet(t *testing.T) {

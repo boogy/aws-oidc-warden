@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,6 +36,7 @@ type albKeyCache struct {
 	mu       sync.RWMutex
 	entries  map[string]albKeyCacheEntry
 	failures map[string]albKeyFailure
+	fetchTAT time.Time
 	now      func() time.Time
 }
 
@@ -50,10 +52,40 @@ type albKeyCacheEntry struct {
 
 const albKeyCacheTTL = 5 * time.Minute
 
+// albKeyStaleTTL is how long past expiry a key may still be served when its refetch is rate-limited.
+const albKeyStaleTTL = albKeyCacheTTL
+
 const albKeyFailureTTL = jwksFailureMemoTTL
 
 // maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap drops expired entries, then clears that map if still full.
 const maxALBKeyCacheEntries = 128
+
+// albKeyFetchInterval and albKeyFetchBurst bound key downloads across all kids, since the kid is unverified.
+const (
+	albKeyFetchInterval = 2 * time.Second
+	albKeyFetchBurst    = 8
+)
+
+var (
+	errALBKeyFetchLimited = errors.New("ALB public key fetch rate limited")
+	errALBKeyNotServed    = errors.New("ALB key endpoint no longer serves this kid")
+)
+
+// allowFetch reports whether a key download may start now (GCRA token bucket).
+func (c *albKeyCache) allowFetch() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.clock()
+	tat := c.fetchTAT
+	if tat.Before(now) {
+		tat = now
+	}
+	if tat.Sub(now) > (albKeyFetchBurst-1)*albKeyFetchInterval {
+		return false
+	}
+	c.fetchTAT = tat.Add(albKeyFetchInterval)
+	return true
+}
 
 func (c *albKeyCache) clock() time.Time {
 	if c.now != nil {
@@ -62,25 +94,16 @@ func (c *albKeyCache) clock() time.Time {
 	return time.Now()
 }
 
+// get returns the cached key for kid, if not past albKeyStaleTTL, and whether it is still fresh.
 func (c *albKeyCache) get(kid string) (*ecdsa.PublicKey, bool) {
 	now := c.clock()
 	c.mu.RLock()
+	defer c.mu.RUnlock()
 	e, ok := c.entries[kid]
-	c.mu.RUnlock()
-	if !ok {
+	if !ok || now.After(e.expiresAt.Add(albKeyStaleTTL)) {
 		return nil, false
 	}
-	if !now.After(e.expiresAt) {
-		return e.key, true
-	}
-
-	// Drop the expired entry unless a concurrent set already replaced it.
-	c.mu.Lock()
-	if cur, ok := c.entries[kid]; ok && now.After(cur.expiresAt) {
-		delete(c.entries, kid)
-	}
-	c.mu.Unlock()
-	return nil, false
+	return e.key, !now.After(e.expiresAt)
 }
 
 func (c *albKeyCache) set(kid string, key *ecdsa.PublicKey) {
@@ -124,6 +147,9 @@ func (c *albKeyCache) fail(kid string, err error) {
 		}
 	}
 	c.failures[kid] = albKeyFailure{err: err, expiresAt: now.Add(albKeyFailureTTL)}
+	if errors.Is(err, errALBKeyNotServed) {
+		delete(c.entries, kid)
+	}
 }
 
 // ALBExtractor verifies the ALB-signed x-amzn-oidc-data JWT (ES256) and
@@ -277,11 +303,20 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 	// Detached so one caller's cancellation can't fail, or memoize a failure for, the others sharing the flight.
 	flightCtx := context.WithoutCancel(ctx)
 	ch := a.keyFlight.DoChan(kid, func() (any, error) {
-		if key, ok := a.keyCache.get(kid); ok {
-			return key, nil
+		stale, fresh := a.keyCache.get(kid)
+		if fresh {
+			return stale, nil
 		}
 		if err := a.keyCache.failed(kid); err != nil {
 			return nil, err
+		}
+		if !a.keyCache.allowFetch() {
+			if stale != nil {
+				return stale, nil
+			}
+			logevent.Warn(flightCtx, nil, logevent.JWKSALBKeyRateLimited, "ALB public key download rate-limited; denying token",
+				slog.String("kid", kid), slog.String("region", region))
+			return nil, errALBKeyFetchLimited
 		}
 		key, err := a.downloadPublicKey(flightCtx, keyURL, region, kid)
 		if err != nil {
@@ -319,6 +354,9 @@ func (a *ALBExtractor) downloadPublicKey(ctx context.Context, keyURL, region, ki
 	}()
 
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden {
+			return nil, fmt.Errorf("%w: HTTP %d for kid %q", errALBKeyNotServed, resp.StatusCode, kid)
+		}
 		return nil, fmt.Errorf("ALB key endpoint returned HTTP %d for kid %q", resp.StatusCode, kid)
 	}
 
