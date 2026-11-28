@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"strings"
@@ -51,7 +52,7 @@ const albKeyCacheTTL = 5 * time.Minute
 
 const albKeyFailureTTL = jwksFailureMemoTTL
 
-// maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap clears that map.
+// maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap drops expired entries, then clears that map if still full.
 const maxALBKeyCacheEntries = 128
 
 func (c *albKeyCache) clock() time.Time {
@@ -88,10 +89,14 @@ func (c *albKeyCache) set(kid string, key *ecdsa.PublicKey) {
 	if c.entries == nil {
 		c.entries = make(map[string]albKeyCacheEntry)
 	}
+	now := c.clock()
 	if _, exists := c.entries[kid]; !exists && len(c.entries) >= maxALBKeyCacheEntries {
-		c.entries = make(map[string]albKeyCacheEntry)
+		maps.DeleteFunc(c.entries, func(_ string, e albKeyCacheEntry) bool { return now.After(e.expiresAt) })
+		if len(c.entries) >= maxALBKeyCacheEntries {
+			c.entries = make(map[string]albKeyCacheEntry)
+		}
 	}
-	c.entries[kid] = albKeyCacheEntry{key: key, expiresAt: c.clock().Add(albKeyCacheTTL)}
+	c.entries[kid] = albKeyCacheEntry{key: key, expiresAt: now.Add(albKeyCacheTTL)}
 	delete(c.failures, kid)
 }
 
@@ -111,10 +116,14 @@ func (c *albKeyCache) fail(kid string, err error) {
 	if c.failures == nil {
 		c.failures = make(map[string]albKeyFailure)
 	}
+	now := c.clock()
 	if _, exists := c.failures[kid]; !exists && len(c.failures) >= maxALBKeyCacheEntries {
-		c.failures = make(map[string]albKeyFailure)
+		maps.DeleteFunc(c.failures, func(_ string, f albKeyFailure) bool { return !now.Before(f.expiresAt) })
+		if len(c.failures) >= maxALBKeyCacheEntries {
+			c.failures = make(map[string]albKeyFailure)
+		}
 	}
-	c.failures[kid] = albKeyFailure{err: err, expiresAt: c.clock().Add(albKeyFailureTTL)}
+	c.failures[kid] = albKeyFailure{err: err, expiresAt: now.Add(albKeyFailureTTL)}
 }
 
 // ALBExtractor verifies the ALB-signed x-amzn-oidc-data JWT (ES256) and
