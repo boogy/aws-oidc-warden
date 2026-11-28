@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 func newTestKeyPEM(t *testing.T) (*ecdsa.PrivateKey, []byte) {
@@ -139,26 +140,37 @@ func TestALBKeyFetchRateLimitedAcrossKids(t *testing.T) {
 	}
 }
 
-func TestALBKeyFetchStaleKeyWhenRateLimited(t *testing.T) {
+func TestALBKeyFetchKnownKidRefreshDespiteDrainedBudget(t *testing.T) {
 	tests := []struct {
-		name      string
-		advance   time.Duration
-		retired   bool
-		wantStale bool
+		name         string
+		verified     bool
+		advance      time.Duration
+		refetchCode  int
+		wantDownload bool
+		wantErr      error
 	}{
-		{"expired key served within the stale window", albKeyCacheTTL + time.Second, false, true},
-		{"key past the stale window not served", albKeyCacheTTL + albKeyStaleTTL + time.Second, false, false},
-		{"key the endpoint stopped serving not served", albKeyCacheTTL + time.Second, true, false},
+		{"verified expired key refetched outside the drained budget", true, albKeyCacheTTL + time.Second, http.StatusOK, true, nil},
+		{"verified key idle past the stale window refetched", true, albKeyCacheTTL + albKeyStaleTTL + time.Second, http.StatusOK, true, nil},
+		{"verified expired key served on a transient refetch failure", true, albKeyCacheTTL + time.Second, http.StatusServiceUnavailable, true, nil},
+		{"verified key the endpoint 404s denied", true, albKeyCacheTTL + time.Second, http.StatusNotFound, true, errALBKeyNotServed},
+		{"verified key the endpoint 403s denied", true, albKeyCacheTTL + time.Second, http.StatusForbidden, true, errALBKeyNotServed},
+		{"unverified expired key served stale without a download", false, albKeyCacheTTL + time.Second, http.StatusOK, false, nil},
+		{"unverified key past the stale window rate-limited", false, albKeyCacheTTL + albKeyStaleTTL + time.Second, http.StatusOK, false, errALBKeyFetchLimited},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, pubPEM := newTestKeyPEM(t)
 			var hits atomic.Int32
-			var retired atomic.Bool
+			var code atomic.Int32
+			code.Store(http.StatusOK)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits.Add(1)
-				if r.URL.Path != "/real" || retired.Load() {
+				if r.URL.Path != "/real" {
 					http.NotFound(w, r)
+					return
+				}
+				if c := int(code.Load()); c != http.StatusOK {
+					w.WriteHeader(c)
 					return
 				}
 				_, _ = w.Write(pubPEM)
@@ -175,26 +187,26 @@ func TestALBKeyFetchStaleKeyWhenRateLimited(t *testing.T) {
 			if err != nil {
 				t.Fatalf("first fetch of the real kid: %v", err)
 			}
-			now = now.Add(tt.advance)
-			if tt.retired {
-				retired.Store(true)
-				if _, err := a.fetchPublicKey(ctx, "us-east-1", "real"); err == nil {
-					t.Fatal("refetch of a retired kid succeeded")
-				}
-				now = now.Add(albKeyFailureTTL)
+			if tt.verified {
+				a.keyCache.verify("real", want)
 			}
+			now = now.Add(tt.advance)
 			for i := range albKeyFetchBurst {
 				_, _ = a.fetchPublicKey(ctx, "us-east-1", fmt.Sprintf("forged-%d", i))
 			}
+			code.Store(int32(tt.refetchCode))
 			before := hits.Load()
 
 			got, err := a.fetchPublicKey(ctx, "us-east-1", "real")
-			if hits.Load() != before {
-				t.Fatal("rate-limited lookup downloaded the key")
+			if downloaded := hits.Load() != before; downloaded != tt.wantDownload {
+				t.Fatalf("downloaded = %v, want %v", downloaded, tt.wantDownload)
 			}
-			if !tt.wantStale {
-				if !errors.Is(err, errALBKeyFetchLimited) {
-					t.Fatalf("err = %v, want errALBKeyFetchLimited", err)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
+				}
+				if _, err := a.fetchPublicKey(ctx, "us-east-1", "real"); !errors.Is(err, tt.wantErr) {
+					t.Fatalf("second lookup err = %v, want %v", err, tt.wantErr)
 				}
 				return
 			}
@@ -202,7 +214,14 @@ func TestALBKeyFetchStaleKeyWhenRateLimited(t *testing.T) {
 				t.Fatalf("real kid denied while forged kids drained the fetch budget: %v", err)
 			}
 			if !got.Equal(want) {
-				t.Fatal("rate-limited lookup returned a different key")
+				t.Fatal("lookup returned a different key")
+			}
+			before = hits.Load()
+			if _, err := a.fetchPublicKey(ctx, "us-east-1", "real"); err != nil {
+				t.Fatalf("second lookup denied: %v", err)
+			}
+			if hits.Load() != before {
+				t.Fatal("second lookup downloaded the key again")
 			}
 		})
 	}
@@ -337,4 +356,91 @@ func TestALBKeyFetchCallerCancelDoesNotFailSharedFetch(t *testing.T) {
 			t.Fatalf("fetches = %d, want 1", got)
 		}
 	})
+}
+
+func TestALBExtractMarksKidVerifiedOnlyOnValidSignature(t *testing.T) {
+	const signer = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/test/abc"
+	tests := []struct {
+		name         string
+		forged       bool
+		wantVerified bool
+	}{
+		{"valid signature marks the kid verified", false, true},
+		{"signature from another key leaves the kid unverified", true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			priv, pubPEM := newTestKeyPEM(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(pubPEM) }))
+			defer srv.Close()
+			leeway := 30 * time.Second
+			cfg := &config.Config{
+				Issuers: []config.IssuerConfig{{Issuer: "https://token.actions.githubusercontent.com", Provider: "github",
+					Audiences: []string{"sts.amazonaws.com"}, RequiredClaims: []string{"repository"}}},
+				RoleSessionName: "test",
+				JWTLeeway:       &leeway,
+				JWTValidation:   config.JWTValidation{ALBExpectedSigner: signer},
+			}
+			a := NewALBExtractor(config.NewStaticProvider(cfg), WithALBKeyEndpoint(srv.URL+"/%s"), WithALBHTTPClient(srv.Client()))
+
+			signKey := priv
+			if tt.forged {
+				signKey, _ = newTestKeyPEM(t)
+			}
+			tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
+				"iss": "https://token.actions.githubusercontent.com", "sub": "repo:org/repo:ref:refs/heads/main",
+				"aud": "sts.amazonaws.com", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
+				"repository": "org/repo",
+			})
+			tok.Header["kid"] = "real"
+			tok.Header["signer"] = signer
+			signed, err := tok.SignedString(signKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = a.Extract(context.Background(), ExtractionInput{ALBOIDCData: signed, AWSRegion: "us-east-1"})
+			if (err == nil) != tt.wantVerified {
+				t.Fatalf("Extract err = %v", err)
+			}
+			if got := a.keyCache.isVerified("real"); got != tt.wantVerified {
+				t.Fatalf("verified = %v, want %v", got, tt.wantVerified)
+			}
+		})
+	}
+}
+
+func TestALBKeyCacheVerifiedKidSurvivesCapAndRefresh(t *testing.T) {
+	priv, _ := newTestKeyPEM(t)
+	other, _ := newTestKeyPEM(t)
+	tests := []struct {
+		name         string
+		advance      time.Duration
+		refreshKey   *ecdsa.PublicKey
+		wantVerified bool
+	}{
+		{"verified kid kept when unverified kids fill the cap", 0, nil, true},
+		{"expired verified kid kept when unverified kids fill the cap", albKeyCacheTTL + albKeyStaleTTL + time.Second, nil, true},
+		{"refresh with the same key keeps verified", 0, &priv.PublicKey, true},
+		{"refresh with a different key drops verified", 0, &other.PublicKey, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c albKeyCache
+			now := time.Unix(1_700_000_000, 0)
+			c.now = func() time.Time { return now }
+			c.set("real", &priv.PublicKey)
+			c.verify("real", &priv.PublicKey)
+			now = now.Add(tt.advance)
+			if tt.refreshKey != nil {
+				c.set("real", tt.refreshKey)
+			} else {
+				for i := range maxALBKeyCacheEntries {
+					c.set(fmt.Sprintf("foreign-%d", i), &other.PublicKey)
+				}
+			}
+			if got := c.isVerified("real"); got != tt.wantVerified {
+				t.Fatalf("verified = %v, want %v", got, tt.wantVerified)
+			}
+		})
+	}
 }
