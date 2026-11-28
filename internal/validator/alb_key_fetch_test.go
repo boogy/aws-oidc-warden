@@ -261,7 +261,7 @@ func TestALBKeyCacheAtCapPrunesExpiredBeforeClearing(t *testing.T) {
 			tt.add(&c, "live")
 			tt.add(&c, "new")
 			if got := tt.fresh(&c, "live"); got != tt.wantLiveKept {
-				t.Fatalf("live entry kept = %v, want %v (prune must drop exactly what the lookup treats as expired)", got, tt.wantLiveKept)
+				t.Fatalf("live entry kept = %v, want %v (prune must drop only entries past their fresh TTL)", got, tt.wantLiveKept)
 			}
 			if !tt.fresh(&c, "new") {
 				t.Fatal("the new kid was not stored")

@@ -26,9 +26,7 @@ import (
 
 const defaultALBKeyEndpoint = "https://public-keys.auth.elb.%s.amazonaws.com/%s"
 
-// albRegionRe constrains AWS_REGION before it is interpolated into the key
-// endpoint URL. AWS_REGION is operator-set (trusted); this is an explicit,
-// testable guard rather than a fix for an exploit.
+// albRegionRe constrains AWS_REGION before it is interpolated into the key endpoint URL.
 var albRegionRe = regexp.MustCompile(`^[a-z]{2}-[a-z]+-\d+$`)
 
 // albKeyCache is a short-lived in-memory cache for ALB EC public keys and failed lookups, keyed by kid.
@@ -69,7 +67,7 @@ const (
 
 var (
 	errALBKeyFetchLimited = errors.New("ALB public key fetch rate limited")
-	errALBKeyNotServed    = errors.New("ALB key endpoint no longer serves this kid")
+	errALBKeyNotServed    = errors.New("ALB key endpoint does not serve this kid")
 )
 
 // allowFetch reports whether a key download may start now (GCRA token bucket).
@@ -174,12 +172,7 @@ func (c *albKeyCache) fail(kid string, err error) {
 	}
 }
 
-// ALBExtractor verifies the ALB-signed x-amzn-oidc-data JWT (ES256) and
-// extracts GitHub OIDC claims. The JWT header's "signer" field must equal
-// alb_expected_signer exactly (prevents cross-ALB injection).
-// Re-validates issuer and every other claim self mode checks through the same
-// checkAndNormalizeClaims path Validate() uses — ALB signs the token itself,
-// so only signature trust differs from self mode.
+// ALBExtractor verifies the ALB-signed x-amzn-oidc-data JWT (ES256) from alb_expected_signer and checks its claims as self mode does.
 type ALBExtractor struct {
 	provider       *config.Provider
 	keyEndpointFmt string // format string for the public key URL
@@ -198,18 +191,12 @@ func WithALBKeyEndpoint(fmtURL string) ALBOption {
 	return func(a *ALBExtractor) { a.keyEndpointFmt = fmtURL }
 }
 
-// WithALBHTTPClient overrides the http.Client used to fetch the ALB public
-// key (for testing). Production always gets the SSRF-hardened default, which
-// blocks loopback; tests dialing an httptest server on 127.0.0.1 must inject
-// a client that allows it (e.g. newSecureHTTPClient(true, ...)).
+// WithALBHTTPClient overrides the SSRF-hardened http.Client used to fetch the ALB public key (for testing).
 func WithALBHTTPClient(c *http.Client) ALBOption {
 	return func(a *ALBExtractor) { a.httpClient = c }
 }
 
-// NewALBExtractor creates an ALBExtractor for the delegated "alb" mode's
-// single configured issuer. provider is read on every Extract() call, so a
-// hot-reloaded audiences/claim_mappings/required_claims/jwt_leeway/
-// alb_expected_signer change takes effect without a restart, matching self mode.
+// NewALBExtractor creates an ALBExtractor that reads provider on every Extract() call, so hot reloads apply.
 func NewALBExtractor(provider *config.Provider, opts ...ALBOption) *ALBExtractor {
 	a := &ALBExtractor{
 		provider:       provider,

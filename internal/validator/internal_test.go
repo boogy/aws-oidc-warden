@@ -193,11 +193,6 @@ func TestKeyMemo_StoreAndLoadRoundTrip(t *testing.T) {
 	assert.Equal(t, "some-key", got)
 }
 
-// TestALBKeyCache_OverflowClearsMap verifies the ALB public-key success
-// cache is bounded: once it holds maxALBKeyCacheEntries distinct kids, adding
-// one more clears the map first (mirroring keyMemo's overflow-clear pattern)
-// rather than growing unboundedly, so a flood of distinct kids can only cost
-// re-fetches, never unbounded memory.
 func TestALBKeyCache_OverflowClearsMap(t *testing.T) {
 	var c albKeyCache
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
