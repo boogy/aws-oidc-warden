@@ -115,11 +115,11 @@ func TestALBKeyCacheAtCapPrunesExpiredBeforeClearing(t *testing.T) {
 	addFail := func(c *albKeyCache, kid string) { c.fail(kid, errBad) }
 	failFresh := func(c *albKeyCache, kid string) bool { return c.failed(kid) != nil }
 	tests := []struct {
-		name       string
-		advance    time.Duration
-		add        func(c *albKeyCache, kid string)
-		fresh      func(c *albKeyCache, kid string) bool
-		wantPruned bool
+		name         string
+		advance      time.Duration
+		add          func(c *albKeyCache, kid string)
+		fresh        func(c *albKeyCache, kid string) bool
+		wantLiveKept bool
 	}{
 		{"keys past expiry", albKeyCacheTTL + time.Nanosecond, addKey, keyFresh, true},
 		{"keys at expiry instant still served", albKeyCacheTTL, addKey, keyFresh, false},
@@ -137,8 +137,8 @@ func TestALBKeyCacheAtCapPrunesExpiredBeforeClearing(t *testing.T) {
 			now = now.Add(tt.advance)
 			tt.add(&c, "live")
 			tt.add(&c, "new")
-			if got := tt.fresh(&c, "live"); got != tt.wantPruned {
-				t.Fatalf("live entry kept = %v, want %v (prune must drop exactly what the lookup treats as expired)", got, tt.wantPruned)
+			if got := tt.fresh(&c, "live"); got != tt.wantLiveKept {
+				t.Fatalf("live entry kept = %v, want %v (prune must drop exactly what the lookup treats as expired)", got, tt.wantLiveKept)
 			}
 			if !tt.fresh(&c, "new") {
 				t.Fatal("the new kid was not stored")
