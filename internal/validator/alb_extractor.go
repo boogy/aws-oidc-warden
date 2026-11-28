@@ -308,12 +308,13 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 			return stale, nil
 		}
 		if err := a.keyCache.failed(kid); err != nil {
-			return nil, err
-		}
-		if !a.keyCache.allowFetch() {
 			if stale != nil {
 				return stale, nil
 			}
+			return nil, err
+		}
+		// A cached kid was downloaded from the endpoint before, so it refreshes outside the forged-kid budget.
+		if stale == nil && !a.keyCache.allowFetch() {
 			logevent.Warn(flightCtx, nil, logevent.JWKSALBKeyRateLimited, "ALB public key download rate-limited; denying token",
 				slog.String("kid", kid), slog.String("region", region))
 			return nil, errALBKeyFetchLimited
@@ -321,6 +322,9 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 		key, err := a.downloadPublicKey(flightCtx, keyURL, region, kid)
 		if err != nil {
 			a.keyCache.fail(kid, err)
+			if stale != nil && !errors.Is(err, errALBKeyNotServed) {
+				return stale, nil
+			}
 			return nil, err
 		}
 		a.keyCache.set(kid, key)

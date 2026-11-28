@@ -139,26 +139,34 @@ func TestALBKeyFetchRateLimitedAcrossKids(t *testing.T) {
 	}
 }
 
-func TestALBKeyFetchStaleKeyWhenRateLimited(t *testing.T) {
+func TestALBKeyFetchKnownKidRefreshDespiteDrainedBudget(t *testing.T) {
 	tests := []struct {
-		name      string
-		advance   time.Duration
-		retired   bool
-		wantStale bool
+		name         string
+		advance      time.Duration
+		refetchCode  int
+		wantDownload bool
+		wantErr      error
 	}{
-		{"expired key served within the stale window", albKeyCacheTTL + time.Second, false, true},
-		{"key past the stale window not served", albKeyCacheTTL + albKeyStaleTTL + time.Second, false, false},
-		{"key the endpoint stopped serving not served", albKeyCacheTTL + time.Second, true, false},
+		{"expired key refetched outside the drained budget", albKeyCacheTTL + time.Second, http.StatusOK, true, nil},
+		{"expired key served on a transient refetch failure", albKeyCacheTTL + time.Second, http.StatusServiceUnavailable, true, nil},
+		{"key the endpoint 404s denied", albKeyCacheTTL + time.Second, http.StatusNotFound, true, errALBKeyNotServed},
+		{"key the endpoint 403s denied", albKeyCacheTTL + time.Second, http.StatusForbidden, true, errALBKeyNotServed},
+		{"key past the stale window rate-limited", albKeyCacheTTL + albKeyStaleTTL + time.Second, http.StatusOK, false, errALBKeyFetchLimited},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, pubPEM := newTestKeyPEM(t)
 			var hits atomic.Int32
-			var retired atomic.Bool
+			var code atomic.Int32
+			code.Store(http.StatusOK)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits.Add(1)
-				if r.URL.Path != "/real" || retired.Load() {
+				if r.URL.Path != "/real" {
 					http.NotFound(w, r)
+					return
+				}
+				if c := int(code.Load()); c != http.StatusOK {
+					w.WriteHeader(c)
 					return
 				}
 				_, _ = w.Write(pubPEM)
@@ -176,25 +184,19 @@ func TestALBKeyFetchStaleKeyWhenRateLimited(t *testing.T) {
 				t.Fatalf("first fetch of the real kid: %v", err)
 			}
 			now = now.Add(tt.advance)
-			if tt.retired {
-				retired.Store(true)
-				if _, err := a.fetchPublicKey(ctx, "us-east-1", "real"); err == nil {
-					t.Fatal("refetch of a retired kid succeeded")
-				}
-				now = now.Add(albKeyFailureTTL)
-			}
 			for i := range albKeyFetchBurst {
 				_, _ = a.fetchPublicKey(ctx, "us-east-1", fmt.Sprintf("forged-%d", i))
 			}
+			code.Store(int32(tt.refetchCode))
 			before := hits.Load()
 
 			got, err := a.fetchPublicKey(ctx, "us-east-1", "real")
-			if hits.Load() != before {
-				t.Fatal("rate-limited lookup downloaded the key")
+			if downloaded := hits.Load() != before; downloaded != tt.wantDownload {
+				t.Fatalf("downloaded = %v, want %v", downloaded, tt.wantDownload)
 			}
-			if !tt.wantStale {
-				if !errors.Is(err, errALBKeyFetchLimited) {
-					t.Fatalf("err = %v, want errALBKeyFetchLimited", err)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
 				}
 				return
 			}
@@ -202,7 +204,14 @@ func TestALBKeyFetchStaleKeyWhenRateLimited(t *testing.T) {
 				t.Fatalf("real kid denied while forged kids drained the fetch budget: %v", err)
 			}
 			if !got.Equal(want) {
-				t.Fatal("rate-limited lookup returned a different key")
+				t.Fatal("lookup returned a different key")
+			}
+			before = hits.Load()
+			if _, err := a.fetchPublicKey(ctx, "us-east-1", "real"); err != nil {
+				t.Fatalf("second lookup denied: %v", err)
+			}
+			if tt.refetchCode != http.StatusOK && hits.Load() != before {
+				t.Fatal("lookup within the failure memo downloaded the key again")
 			}
 		})
 	}
