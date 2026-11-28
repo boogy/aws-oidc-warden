@@ -88,6 +88,8 @@ func TestALBKeyFetchMemoizesFailures(t *testing.T) {
 
 func TestALBKeyFailureMemoAtCapKeepsOthersWhenKidRefails(t *testing.T) {
 	var c albKeyCache
+	now := time.Unix(1_700_000_000, 0)
+	c.now = func() time.Time { return now }
 	errBad := errors.New("bad kid")
 	for i := range maxALBKeyCacheEntries {
 		c.fail(fmt.Sprintf("kid-%d", i), errBad)
@@ -201,6 +203,49 @@ func TestALBKeyFetchStaleKeyWhenRateLimited(t *testing.T) {
 			}
 			if !got.Equal(want) {
 				t.Fatal("rate-limited lookup returned a different key")
+			}
+		})
+	}
+}
+
+func TestALBKeyCacheAtCapPrunesExpiredBeforeClearing(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errBad := errors.New("bad kid")
+	addKey := func(c *albKeyCache, kid string) { c.set(kid, &priv.PublicKey) }
+	keyFresh := func(c *albKeyCache, kid string) bool { _, ok := c.get(kid); return ok }
+	addFail := func(c *albKeyCache, kid string) { c.fail(kid, errBad) }
+	failFresh := func(c *albKeyCache, kid string) bool { return c.failed(kid) != nil }
+	tests := []struct {
+		name         string
+		advance      time.Duration
+		add          func(c *albKeyCache, kid string)
+		fresh        func(c *albKeyCache, kid string) bool
+		wantLiveKept bool
+	}{
+		{"keys past expiry", albKeyCacheTTL + time.Nanosecond, addKey, keyFresh, true},
+		{"keys at expiry instant still served", albKeyCacheTTL, addKey, keyFresh, false},
+		{"failures past expiry", albKeyFailureTTL + time.Nanosecond, addFail, failFresh, true},
+		{"failures at expiry instant", albKeyFailureTTL, addFail, failFresh, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c albKeyCache
+			now := time.Unix(1_700_000_000, 0)
+			c.now = func() time.Time { return now }
+			for i := range maxALBKeyCacheEntries - 1 {
+				tt.add(&c, fmt.Sprintf("old-%d", i))
+			}
+			now = now.Add(tt.advance)
+			tt.add(&c, "live")
+			tt.add(&c, "new")
+			if got := tt.fresh(&c, "live"); got != tt.wantLiveKept {
+				t.Fatalf("live entry kept = %v, want %v (prune must drop exactly what the lookup treats as expired)", got, tt.wantLiveKept)
+			}
+			if !tt.fresh(&c, "new") {
+				t.Fatal("the new kid was not stored")
 			}
 		})
 	}
