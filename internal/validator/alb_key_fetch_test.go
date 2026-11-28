@@ -110,24 +110,21 @@ func TestALBKeyCacheAtCapPrunesExpiredBeforeClearing(t *testing.T) {
 		t.Fatal(err)
 	}
 	errBad := errors.New("bad kid")
+	addKey := func(c *albKeyCache, kid string) { c.set(kid, &priv.PublicKey) }
+	keyFresh := func(c *albKeyCache, kid string) bool { _, ok := c.get(kid); return ok }
+	addFail := func(c *albKeyCache, kid string) { c.fail(kid, errBad) }
+	failFresh := func(c *albKeyCache, kid string) bool { return c.failed(kid) != nil }
 	tests := []struct {
-		name  string
-		ttl   time.Duration
-		add   func(c *albKeyCache, kid string)
-		fresh func(c *albKeyCache, kid string) bool
+		name       string
+		advance    time.Duration
+		add        func(c *albKeyCache, kid string)
+		fresh      func(c *albKeyCache, kid string) bool
+		wantPruned bool
 	}{
-		{
-			name:  "keys",
-			ttl:   albKeyCacheTTL,
-			add:   func(c *albKeyCache, kid string) { c.set(kid, &priv.PublicKey) },
-			fresh: func(c *albKeyCache, kid string) bool { _, ok := c.get(kid); return ok },
-		},
-		{
-			name:  "failures",
-			ttl:   albKeyFailureTTL,
-			add:   func(c *albKeyCache, kid string) { c.fail(kid, errBad) },
-			fresh: func(c *albKeyCache, kid string) bool { return c.failed(kid) != nil },
-		},
+		{"keys past expiry", albKeyCacheTTL + time.Nanosecond, addKey, keyFresh, true},
+		{"keys at expiry instant still served", albKeyCacheTTL, addKey, keyFresh, false},
+		{"failures past expiry", albKeyFailureTTL + time.Nanosecond, addFail, failFresh, true},
+		{"failures at expiry instant", albKeyFailureTTL, addFail, failFresh, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,11 +134,11 @@ func TestALBKeyCacheAtCapPrunesExpiredBeforeClearing(t *testing.T) {
 			for i := range maxALBKeyCacheEntries - 1 {
 				tt.add(&c, fmt.Sprintf("old-%d", i))
 			}
-			now = now.Add(tt.ttl + time.Nanosecond)
+			now = now.Add(tt.advance)
 			tt.add(&c, "live")
 			tt.add(&c, "new")
-			if !tt.fresh(&c, "live") {
-				t.Fatal("a new kid at the cap evicted a live entry while expired ones could be pruned")
+			if got := tt.fresh(&c, "live"); got != tt.wantPruned {
+				t.Fatalf("live entry kept = %v, want %v (prune must drop exactly what the lookup treats as expired)", got, tt.wantPruned)
 			}
 			if !tt.fresh(&c, "new") {
 				t.Fatal("the new kid was not stored")
