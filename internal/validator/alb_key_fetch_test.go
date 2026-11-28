@@ -102,6 +102,41 @@ func TestALBKeyFailureMemoAtCapKeepsOthersWhenKidRefails(t *testing.T) {
 	}
 }
 
+func TestALBKeyFetchRateLimitedAcrossKids(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	now := time.Unix(1_700_000_000, 0)
+	a := NewALBExtractor(config.NewStaticProvider(&config.Config{}),
+		WithALBKeyEndpoint(srv.URL+"/%s"), WithALBHTTPClient(srv.Client()))
+	a.keyCache.now = func() time.Time { return now }
+	ctx := context.Background()
+
+	for i := range albKeyFetchBurst {
+		if _, err := a.fetchPublicKey(ctx, "us-east-1", fmt.Sprintf("kid-%d", i)); errors.Is(err, errALBKeyFetchLimited) {
+			t.Fatalf("fetch %d within the burst was rate limited", i)
+		}
+	}
+	if _, err := a.fetchPublicKey(ctx, "us-east-1", "kid-over"); !errors.Is(err, errALBKeyFetchLimited) {
+		t.Fatalf("fetch past the burst: err = %v, want errALBKeyFetchLimited", err)
+	}
+	if got := hits.Load(); got != albKeyFetchBurst {
+		t.Fatalf("fetches = %d, want %d", got, albKeyFetchBurst)
+	}
+
+	now = now.Add(albKeyFetchInterval)
+	if _, err := a.fetchPublicKey(ctx, "us-east-1", "kid-over"); errors.Is(err, errALBKeyFetchLimited) {
+		t.Fatal("a rate-limited kid was memoized instead of fetched once a token refilled")
+	}
+	if got := hits.Load(); got != albKeyFetchBurst+1 {
+		t.Fatalf("fetches = %d, want %d", got, albKeyFetchBurst+1)
+	}
+}
+
 type gatedRoundTripper struct {
 	hits atomic.Int32
 	gate chan struct{}

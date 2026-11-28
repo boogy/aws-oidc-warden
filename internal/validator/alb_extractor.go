@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -34,6 +35,7 @@ type albKeyCache struct {
 	mu       sync.RWMutex
 	entries  map[string]albKeyCacheEntry
 	failures map[string]albKeyFailure
+	fetchTAT time.Time
 	now      func() time.Time
 }
 
@@ -53,6 +55,30 @@ const albKeyFailureTTL = jwksFailureMemoTTL
 
 // maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap clears that map.
 const maxALBKeyCacheEntries = 128
+
+// albKeyFetchInterval and albKeyFetchBurst bound key downloads across all kids, since the kid is unverified.
+const (
+	albKeyFetchInterval = 2 * time.Second
+	albKeyFetchBurst    = 8
+)
+
+var errALBKeyFetchLimited = errors.New("ALB public key fetch rate limited")
+
+// allowFetch reports whether a key download may start now (GCRA token bucket).
+func (c *albKeyCache) allowFetch() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.clock()
+	tat := c.fetchTAT
+	if tat.Before(now) {
+		tat = now
+	}
+	if tat.Sub(now) > (albKeyFetchBurst-1)*albKeyFetchInterval {
+		return false
+	}
+	c.fetchTAT = tat.Add(albKeyFetchInterval)
+	return true
+}
 
 func (c *albKeyCache) clock() time.Time {
 	if c.now != nil {
@@ -273,6 +299,11 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 		}
 		if err := a.keyCache.failed(kid); err != nil {
 			return nil, err
+		}
+		if !a.keyCache.allowFetch() {
+			logevent.Warn(flightCtx, nil, logevent.JWKSALBKeyRateLimited, "ALB public key download rate-limited; denying token",
+				slog.String("kid", kid), slog.String("region", region))
+			return nil, errALBKeyFetchLimited
 		}
 		key, err := a.downloadPublicKey(flightCtx, keyURL, region, kid)
 		if err != nil {
