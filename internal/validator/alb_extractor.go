@@ -349,6 +349,8 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 		if err != nil {
 			a.keyCache.fail(kid, err)
 			if stale != nil && !errors.Is(err, errALBKeyNotServed) {
+				logevent.Warn(flightCtx, nil, logevent.JWKSALBKeyFailure, "ALB public key refetch failed; serving cached key",
+					slog.String("kid", kid), slog.String("region", region), slog.String("error", err.Error()))
 				return stale, nil
 			}
 			return nil, err
