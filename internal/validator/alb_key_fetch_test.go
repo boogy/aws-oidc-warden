@@ -88,6 +88,8 @@ func TestALBKeyFetchMemoizesFailures(t *testing.T) {
 
 func TestALBKeyFailureMemoAtCapKeepsOthersWhenKidRefails(t *testing.T) {
 	var c albKeyCache
+	now := time.Unix(1_700_000_000, 0)
+	c.now = func() time.Time { return now }
 	errBad := errors.New("bad kid")
 	for i := range maxALBKeyCacheEntries {
 		c.fail(fmt.Sprintf("kid-%d", i), errBad)
@@ -99,6 +101,52 @@ func TestALBKeyFailureMemoAtCapKeepsOthersWhenKidRefails(t *testing.T) {
 	c.fail("kid-new", errBad)
 	if err := c.failed("kid-1"); err != nil {
 		t.Fatal("a new kid at the cap did not reset the memo")
+	}
+}
+
+func TestALBKeyCacheAtCapPrunesExpiredBeforeClearing(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errBad := errors.New("bad kid")
+	tests := []struct {
+		name  string
+		ttl   time.Duration
+		add   func(c *albKeyCache, kid string)
+		fresh func(c *albKeyCache, kid string) bool
+	}{
+		{
+			name:  "keys",
+			ttl:   albKeyCacheTTL,
+			add:   func(c *albKeyCache, kid string) { c.set(kid, &priv.PublicKey) },
+			fresh: func(c *albKeyCache, kid string) bool { _, ok := c.get(kid); return ok },
+		},
+		{
+			name:  "failures",
+			ttl:   albKeyFailureTTL,
+			add:   func(c *albKeyCache, kid string) { c.fail(kid, errBad) },
+			fresh: func(c *albKeyCache, kid string) bool { return c.failed(kid) != nil },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c albKeyCache
+			now := time.Unix(1_700_000_000, 0)
+			c.now = func() time.Time { return now }
+			for i := range maxALBKeyCacheEntries - 1 {
+				tt.add(&c, fmt.Sprintf("old-%d", i))
+			}
+			now = now.Add(tt.ttl + time.Nanosecond)
+			tt.add(&c, "live")
+			tt.add(&c, "new")
+			if !tt.fresh(&c, "live") {
+				t.Fatal("a new kid at the cap evicted a live entry while expired ones could be pruned")
+			}
+			if !tt.fresh(&c, "new") {
+				t.Fatal("the new kid was not stored")
+			}
+		})
 	}
 }
 
