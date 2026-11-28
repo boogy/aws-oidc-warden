@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- `alb` public-key downloads are rate-limited per instance across `kid`s (burst 8, then one per 2s), so a flood of forged unknown `kid`s can no longer force one outbound fetch per request; a refused refetch of a known `kid` serves its expired key.
+- `alb` public-key downloads are rate-limited per instance across `kid`s (burst 8, then one per 2s), so a flood of forged unknown `kid`s can no longer force one outbound fetch per request; a refused refetch of a known `kid` serves its expired key for up to one more TTL, unless the endpoint answered 404/403 for it.
 - A tag-auth role tag read that fails on throttling, a server fault or the network answers `503 role_tags_unavailable` instead of `403 permission_denied`.
 - A numeric claim at or above 2^53 is dropped from session tags and fails a `{claim:…}` SourceIdentity (also inside a list or object), instead of carrying a rounded neighbour.
 - An `alb` lookup racing a failed fetch of the same `kid` returns the memoized failure instead of fetching again.

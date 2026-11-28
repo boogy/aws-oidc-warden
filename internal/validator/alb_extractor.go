@@ -51,6 +51,9 @@ type albKeyCacheEntry struct {
 
 const albKeyCacheTTL = 5 * time.Minute
 
+// albKeyStaleTTL is how long past expiry a key may still be served when its refetch is rate-limited.
+const albKeyStaleTTL = albKeyCacheTTL
+
 const albKeyFailureTTL = jwksFailureMemoTTL
 
 // maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap clears that map.
@@ -62,7 +65,10 @@ const (
 	albKeyFetchBurst    = 8
 )
 
-var errALBKeyFetchLimited = errors.New("ALB public key fetch rate limited")
+var (
+	errALBKeyFetchLimited = errors.New("ALB public key fetch rate limited")
+	errALBKeyNotServed    = errors.New("ALB key endpoint no longer serves this kid")
+)
 
 // allowFetch reports whether a key download may start now (GCRA token bucket).
 func (c *albKeyCache) allowFetch() bool {
@@ -87,13 +93,13 @@ func (c *albKeyCache) clock() time.Time {
 	return time.Now()
 }
 
-// get returns the cached key for kid, if any, and whether it is still fresh.
+// get returns the cached key for kid, if not past albKeyStaleTTL, and whether it is still fresh.
 func (c *albKeyCache) get(kid string) (*ecdsa.PublicKey, bool) {
 	now := c.clock()
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	e, ok := c.entries[kid]
-	if !ok {
+	if !ok || now.After(e.expiresAt.Add(albKeyStaleTTL)) {
 		return nil, false
 	}
 	return e.key, !now.After(e.expiresAt)
@@ -132,6 +138,9 @@ func (c *albKeyCache) fail(kid string, err error) {
 		c.failures = make(map[string]albKeyFailure)
 	}
 	c.failures[kid] = albKeyFailure{err: err, expiresAt: c.clock().Add(albKeyFailureTTL)}
+	if errors.Is(err, errALBKeyNotServed) {
+		delete(c.entries, kid)
+	}
 }
 
 // ALBExtractor verifies the ALB-signed x-amzn-oidc-data JWT (ES256) and
@@ -336,6 +345,9 @@ func (a *ALBExtractor) downloadPublicKey(ctx context.Context, keyURL, region, ki
 	}()
 
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden {
+			return nil, fmt.Errorf("%w: HTTP %d for kid %q", errALBKeyNotServed, resp.StatusCode, kid)
+		}
 		return nil, fmt.Errorf("ALB key endpoint returned HTTP %d for kid %q", resp.StatusCode, kid)
 	}
 
