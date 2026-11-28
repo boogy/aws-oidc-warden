@@ -137,6 +137,47 @@ func TestALBKeyFetchRateLimitedAcrossKids(t *testing.T) {
 	}
 }
 
+func TestALBKeyFetchServesExpiredKeyWhenRateLimited(t *testing.T) {
+	_, pubPEM := newTestKeyPEM(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path != "/real" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(pubPEM)
+	}))
+	defer srv.Close()
+
+	now := time.Unix(1_700_000_000, 0)
+	a := NewALBExtractor(config.NewStaticProvider(&config.Config{}),
+		WithALBKeyEndpoint(srv.URL+"/%s"), WithALBHTTPClient(srv.Client()))
+	a.keyCache.now = func() time.Time { return now }
+	ctx := context.Background()
+
+	want, err := a.fetchPublicKey(ctx, "us-east-1", "real")
+	if err != nil {
+		t.Fatalf("first fetch of the real kid: %v", err)
+	}
+	now = now.Add(albKeyCacheTTL + time.Second)
+	for i := range albKeyFetchBurst {
+		_, _ = a.fetchPublicKey(ctx, "us-east-1", fmt.Sprintf("forged-%d", i))
+	}
+	before := hits.Load()
+
+	got, err := a.fetchPublicKey(ctx, "us-east-1", "real")
+	if err != nil {
+		t.Fatalf("real kid denied while forged kids drained the fetch budget: %v", err)
+	}
+	if !got.Equal(want) {
+		t.Fatal("rate-limited lookup returned a different key")
+	}
+	if hits.Load() != before {
+		t.Fatal("rate-limited lookup downloaded the key")
+	}
+}
+
 type gatedRoundTripper struct {
 	hits atomic.Int32
 	gate chan struct{}

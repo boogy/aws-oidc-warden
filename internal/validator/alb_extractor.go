@@ -87,25 +87,16 @@ func (c *albKeyCache) clock() time.Time {
 	return time.Now()
 }
 
+// get returns the cached key for kid, if any, and whether it is still fresh.
 func (c *albKeyCache) get(kid string) (*ecdsa.PublicKey, bool) {
 	now := c.clock()
 	c.mu.RLock()
+	defer c.mu.RUnlock()
 	e, ok := c.entries[kid]
-	c.mu.RUnlock()
 	if !ok {
 		return nil, false
 	}
-	if !now.After(e.expiresAt) {
-		return e.key, true
-	}
-
-	// Drop the expired entry unless a concurrent set already replaced it.
-	c.mu.Lock()
-	if cur, ok := c.entries[kid]; ok && now.After(cur.expiresAt) {
-		delete(c.entries, kid)
-	}
-	c.mu.Unlock()
-	return nil, false
+	return e.key, !now.After(e.expiresAt)
 }
 
 func (c *albKeyCache) set(kid string, key *ecdsa.PublicKey) {
@@ -294,13 +285,17 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 	// Detached so one caller's cancellation can't fail, or memoize a failure for, the others sharing the flight.
 	flightCtx := context.WithoutCancel(ctx)
 	ch := a.keyFlight.DoChan(kid, func() (any, error) {
-		if key, ok := a.keyCache.get(kid); ok {
-			return key, nil
+		stale, fresh := a.keyCache.get(kid)
+		if fresh {
+			return stale, nil
 		}
 		if err := a.keyCache.failed(kid); err != nil {
 			return nil, err
 		}
 		if !a.keyCache.allowFetch() {
+			if stale != nil {
+				return stale, nil
+			}
 			logevent.Warn(flightCtx, nil, logevent.JWKSALBKeyRateLimited, "ALB public key download rate-limited; denying token",
 				slog.String("kid", kid), slog.String("region", region))
 			return nil, errALBKeyFetchLimited
