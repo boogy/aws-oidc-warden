@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An `alb` lookup racing a failed fetch of the same `kid` returns the memoized failure instead of fetching again.
 - An `alb` key failure memo at its 128-entry cap no longer wipes every other memo when an already-memoized `kid` fails again.
 - An `alb` key or failure cache at its 128-entry cap drops expired entries before clearing, so a new `kid` evicts live ones only when none have expired.
+- An `alb` 404/403 key error reads "does not serve this kid" instead of "no longer serves", since a forged `kid` was never served.
 
 ### Dependencies
 
