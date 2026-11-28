@@ -247,9 +247,6 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 	if key, ok := a.keyCache.get(kid); ok {
 		return key, nil
 	}
-	if err := a.keyCache.failed(kid); err != nil {
-		return nil, err
-	}
 
 	if !a.testEndpoint {
 		if region == "" {
@@ -272,6 +269,9 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 	ch := a.keyFlight.DoChan(kid, func() (any, error) {
 		if key, ok := a.keyCache.get(kid); ok {
 			return key, nil
+		}
+		if err := a.keyCache.failed(kid); err != nil {
+			return nil, err
 		}
 		key, err := a.downloadPublicKey(flightCtx, keyURL, region, kid)
 		if err != nil {
