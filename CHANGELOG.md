@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.0.2] - 2026-11-28
+
+ALB public-key fetch hardening against forged `kid` floods, a tag-auth 503 for transient role-tag reads, exact handling of large numeric claims, and AWS SDK bumps.
+
 ### Fixed
 
 - `alb` public-key downloads are rate-limited per instance across `kid`s (burst 8, then one per 2s), so forged `kid`s can no longer force one outbound fetch per request. A `kid` that verified a token refreshes outside that budget, keeping its expired key for up to one more TTL on a transient failure but not after a 404/403.
@@ -955,7 +959,8 @@ Multi-issuer, any-provider release with provider-neutral canonical **subject** a
 - Container image published to GHCR and Docker Hub
 - CodeQL, Trivy, and gosec security scanning in CI
 
-[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.1...HEAD
+[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.2...HEAD
+[5.0.2]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.1...v5.0.2
 [5.0.1]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/boogy/aws-oidc-warden/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/boogy/aws-oidc-warden/compare/v3.5.2...v4.0.0
