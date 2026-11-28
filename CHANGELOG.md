@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A tag-auth role tag read that fails on throttling, a server fault or the network answers `503 role_tags_unavailable` instead of `403 permission_denied`.
 - A numeric claim at or above 2^53 is dropped from session tags and fails a `{claim:…}` SourceIdentity (also inside a list or object), instead of carrying a rounded neighbour.
 - An `alb` lookup racing a failed fetch of the same `kid` returns the memoized failure instead of fetching again.
+- An `alb` key failure memo at its 128-entry cap no longer wipes every other memo when an already-memoized `kid` fails again.
 
 ### Dependencies
 

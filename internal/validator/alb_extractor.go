@@ -51,9 +51,7 @@ const albKeyCacheTTL = 5 * time.Minute
 
 const albKeyFailureTTL = jwksFailureMemoTTL
 
-// maxALBKeyCacheEntries bounds the in-process ALB public-key cache so churn
-// of distinct kids can't grow it unboundedly. Hitting the cap just clears the
-// cache; the next lookups re-fetch (perf cost only, mirrors keymemo.go).
+// maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap clears that map.
 const maxALBKeyCacheEntries = 128
 
 func (c *albKeyCache) clock() time.Time {
@@ -110,7 +108,10 @@ func (c *albKeyCache) failed(kid string) error {
 func (c *albKeyCache) fail(kid string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.failures == nil || len(c.failures) >= maxALBKeyCacheEntries {
+	if c.failures == nil {
+		c.failures = make(map[string]albKeyFailure)
+	}
+	if _, exists := c.failures[kid]; !exists && len(c.failures) >= maxALBKeyCacheEntries {
 		c.failures = make(map[string]albKeyFailure)
 	}
 	c.failures[kid] = albKeyFailure{err: err, expiresAt: c.clock().Add(albKeyFailureTTL)}
