@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,22 @@ func TestALBKeyFetchMemoizesFailures(t *testing.T) {
 	}
 	if got := hits.Load(); got != 2 {
 		t.Fatalf("fetches = %d, want 2 (one refetch after the failure TTL)", got)
+	}
+}
+
+func TestALBKeyFailureMemoAtCapKeepsOthersWhenKidRefails(t *testing.T) {
+	var c albKeyCache
+	errBad := errors.New("bad kid")
+	for i := range maxALBKeyCacheEntries {
+		c.fail(fmt.Sprintf("kid-%d", i), errBad)
+	}
+	c.fail("kid-0", errBad)
+	if err := c.failed("kid-1"); err == nil {
+		t.Fatal("re-failing a memoized kid at the cap wiped the other memos")
+	}
+	c.fail("kid-new", errBad)
+	if err := c.failed("kid-1"); err != nil {
+		t.Fatal("a new kid at the cap did not reset the memo")
 	}
 }
 

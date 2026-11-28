@@ -110,7 +110,10 @@ func (c *albKeyCache) failed(kid string) error {
 func (c *albKeyCache) fail(kid string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.failures == nil || len(c.failures) >= maxALBKeyCacheEntries {
+	if c.failures == nil {
+		c.failures = make(map[string]albKeyFailure)
+	}
+	if _, exists := c.failures[kid]; !exists && len(c.failures) >= maxALBKeyCacheEntries {
 		c.failures = make(map[string]albKeyFailure)
 	}
 	c.failures[kid] = albKeyFailure{err: err, expiresAt: c.clock().Add(albKeyFailureTTL)}
