@@ -48,16 +48,17 @@ type albKeyFailure struct {
 type albKeyCacheEntry struct {
 	key       *ecdsa.PublicKey
 	expiresAt time.Time
+	verified  bool
 }
 
 const albKeyCacheTTL = 5 * time.Minute
 
-// albKeyStaleTTL is how long past expiry a key may still be served when its refetch is rate-limited.
+// albKeyStaleTTL is how long past expiry a key may still be served when its refetch fails transiently.
 const albKeyStaleTTL = albKeyCacheTTL
 
 const albKeyFailureTTL = jwksFailureMemoTTL
 
-// maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap drops expired entries, then clears that map if still full.
+// maxALBKeyCacheEntries bounds the key and failure maps; a new kid at the cap drops expired (then unverified) entries, then clears that map if still full.
 const maxALBKeyCacheEntries = 128
 
 // albKeyFetchInterval and albKeyFetchBurst bound key downloads across all kids, since the kid is unverified.
@@ -113,14 +114,35 @@ func (c *albKeyCache) set(kid string, key *ecdsa.PublicKey) {
 		c.entries = make(map[string]albKeyCacheEntry)
 	}
 	now := c.clock()
-	if _, exists := c.entries[kid]; !exists && len(c.entries) >= maxALBKeyCacheEntries {
-		maps.DeleteFunc(c.entries, func(_ string, e albKeyCacheEntry) bool { return now.After(e.expiresAt) })
+	prev, exists := c.entries[kid]
+	if !exists && len(c.entries) >= maxALBKeyCacheEntries {
+		maps.DeleteFunc(c.entries, func(_ string, e albKeyCacheEntry) bool { return !e.verified && now.After(e.expiresAt) })
+		if len(c.entries) >= maxALBKeyCacheEntries {
+			maps.DeleteFunc(c.entries, func(_ string, e albKeyCacheEntry) bool { return !e.verified })
+		}
 		if len(c.entries) >= maxALBKeyCacheEntries {
 			c.entries = make(map[string]albKeyCacheEntry)
 		}
 	}
-	c.entries[kid] = albKeyCacheEntry{key: key, expiresAt: now.Add(albKeyCacheTTL)}
+	c.entries[kid] = albKeyCacheEntry{key: key, expiresAt: now.Add(albKeyCacheTTL), verified: exists && prev.verified && prev.key.Equal(key)}
 	delete(c.failures, kid)
+}
+
+// verify marks kid's cached key as having verified a token, if it is still key.
+func (c *albKeyCache) verify(kid string, key *ecdsa.PublicKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.entries[kid]; ok && !e.verified && e.key.Equal(key) {
+		e.verified = true
+		c.entries[kid] = e
+	}
+}
+
+// isVerified reports whether kid's cached entry, even past albKeyStaleTTL, has verified a token.
+func (c *albKeyCache) isVerified(kid string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.entries[kid].verified
 }
 
 // failed returns the memoized error for kid while it is fresh.
@@ -265,6 +287,7 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 	if err != nil {
 		return nil, fmt.Errorf("ALB OIDC JWT verification failed: %w", err)
 	}
+	a.keyCache.verify(kid, ecKey)
 
 	mc, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
@@ -313,8 +336,11 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 			}
 			return nil, err
 		}
-		// A cached kid was downloaded from the endpoint before, so it refreshes outside the forged-kid budget.
-		if stale == nil && !a.keyCache.allowFetch() {
+		// Only a kid that verified a token under the expected signer refreshes outside the forged-kid budget.
+		if !a.keyCache.isVerified(kid) && !a.keyCache.allowFetch() {
+			if stale != nil {
+				return stale, nil
+			}
 			logevent.Warn(flightCtx, nil, logevent.JWKSALBKeyRateLimited, "ALB public key download rate-limited; denying token",
 				slog.String("kid", kid), slog.String("region", region))
 			return nil, errALBKeyFetchLimited
