@@ -68,7 +68,7 @@ The status code tells your client whether retrying is worth anything:
 
 | Status                            | Meaning                                                                                                        | Retry or fail over?                                  |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `400 invalid_request`             | Malformed body, bad token size, or a `role` that is not an IAM role ARN                                        | **No** — deterministic                               |
+| `400 invalid_request`             | Malformed body, token over 16384 bytes, or a `role` that is not an IAM role ARN                                | **No** — deterministic                               |
 | `401 token_invalid`               | Signature, issuer, audience or time bounds failed                                                              | **No** — deterministic                               |
 | `403 permission_denied`           | _This service_ refused: no mapping matched, a condition failed, or `cross_account` excludes the role's account | **No** — deterministic                               |
 | `403 assume_role_denied`          | _AWS STS_ refused a role this service authorized (trust policy)                                                | **No** — deterministic                               |
@@ -221,7 +221,7 @@ Two regional deployments, primary first, secondary only when the primary is genu
 Both versions below implement the same policy:
 
 1. **One token, reused for every attempt.** Validation is stateless and both regions list the same audience, so re-requesting the token would be pure latency.
-2. **Deterministic refusals are final.** `400`/`401`/`403`, and a `500` with `errorCode` `policy_error` or `audit_write_failed`, skip the remaining endpoints — every region shares the authorization config and returns the same answer.
+2. **Deterministic refusals are final.** `400`/`401`/`403`, and a `500` with `errorCode` `policy_error`, `audit_write_failed` or `idp_token_too_large`, skip the remaining endpoints — every region shares the authorization config and returns the same answer.
 3. **Only unreachable or transient failures fail over.** That includes `503 config_stale` (this region's mappings are stale; another region may be fresh) and the `503`/`500` transient codes above.
 4. **Mask before exporting**, on every path.
 
@@ -283,7 +283,7 @@ Both versions below implement the same policy:
         // and returns the same answer. Failing over would only delay the real
         // error and write a second audit record.
         if ([400, 401, 403].includes(response.status) ||
-            ['policy_error', 'audit_write_failed'].includes(errorCode)) {
+            ['policy_error', 'audit_write_failed', 'idp_token_too_large'].includes(errorCode)) {
           core.setFailed(`warden refused (${response.status}): ${body}`);
           return;
         }
@@ -343,7 +343,7 @@ This runs as a plain `run:` step, so there is no action to fetch before it can s
           echo "credentials issued by $URL"
           exit 0
           ;;
-        400:* | 401:* | 403:* | 500:policy_error | 500:audit_write_failed)
+        400:* | 401:* | 403:* | 500:policy_error | 500:audit_write_failed | 500:idp_token_too_large)
           # Deterministic refusal: the other region shares this authorization
           # config and returns the same answer. Failing over would only delay
           # the real error and write a second audit record.
@@ -368,7 +368,7 @@ This runs as a plain `run:` step, so there is no action to fetch before it can s
 | One `getIDToken` call, reused             | The token is replayable across regions; a second request would be pure latency                                                                                                                                                        |
 | `--connect-timeout 2` with `--max-time 8` | The two failure shapes get different budgets: a **blackholed** region is abandoned in ~2s, while a live region that is merely cold keeps its full 8s. A single flat timeout has to choose between slow failover and spurious failover |
 | One `jq` invocation                       | Three separate parses of the same tiny document buy nothing                                                                                                                                                                           |
-| Deterministic refusals are final          | `400`/`401`/`403` and `policy_error`/`audit_write_failed` skip the second region entirely — the answer will not differ                                                                                                                |
+| Deterministic refusals are final          | `400`/`401`/`403` and `policy_error`/`audit_write_failed`/`idp_token_too_large` skip the second region entirely — the answer will not differ                                                                                          |
 
 On the happy path the cost is one token request plus one POST, so the step is dominated by a single round trip to a warm Lambda. When the primary is unreachable, the added cost is the ~2s connect timeout.
 
@@ -495,7 +495,7 @@ runs:
               echo "credentials issued by $URL"
               exit 0
               ;;
-            400:* | 401:* | 403:* | 500:policy_error | 500:audit_write_failed)
+            400:* | 401:* | 403:* | 500:policy_error | 500:audit_write_failed | 500:idp_token_too_large)
               # Deterministic refusal — every endpoint shares the authorization
               # config and returns the same answer.
               echo "::error::warden refused ($CODE): $(cat "$BODY")"

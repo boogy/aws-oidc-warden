@@ -48,7 +48,7 @@ Every registered event (`internal/logevent/events_*.go`), grouped by `eventCateg
 
 | eventType                              | Level                      | Key attrs                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.start`                            | Info                       | binName, commit, date                                                                                                                                                                                                                                                                                                                                    |
+| `app.start`                            | Info                       | binName, commit, date (local server: version, commit, date)                                                                                                                                                                                                                                                                                              |
 | `app.stop`                             | Info                       | —                                                                                                                                                                                                                                                                                                                                                        |
 | `app.init.failure`                     | Error                      | component, error                                                                                                                                                                                                                                                                                                                                         |
 | `app.resource_close.failure`           | Warn                       | resource, error                                                                                                                                                                                                                                                                                                                                          |
@@ -204,21 +204,24 @@ Empty attributes are omitted rather than emitted blank. `sourceIpFrom` is presen
 
 ### Durable S3 record
 
-Everything above (the values, not the synthesized `matchedRole`), plus seven fields that **never reach CloudWatch**:
+Everything above (the values, not the synthesized `matchedRole`), plus fields that **never reach CloudWatch**:
 
-| Field              | When present                 | Notes                                                                                                                                         |
-| ------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requestedRole`    | **Allow and deny**           | Set at record construction, before any stage runs, so even an `extract`-stage deny carries it                                                 |
-| `grantedRole`      | Allow only                   | Equal to `requestedRole` once granted                                                                                                         |
-| `matchedVia`       | Always                       | `explicit` or `tag-auth`. **The field to check for "credential issued via tag-auth fallback"** — a question CloudWatch cannot answer, only S3 |
-| `sessionTagKeys`   | Once a role is granted       | Names of the session tags actually attached; present regardless of `log_claim_values`                                                         |
-| `sessionTags`      | When `log_claim_values=true` | Resolved session-tag _values_                                                                                                                 |
-| `sessionPolicyRef` | If a policy was applied      | Reference to the session policy                                                                                                               |
-| `expiry`           | Allow only                   | The issued credential's expiration, RFC3339                                                                                                   |
+| Field                      | When present                           | Notes                                                                                                                                         |
+| -------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestedRole`            | **Allow and deny**                     | Set at record construction, before any stage runs, so even an `extract`-stage deny carries it                                                 |
+| `grantedRole`              | Allow only                             | Equal to `requestedRole` once granted                                                                                                         |
+| `matchedVia`               | Allow only                             | `explicit` or `tag-auth`. **The field to check for "credential issued via tag-auth fallback"** — a question CloudWatch cannot answer, only S3 |
+| `sessionTagKeys`           | Once a role is granted                 | Names of the session tags actually attached; present regardless of `log_claim_values`                                                         |
+| `sessionTags`              | When `log_claim_values=true`           | Resolved session-tag _values_                                                                                                                 |
+| `requestedDurationSeconds` | When the caller sent `durationSeconds` | The raw requested value, before resolution                                                                                                    |
+| `idpSessionCapSeconds`     | `mint_token` only                      | The mapping's session ceiling applied to the IdP exchange                                                                                     |
+| `sourceIdentityTruncated`  | When true                              | The rendered SourceIdentity was cut to the 64-character STS limit                                                                             |
+| `sessionPolicyRef`         | If a policy was applied                | Reference to the session policy                                                                                                               |
+| `expiry`                   | Allow only                             | The issued credential's expiration, RFC3339                                                                                                   |
 
 The record keeps its own shape regardless of the line-level omission above: these optional fields are all `json:",omitempty"`, so absence already means "empty". Note the record does keep `sourceIpFrom` even for the attested `frontend` case, where it is a real value rather than line noise.
 
-Timing fields (`validationMs`, `totalMs`, `durationMs`) are millisecond integers, matching `processingMs` — not raw nanosecond counts.
+Log-event timing fields (`validationMs`, `durationMs`) are millisecond integers, matching `processingMs` — not raw nanosecond counts.
 
 ## What `claims` contains
 

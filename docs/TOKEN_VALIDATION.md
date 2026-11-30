@@ -103,7 +103,7 @@ The mode also changes **what the caller sends on the wire** — because it chang
 
 ### Step 0 — Length guard
 
-The raw token string is rejected if it exceeds `max_token_bytes` (default 8192) **before any parsing**, so an oversized token can never reach the JSON/JWT decoders. Returns `ErrTokenTooLarge`.
+The raw token string is rejected if it exceeds `max_token_bytes` (default 8192) **before any parsing**, so an oversized token can never reach the JSON/JWT decoders. Returns `ErrTokenTooLarge`, answered as 401 `token_invalid`.
 
 ### Step 1 — Unverified issuer peek (routing only)
 
@@ -169,7 +169,7 @@ issuer ──► cache hit? ──► yes ─► use cached JWKS
 ```
 
 - **Discovery:** unless the issuer sets an explicit `jwks_uri`, the service fetches `<issuer>/.well-known/openid-configuration` and uses its `jwks_uri`. The discovery document's own `issuer` field **must equal** the configured issuer (RFC 8414) — a compromised/misconfigured discovery endpoint cannot redirect trust to a different issuer. Discovered URIs are memoized.
-- **Caching:** JWKS are cached per issuer with `cache.ttl`, across the memory, DynamoDB, or S3 backend ([cache docs](../internal/cache/CLAUDE.md)).
+- **Caching:** JWKS are cached per issuer with `cache.ttl`, across the memory, DynamoDB, or S3 backend ([cache docs](https://github.com/boogy/aws-oidc-warden/blob/main/internal/cache/CLAUDE.md)).
 - **Singleflight:** concurrent cold fetches for one issuer collapse into a single upstream call, so cold-start or rotation storms make exactly one request per issuer.
 - **Rotation recovery:** a `kid` miss forces one cache-bypassing refetch (rate-limited per `(issuer, kid)` via `jwks_refetch_cooldown`, default 60s); a discovery-driven `jwks_uri` that 404s is re-discovered once.
 - **Bounds:** discovery and JWKS responses are read with `io.LimitReader` (1 MB), and a JWKS is rejected if it has **zero** keys or **more than 20**. Rejected JWKS are never cached.
@@ -244,8 +244,8 @@ Validation failures propagate as sentinel errors mapped to HTTP status by the fr
 
 | Condition                                                                                                                | Sentinel                      | HTTP | `errorCode`                   |
 | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | ---- | ----------------------------- |
-| Empty/oversized token, bad role, malformed JSON                                                                          | `ErrTokenTooLarge`, …         | 400  | `invalid_request`             |
-| Unknown issuer, bad signature, expired, missing claim, audience mismatch                                                 | `ErrTokenValidationFailed`    | 401  | `token_invalid`               |
+| Empty token, token or `x-amzn-oidc-data` over 16384 bytes, bad role, malformed JSON                                      | `ErrTokenTooLarge`, …         | 400  | `invalid_request`             |
+| Token over `max_token_bytes`, unknown issuer, bad signature, expired, missing claim, audience mismatch                   | `ErrTokenValidationFailed`    | 401  | `token_invalid`               |
 | Role not permitted / account not allowed                                                                                 | `ErrRoleNotPermitted`         | 403  | `permission_denied`           |
 | Session policy read error                                                                                                | `ErrSessionPolicyAccess`      | 500  | `policy_error`                |
 | AssumeRole refused by AWS (`AccessDenied`)                                                                               | `ErrAssumeRoleDenied`         | 403  | `assume_role_denied`          |

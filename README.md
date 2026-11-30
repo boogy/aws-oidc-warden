@@ -1,8 +1,8 @@
-[![Release](https://github.com/boogy/aws-oidc-warden/actions/workflows/release.yml/badge.svg?style=flat)](https://github.com/boogy/aws-oidc-warden/actions/workflows/release.yml) [![CodeQL](https://github.com/boogy/aws-oidc-warden/actions/workflows/codeql.yml/badge.svg)](https://github.com/boogy/aws-oidc-warden/actions/workflows/codeql.yml) [![Docker Pulls](https://img.shields.io/docker/pulls/boogy/aws-oidc-warden)](https://hub.docker.com/r/boogy/aws-oidc-warden) [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) [![Dependabot](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/boogy/aws-oidc-warden/security/dependabot) [![Go Version](https://img.shields.io/github/go-mod/go-version/boogy/aws-oidc-warden)](https://github.com/boogy/aws-oidc-warden/blob/main/go.mod)
+[![Release](https://github.com/boogy/aws-oidc-warden/actions/workflows/release.yml/badge.svg?style=flat)](https://github.com/boogy/aws-oidc-warden/actions/workflows/release.yml) [![CodeQL](https://github.com/boogy/aws-oidc-warden/actions/workflows/codeql.yml/badge.svg)](https://github.com/boogy/aws-oidc-warden/actions/workflows/codeql.yml) [![Docker Pulls](https://img.shields.io/docker/pulls/boogy/aws-oidc-warden)](https://hub.docker.com/r/boogy/aws-oidc-warden) [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) [![Dependabot](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/boogy/aws-oidc-warden/security/dependabot) [![Docs](https://img.shields.io/badge/docs-site-indigo)](https://boogy.github.io/aws-oidc-warden/) [![Go Version](https://img.shields.io/github/go-mod/go-version/boogy/aws-oidc-warden)](https://github.com/boogy/aws-oidc-warden/blob/main/go.mod)
 
 # AWS OIDC Warden
 
-![AWS OIDC Warden Architecture](./docs/img/aws-oidc-warden.png)
+![AWS OIDC Warden: a CI job exchanges its OIDC token through API Gateway and the warden for temporary IAM role credentials](./docs/img/overview.svg)
 
 A Go service that validates OIDC tokens (GitHub Actions, GitLab, any OIDC IdP) and exchanges them for short-lived AWS credentials via STS AssumeRole. It sits between your CI/CD jobs and AWS, so no long-lived keys are stored anywhere.
 
@@ -15,6 +15,8 @@ Authorization is decided on the token's **verified** subject plus regex conditio
 ---
 
 ## Documentation
+
+Full documentation: **[boogy.github.io/aws-oidc-warden](https://boogy.github.io/aws-oidc-warden/)**.
 
 **New here?** Read in this order: **[CONFIGURATION.md](docs/CONFIGURATION.md)** to write your policy → **[ARCHITECTURE.md](docs/ARCHITECTURE.md#infrastructure-as-code)** to deploy it → **[GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md)** to call it from CI → **[TOKEN_VALIDATION.md](docs/TOKEN_VALIDATION.md)** to understand what is actually guaranteed.
 
@@ -231,7 +233,7 @@ The failure modes that actually bite, in rough order of likelihood:
 | `503 config_stale`                | Role mappings are older than `mappings_max_stale`. Transient; retry with backoff or fail over                                                            |
 | `503 role_tags_unavailable`       | Tag-auth could not read the role's IAM tags (throttling, AWS server fault, network). Transient; retry with backoff                                       |
 | `500 audit_write_failed`          | `audit_required` is on and the S3 audit write failed. Needs `s3:PutObject` **and** `s3:PutObjectTagging` on the log bucket; `make run` has no S3 sink    |
-| `403 idp_not_permitted`           | Over 1h for a mapping with neither `idp_token` nor `max_session_duration` over 1h (not under `idp.only`)                                                |
+| `403 idp_not_permitted`           | Over 1h for a mapping with neither `idp_token` nor `max_session_duration` over 1h (not under `idp.only`)                                                 |
 | `403 idp_subject_invalid`         | `idp.subject_template` rendered an unusable `sub` (over 255 bytes or outside ASCII `!`–`~`)                                                              |
 | `403 idp_source_identity_invalid` | The source identity could not be derived (missing or unusable claim) or overflowed with `reject`                                                         |
 | `403 idp_exchange_denied`         | STS refused the minted token: fix the role trust policy or the warden's IAM OIDC provider                                                                |

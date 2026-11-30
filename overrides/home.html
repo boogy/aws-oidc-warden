@@ -1,0 +1,28 @@
+{% extends "main.html" %}
+
+{% block tabs %}
+{{ super() }}
+<section class="aow-hero">
+  <div class="aow-hero__inner md-grid md-typeset">
+    <p class="aow-hero__eyebrow">Open source · Apache 2.0 · AWS Lambda</p>
+    <h1>Short-lived AWS credentials for every CI job</h1>
+    <img class="aow-hero__diagram" src="{{ 'img/overview.svg' | url }}"
+         alt="A CI job sends its OIDC token through API Gateway to the warden on Lambda, which assumes the IAM role and returns temporary credentials">
+    <p class="aow-hero__tagline">Simple to run. Built for scale. Configurable down to the claim.</p>
+    <p class="aow-hero__lead">
+      Trade OIDC tokens from GitHub Actions, GitLab or any OIDC provider for
+      temporary STS credentials. One policy file, no long-lived keys.
+    </p>
+    <ul class="aow-hero__facts">
+      <li><strong>10,000</strong> repositories in one config</li>
+      <li><strong>Flat</strong> authorization cost as it grows</li>
+      <li><strong>Regex, conditions, tags</strong> per mapping</li>
+    </ul>
+    <div class="aow-hero__actions">
+      <a href="{{ 'getting-started/' | url }}" class="md-button md-button--primary">Get started</a>
+      <a href="{{ 'CONFIGURATION/' | url }}" class="md-button">Configuration reference</a>
+      <a href="{{ config.repo_url }}" class="md-button">GitHub</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

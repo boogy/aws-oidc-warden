@@ -81,7 +81,31 @@ run: build-local
 .PHONY: clean
 clean:
 	@echo "Cleaning up..."
-	@rm -rf $(BUILD_DIR) coverage.out coverage.html
+	@rm -rf $(BUILD_DIR) site coverage.out coverage.html
+
+# -----------------------------------------------------------------------------
+# Documentation site (Zensical, published to GitHub Pages)
+# -----------------------------------------------------------------------------
+
+ZENSICAL := uv run --frozen --only-group docs zensical
+DOCS_PORT ?= 8000
+PAGES_PATH := $(APP_NAME)
+
+.PHONY: docs-serve
+docs-serve:
+	@$(ZENSICAL) serve --open -a 127.0.0.1:$(DOCS_PORT)
+
+.PHONY: docs-build
+docs-build:
+	@$(ZENSICAL) build --strict --clean
+
+# Serves the strict build under /$(PAGES_PATH)/, the path GitHub Pages uses.
+.PHONY: docs-preview
+docs-preview: docs-build
+	@rm -rf $(BUILD_DIR)/pages && mkdir -p $(BUILD_DIR)/pages
+	@ln -s ../../site $(BUILD_DIR)/pages/$(PAGES_PATH)
+	@echo "Preview: http://127.0.0.1:$(DOCS_PORT)/$(PAGES_PATH)/"
+	@uv run --no-project python -m http.server $(DOCS_PORT) --bind 127.0.0.1 --directory $(BUILD_DIR)/pages
 
 # -----------------------------------------------------------------------------
 # Code quality targets
@@ -272,6 +296,11 @@ help:
 	@echo "Release:"
 	@echo "  make release              Create release with GoReleaser"
 	@echo "  make release-snapshot     Create snapshot release with GoReleaser"
+	@echo ""
+	@echo "Documentation:"
+	@echo "  make docs-serve           Live-reload docs server"
+	@echo "  make docs-build           Strict build of the docs site into site/"
+	@echo "  make docs-preview         Serve the strict build exactly as GitHub Pages will"
 	@echo ""
 	@echo "Configuration variables:"
 	@echo "  GOOS                      Go OS target (default: $(GOOS))"

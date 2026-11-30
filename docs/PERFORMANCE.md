@@ -22,7 +22,7 @@ The benchmarks measure this service's own work only. They exclude every network 
 - **Shared conditions** — every mapping gates on the same patterns (`ref: refs/heads/main`). The common shape, and what `role_groups` produces.
 - **Distinct conditions** — every mapping gates on its own patterns (`ref: refs/heads/main<N>`). The worst case for load cost and memory.
 
-Per-request cost is identical either way; load time and memory are not. Where only one number is given, the shape does not affect it. Source: [`internal/config/scale_bench_test.go`](../internal/config/scale_bench_test.go).
+Per-request cost is identical either way; load time and memory are not. Where only one number is given, the shape does not affect it. Source: [`internal/config/scale_bench_test.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/scale_bench_test.go).
 
 ## Per-request authorization
 
@@ -35,7 +35,7 @@ The full per-request decision — subject match, condition evaluation, role unio
 |        5,000 | 499 ns | 136 B  | 7           |
 |       10,000 | 500 ns | 136 B  | 7           |
 
-**Flat.** A 100× larger configuration costs 5% more per request, and the allocation profile does not move at all. Literal `owner/repo` subjects are bucketed into an exact-match map at load time ([`internal/config/index.go`](../internal/config/index.go)), so a decision hashes straight to its candidates instead of scanning the config. Only the mappings that actually match have their conditions evaluated, which is why the shared/distinct distinction does not reach this path.
+**Flat.** A 100× larger configuration costs 5% more per request, and the allocation profile does not move at all. Literal `owner/repo` subjects are bucketed into an exact-match map at load time ([`internal/config/index.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/index.go)), so a decision hashes straight to its candidates instead of scanning the config. Only the mappings that actually match have their conditions evaluated, which is why the shared/distinct distinction does not reach this path.
 
 Adding repositories does not make authorization slower.
 

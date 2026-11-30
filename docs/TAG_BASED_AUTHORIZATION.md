@@ -179,6 +179,8 @@ Key consequences:
 
 ---
 
+<a id="constraining-any-claim-aowclaimname"></a>
+
 ## Constraining any claim: `aow/claim.<name>`
 
 The named suffixes above are GitHub Actions claim names. Any other issuer — GitLab, Okta, an internal provider — reaches its own claims through `aow/claim.<name>`, where `<name>` is the raw verified claim, spelled exactly as the issuer mints it:
@@ -197,7 +199,7 @@ Rules:
 - **AND with everything else.** Each `aow/claim.*` tag is one more condition on top of the issuer gate, the identity gate, and any named dimension tags.
 - **Never grants, only narrows.** `aow/claim.*` is not an identity tag: a role carrying only `aow/claim.*` tags and no `aow/subject` / `aow/repo` / `aow/repo-owner` is denied by the identity gate before these are read.
 - **Exact match, space-list = OR** — same as every other tag.
-- **List claims match any element**; a non-string, non-list claim never matches.
+- **List claims match any element**; scalars (string, bool, number) compare by their canonical text; objects, `null` and absent claims never match.
 - **Case-sensitive**, because IAM preserves tag-key case.
 
 It also works for GitHub, for claims with no named suffix — e.g. `aow/claim.job_workflow_ref`.
@@ -248,7 +250,7 @@ With that config a role tagged `gh/subject` is reachable only by a GitHub token,
 - **Multi-issuer without `aow/issuer` → deny.** Once a second issuer is configured, a role with no `aow/issuer` tag is unreachable via tag-auth (fails closed) — add the tag when you add the issuer.
 - **Tag read fails → deny (logged, not fatal).** If `iam:GetRole` errors (role missing, no permission, spoke assume denied), tag-auth treats the role as not authorized and logs a warning; the explicit-mapping result still stands.
 - **Empty claim never matches.** If a claim is absent/empty (e.g. no `environment`), a role requiring that tag is denied. Don't tag dimensions the workflow won't present.
-- **`aow/claim.` names are case-sensitive.** IAM stores tag keys verbatim, so `aow/claim.isContractor` reads the claim `isContractor` exactly — unlike `conditions:` keys, which viper lower-cases on the way in and which therefore fall back to a case-folded lookup. Spell the claim the way the issuer mints it. A bare `aow/claim.` names no claim and denies.
+- **`aow/claim.` names are case-sensitive.** IAM stores tag keys verbatim, so `aow/claim.isContractor` reads the claim `isContractor` exactly — unlike `conditions:` keys, which viper lower-cases on the way in and which therefore fall back to a case-folded lookup. Spell the claim the way the issuer mints it. A bare `aow/claim.` tag names no claim, so it never matches and the role is denied.
 - **`aow/claim.<name>` on a list claim matches any element.** A claim holding `["platform","sre"]` satisfies `aow/claim.groups: sre`.
 - **The tag is compared to the claim VALUE, not its JSON type.** A scalar claim is rendered to its canonical text first — the same rendering conditions, audit records, and session tags use — so `aow/claim.email_verified = true` matches whether the issuer mints the bool `true` or the string `"true"`, and `aow/claim.seats = 42` matches the JSON number `42`. List elements are read the same way. A shape with no readable text — an object, `null`, or an absent claim — still never matches; since `aow/claim.*` can only narrow, that is fail-closed. Before v3.0.0 this form read strings only, so a tag naming a bool or numeric claim silently denied every caller instead of narrowing as written.
 - **Prefix collisions.** Only keys under the prefix in force for the verifying issuer are inspected; unrelated tags (cost-center, team, …) are ignored. Changing a prefix changes which keys are read — keep it consistent with how roles are tagged.
