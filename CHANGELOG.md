@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** an `apigw` bracketed `aud` reaches conditions, audit records and `{claim:aud}` SourceIdentity as its split values, as in `self` mode. An `aud` condition on it now evaluates instead of always failing; its audit value and SourceIdentity change, and an empty `[]` is refused in SourceIdentity.
+
 ## [5.0.3] - 2026-11-30
 
 SourceIdentity refuses list claims holding only empty values, a documentation site with re-measured performance figures, and dependency bumps.

@@ -51,7 +51,27 @@ func (a *APIGWExtractor) Extract(_ context.Context, input ExtractionInput) (*typ
 		return nil, err
 	}
 
-	return checkAndNormalizeClaims(raw, spec, bounds, time.Now())
+	claims, err := checkAndNormalizeClaims(raw, spec, bounds, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	dropVerbatimAudience(claims)
+	return claims, nil
+}
+
+// dropVerbatimAudience keeps only the split values of a bracketed aud once it has matched, so it reads as in self mode.
+func dropVerbatimAudience(claims *types.Claims) {
+	cand, ok := claims.Raw["aud"].([]string)
+	if !ok {
+		return
+	}
+	split := cand[1:]
+	vals := make([]any, len(split))
+	for i, v := range split {
+		vals[i] = v
+	}
+	claims.Raw["aud"] = vals
+	claims.Audience = jwt.ClaimStrings(split)
 }
 
 // numericClaimKeys need float64: MapClaims.GetExpirationTime and friends

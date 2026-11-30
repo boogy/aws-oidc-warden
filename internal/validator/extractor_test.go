@@ -405,7 +405,8 @@ func TestAPIGWExtractor_BracketedMultiValueAudience(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	assert.Contains(t, []string(claims.Audience), "sts.amazonaws.com")
+	assert.Equal(t, []string{"other.example.com", "sts.amazonaws.com"}, []string(claims.Audience))
+	assert.Equal(t, []any{"other.example.com", "sts.amazonaws.com"}, claims.Raw["aud"], "aud must reach conditions and SourceIdentity as in self mode")
 }
 
 // TestAPIGWExtractor_BracketedLiteralAudience verifies a single-value aud that
