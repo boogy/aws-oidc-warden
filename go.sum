@@ -32,8 +32,8 @@ github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.14 h1:CWUq3u37DMC2z
 github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.14/go.mod h1:LVGrFyfnwjZAySQFrjb+RcFomBHFgzwR+b5FVrPpcnI=
 github.com/aws/aws-sdk-go-v2/service/kms v1.63.2 h1:HHELwS3O11vS8uYc1mWeFzm9cGWv8t/3sLtiaWT780M=
 github.com/aws/aws-sdk-go-v2/service/kms v1.63.2/go.mod h1:t1ygeldBOIRjC3bhLa8/iaBb80fNM2lquPDT/9HGPIU=
-github.com/aws/aws-sdk-go-v2/service/s3 v1.116.2 h1:ueJDp7iBzU4PPo+kRHdkgAXWQ0MNELoebDHSnPinVWg=
-github.com/aws/aws-sdk-go-v2/service/s3 v1.116.2/go.mod h1:AJxrBhiUkirKaX6X4SwyQQYcYy66zrcpAKrhvevekWY=
+github.com/aws/aws-sdk-go-v2/service/s3 v1.117.0 h1:NFkhhMGBWcXIG/WbJh9rH/aEf0fr6F4ZvG3kfKQiQ5I=
+github.com/aws/aws-sdk-go-v2/service/s3 v1.117.0/go.mod h1:AJxrBhiUkirKaX6X4SwyQQYcYy66zrcpAKrhvevekWY=
 github.com/aws/aws-sdk-go-v2/service/signin v1.14.2 h1:jY6/9VqXDU4CBpd4RkG12VvbOWKEP3jNo5wZnz1rFSE=
 github.com/aws/aws-sdk-go-v2/service/signin v1.14.2/go.mod h1:InhTMDzNCNRSILLyYU2jepaIzKRK/Oj0QaKwJeCVWcA=
 github.com/aws/aws-sdk-go-v2/service/sso v1.39.7 h1:M+J+44edhVK8f9Y0U9owjPOfGjBmH9lrY4xHoLbK22g=
@@ -50,8 +50,8 @@ github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx5
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/go-viper/mapstructure/v2 v2.5.0 h1:vM5IJoUAy3d7zRSVtIwQgBj7BiWtMPfmPEgAXnvj1Ro=
 github.com/go-viper/mapstructure/v2 v2.5.0/go.mod h1:oJDH3BJKyqBA2TXFhDsKDGDTlndYOZ6rGS0BRZIxGhM=
-github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=
-github.com/golang-jwt/jwt/v5 v5.3.1/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
+github.com/golang-jwt/jwt/v5 v5.4.0 h1:jJN4zDEjOuLrf58D7fEGYMrWDiGczMt+IavHmCc8lvM=
+github.com/golang-jwt/jwt/v5 v5.4.0/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
