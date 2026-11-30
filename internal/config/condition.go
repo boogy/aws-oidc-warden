@@ -599,6 +599,9 @@ func valueIsUndecidable(v any) bool {
 		return true
 	case []any:
 		for _, el := range t {
+			if _, opaque := el.(types.OpaqueClaim); opaque {
+				return true
+			}
 			if text, ok := claimText(el); !ok || strings.Contains(text, "\n") {
 				return true
 			}

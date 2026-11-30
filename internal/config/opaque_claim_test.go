@@ -63,3 +63,24 @@ func TestOpaqueClaimPositiveAndNoneOfAreNotComplements(t *testing.T) {
 		t.Fatal("none_of must also deny: valueIsUndecidable must fire the veto")
 	}
 }
+
+func TestOpaqueListElementMatchesButVetoesNoneOf(t *testing.T) {
+	claims := map[string]any{"aud": []any{types.OpaqueClaim("team"), types.OpaqueClaim("prod")}}
+	cases := []struct {
+		name string
+		cond *Condition
+		want bool
+	}{
+		{"positive on a split value", &Condition{Claims: map[string]Patterns{"aud": {"prod"}}}, true},
+		{"positive on no value", &Condition{Claims: map[string]Patterns{"aud": {"staging"}}}, false},
+		{"none_of on a joined value", &Condition{NoneOf: []*Condition{{Claims: map[string]Patterns{"aud": {"team prod"}}}}}, false},
+		{"none_of on an absent value", &Condition{NoneOf: []*Condition{{Claims: map[string]Patterns{"aud": {"staging"}}}}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := authorizes(condCfg(t, tc.cond), claims); got != tc.want {
+				t.Fatalf("authorizes = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
