@@ -18,7 +18,7 @@ Adding a provider requires no code changes — just an `issuers[]` entry.
 | `audiences`       | yes (≥1)                                 | accepted `aud` values (ANY-match)                                                        |
 | `jwks_uri`        | no                                       | explicit JWKS URL; omit to use OIDC discovery                                            |
 | `claim_mappings`  | github: no / generic: `subject` required | canonical field ← raw claim name; `subject` may not target `iss`/`aud`/`exp`/`nbf`/`iat` |
-| `required_claims` | no                                       | raw claim names that must be present + non-empty                                         |
+| `required_claims` | no                                       | raw claim names that must be present, not null and not `""`                              |
 | `session_tags`    | no                                       | STS tag key ← raw claim name (key charset `[A-Za-z0-9 _.:/=+@-]{1,128}`)                 |
 | `tag_prefix`      | no                                       | tag-auth tag key prefix for this issuer; overrides `tag_auth.tag_prefix`                 |
 

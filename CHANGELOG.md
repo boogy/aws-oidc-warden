@@ -8,7 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Breaking:** an `apigw` bracketed `aud` reaches conditions, audit records and `{claim:aud}` SourceIdentity as its split values, as in `self` mode. An `aud` condition on it now evaluates instead of always failing; its audit value and SourceIdentity change, and an empty `[]` is refused in SourceIdentity.
+- **Breaking:** a `{claim:…}` SourceIdentity whose claim is whitespace only, or a list of whitespace-only values, is refused as empty in every mode.
+
+### Fixed
+
+- An `apigw` bracketed `aud` reaches conditions, audit records and `{claim:aud}` SourceIdentity as its split values, as in `self` mode; a `none_of` on it still fails closed.
+
+### Documentation
+
+- `required_claims` documented as rejecting a missing, null or empty-string claim; an empty list or object still satisfies it.
 
 ## [5.0.3] - 2026-11-30
 

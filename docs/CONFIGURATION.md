@@ -67,7 +67,7 @@ issuers:
 | `audiences`       | Accepted `aud` values for this issuer; ANY-match. At least one required.                                                                                                                   | (required)   |
 | `jwks_uri`        | Explicit JWKS URI; when set, skips OIDC discovery (`<issuer>/.well-known/openid-configuration`).                                                                                           | (discovered) |
 | `claim_mappings`  | Canonical field name → raw verified claim name (e.g. `subject: project_path`). `subject` is the only field read; see below.                                                                | (empty)      |
-| `required_claims` | Raw verified claim names that must be present and non-empty for a token from this issuer.                                                                                                  | (empty)      |
+| `required_claims` | Raw verified claim names that must be present, not null and not an empty string, for a token from this issuer.                                                                             | (empty)      |
 | `session_tags`    | STS session tag key → raw verified claim name, applied at `AssumeRole` time.                                                                                                               | (empty)      |
 | `tag_prefix`      | Tag-auth tag key prefix for this issuer, overriding `tag_auth.tag_prefix` (e.g. `"gh/"` → `gh/subject`). Charset `[A-Za-z0-9_.:/=+@-]{1,64}`; the trailing separator is part of the value. | (global)     |
 
