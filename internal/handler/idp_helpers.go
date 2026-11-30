@@ -165,7 +165,7 @@ func isEmptyClaim(raw any) bool {
 	switch c := raw.(type) {
 	case []any:
 		for _, e := range c {
-			if e != "" && !isEmptyClaim(e) {
+			if e != nil && e != "" && !isEmptyClaim(e) {
 				return false
 			}
 		}

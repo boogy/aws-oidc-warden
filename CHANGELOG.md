@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A `{claim:…}` SourceIdentity whose list claim holds only empty values (e.g. `[""]`) is refused as empty instead of rendering `==` plus a hash.
+- A `{claim:…}` SourceIdentity whose list claim holds only empty or null values (e.g. `[""]`, `[null]`) is refused as empty instead of rendering `==` plus a hash.
 
 ## [5.0.2] - 2026-11-28
 
