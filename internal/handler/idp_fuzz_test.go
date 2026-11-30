@@ -5,12 +5,13 @@ import (
 	"slices"
 	"testing"
 
+	gtypes "github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 	"github.com/stretchr/testify/require"
 )
 
 func FuzzSourceIdentityClaimRefusesEmpty(f *testing.F) {
-	for _, seed := range []string{`""`, `"a"`, `[]`, `[""]`, `[null]`, `["",null,[[""]]]`, `["","a"]`, `{}`, `{"":""}`, `[{}]`, `0`, `false`, `9007199254740993`, `["a b"]`} {
+	for _, seed := range []string{`""`, `"a"`, `[]`, `[""]`, `[null]`, `["",null,[[""]]]`, `["","a"]`, `{}`, `{"":""}`, `[{}]`, `0`, `false`, `9007199254740993`, `["a b"]`, `[[],{},null,[[null]]]`, `[{"":""}]`} {
 		f.Add(seed)
 	}
 	tmpl := parseSourceIdentity("{claim:c}", "")
@@ -19,13 +20,20 @@ func FuzzSourceIdentityClaimRefusesEmpty(f *testing.F) {
 		if json.Unmarshal([]byte(raw), &cv) != nil {
 			return
 		}
-		got, _, err := tmpl.render("req", "https://token.actions.githubusercontent.com", "s", map[string]any{"c": cv})
-		if err != nil {
-			require.ErrorIs(t, err, ErrIdPSourceIdentityInvalid)
-			return
+		forms := []any{cv}
+		switch cv.(type) {
+		case []any, map[string]any:
+			forms = append(forms, gtypes.OpaqueClaim(utils.FormatClaimValue(cv)))
 		}
-		require.True(t, hasClaimContent(cv), "claim %s carries no content but rendered %q", raw, got)
-		require.True(t, utils.ValidSTSName(got), "rendered %q is not a valid SourceIdentity", got)
+		for _, form := range forms {
+			got, _, err := tmpl.render("req", "https://token.actions.githubusercontent.com", "s", map[string]any{"c": form})
+			if err != nil {
+				require.ErrorIs(t, err, ErrIdPSourceIdentityInvalid)
+				continue
+			}
+			require.True(t, hasClaimContent(cv), "claim %s (%T) carries no content but rendered %q", raw, form, got)
+			require.True(t, utils.ValidSTSName(got), "rendered %q is not a valid SourceIdentity", got)
+		}
 	})
 }
 
