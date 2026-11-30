@@ -10,18 +10,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Documentation site on GitHub Pages, built with Zensical.
 
+### Fixed
+
+- A `{claim:…}` SourceIdentity whose list claim holds only empty or null values is refused as empty, in `self` and `apigw` modes.
+
+### Dependencies
+
+- **Go module bumps.**
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.116.2 → 1.117.0
+  - `github.com/golang-jwt/jwt/v5` 5.3.1 → 5.4.0
+
 ## [5.0.2] - 2026-11-28
 
 ALB public-key fetch hardening against forged `kid` floods, a tag-auth 503 for transient role-tag reads, exact handling of large numeric claims, and AWS SDK bumps.
 
 ### Fixed
 
-- `alb` public-key downloads are rate-limited per instance across `kid`s (burst 8, then one per 2s), so forged `kid`s can no longer force one outbound fetch per request. A `kid` that verified a token refreshes outside that budget, keeping its expired key for up to one more TTL on a transient failure but not after a 404/403.
+- `alb` public-key downloads are rate-limited per instance across `kid`s (burst 8, then one per 2s), so forged `kid`s can no longer force one outbound fetch per request. A `kid` that verified a token refreshes outside that budget. Any cached `kid` keeps its expired key for up to one more TTL on a transient or rate-limited refresh, but not after a 404/403.
 - A tag-auth role tag read that fails on throttling, a server fault or the network answers `503 role_tags_unavailable` instead of `403 permission_denied`.
 - A numeric claim at or above 2^53 is dropped from session tags and fails a `{claim:…}` SourceIdentity (also inside a list or object), instead of carrying a rounded neighbour.
 - An `alb` lookup racing a failed fetch of the same `kid` returns the memoized failure instead of fetching again.
 - An `alb` key failure memo at its 128-entry cap no longer wipes every other memo when an already-memoized `kid` fails again.
-- An `alb` key or failure cache at its 128-entry cap drops expired entries before clearing, so a new `kid` evicts live ones only when none have expired.
+- An `alb` key or failure cache at its 128-entry cap prunes before clearing: the failure memo drops expired entries, and the key cache drops expired then live unverified keys, clearing only when every entry verified a token.
 - An `alb` 404/403 key error reads "does not serve this kid" instead of "no longer serves", since a forged `kid` was never served.
 - An `alb` key refetch that fails while its cached key is still served logs `jwks.alb_key.failure` at Warn.
 
