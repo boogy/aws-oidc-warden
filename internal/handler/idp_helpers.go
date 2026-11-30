@@ -16,6 +16,7 @@ import (
 
 	"github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
@@ -172,6 +173,12 @@ func isEmptyClaim(raw any) bool {
 		return true
 	case map[string]any:
 		return len(c) == 0
+	case types.OpaqueClaim:
+		inner, ok := strings.CutPrefix(string(c), "map[")
+		if !ok {
+			inner = strings.TrimPrefix(string(c), "[")
+		}
+		return strings.TrimSpace(strings.TrimSuffix(inner, "]")) == ""
 	}
 	return false
 }
