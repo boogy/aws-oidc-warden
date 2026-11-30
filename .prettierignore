@@ -1,1 +1,2 @@
-# Vendored third-party provider docs — never reformat
+# Jinja templates; Prettier rewrites the {% %} tags
+overrides/
