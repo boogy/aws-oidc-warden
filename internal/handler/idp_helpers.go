@@ -164,7 +164,12 @@ func sourceIdentityTail(raw []string) string {
 func isEmptyClaim(raw any) bool {
 	switch c := raw.(type) {
 	case []any:
-		return len(c) == 0
+		for _, e := range c {
+			if e != "" && !isEmptyClaim(e) {
+				return false
+			}
+		}
+		return true
 	case map[string]any:
 		return len(c) == 0
 	}

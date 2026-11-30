@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A `{claim:…}` SourceIdentity whose list claim holds only empty values (e.g. `[""]`) is refused as empty instead of rendering `==` plus a hash.
+
 ## [5.0.2] - 2026-11-28
 
 ALB public-key fetch hardening against forged `kid` floods, a tag-auth 503 for transient role-tag reads, exact handling of large numeric claims, and AWS SDK bumps.

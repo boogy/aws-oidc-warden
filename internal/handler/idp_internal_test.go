@@ -115,6 +115,8 @@ func TestRenderSourceIdentity(t *testing.T) {
 		{"null claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": nil}, "", false, ErrIdPSourceIdentityInvalid},
 		{"empty claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": ""}, "", false, ErrIdPSourceIdentityInvalid},
 		{"empty list claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{}}, "", false, ErrIdPSourceIdentityInvalid},
+		{"list of empty strings claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{"", ""}}, "", false, ErrIdPSourceIdentityInvalid},
+		{"list of empty lists claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{[]any{""}}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"empty object claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": map[string]any{}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"list claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{"a", "b"}}, "=a=b=-gh" + tail("[a b]"), false, nil},
 		{"object claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": map[string]any{"k": "v"}}, "map=k=v=-gh" + tail("map[k:v]"), false, nil},
