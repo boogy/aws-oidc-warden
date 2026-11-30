@@ -127,6 +127,8 @@ func TestRenderSourceIdentity(t *testing.T) {
 		{"apigw opaque nested empty claim", "{claim:groups}", "", gh, "s", map[string]any{"groups": gtypes.OpaqueClaim("[[] <nil> map[] [[]]]")}, "", false, ErrIdPSourceIdentityInvalid},
 		{"apigw opaque nested value claim", "{claim:groups}", "", gh, "s", map[string]any{"groups": gtypes.OpaqueClaim("[[] map[:]]")}, "====map====" + tail("[[] map[:]]"), false, nil},
 		{"apigw opaque list claim", "{claim:groups}", "", gh, "s", map[string]any{"groups": gtypes.OpaqueClaim("[team-a team-b]")}, "=team-a=team-b=" + tail("[team-a team-b]"), false, nil},
+		{"apigw multi-value aud renders as in self mode", "{claim:aud}", "", gh, "s", map[string]any{"aud": []string{"[a b]", "a", "b"}}, "=a=b=" + tail("[a b]"), false, nil},
+		{"apigw empty aud list", "{claim:aud}", "", gh, "s", map[string]any{"aud": []string{"[]"}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"list with inexact number", "{claim:n}", "", gh, "s", map[string]any{"n": []any{"a", float64(1 << 53)}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"object with inexact number", "{claim:n}", "", gh, "s", map[string]any{"n": map[string]any{"k": []any{float64(-(1 << 53))}}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"bool claim", "{claim:v}-gh", "", gh, "s", map[string]any{"v": true}, "true-gh", false, nil},

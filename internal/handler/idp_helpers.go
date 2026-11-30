@@ -107,6 +107,7 @@ func (t *sourceIdentityTemplate) render(requestID, issuer, subject string, claim
 		default:
 			name := strings.TrimPrefix(key, "claim:")
 			cv, ok := claims[name]
+			cv = splitAuthorizerAudience(cv)
 			switch {
 			case !ok || cv == nil:
 				return "", false, fmt.Errorf("%w: claim %q is missing", ErrIdPSourceIdentityInvalid, name)
@@ -160,6 +161,19 @@ func sourceIdentityTail(raw []string) string {
 		h.Write([]byte(v))
 	}
 	return "+" + base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:8])
+}
+
+// splitAuthorizerAudience drops the verbatim candidate apigw prepends to aud, so it renders as in self mode.
+func splitAuthorizerAudience(raw any) any {
+	a, ok := raw.([]string)
+	if !ok || len(a) == 0 {
+		return raw
+	}
+	out := make([]any, len(a)-1)
+	for i, v := range a[1:] {
+		out[i] = v
+	}
+	return out
 }
 
 func isEmptyClaim(raw any) bool {
