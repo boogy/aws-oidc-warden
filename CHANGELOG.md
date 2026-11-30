@@ -17,7 +17,7 @@ ALB public-key fetch hardening against forged `kid` floods, a tag-auth 503 for t
 - A numeric claim at or above 2^53 is dropped from session tags and fails a `{claim:…}` SourceIdentity (also inside a list or object), instead of carrying a rounded neighbour.
 - An `alb` lookup racing a failed fetch of the same `kid` returns the memoized failure instead of fetching again.
 - An `alb` key failure memo at its 128-entry cap no longer wipes every other memo when an already-memoized `kid` fails again.
-- An `alb` key or failure cache at its 128-entry cap drops expired entries before clearing, so a new `kid` evicts live ones only when none have expired.
+- An `alb` key or failure cache at its 128-entry cap prunes before clearing: the failure memo drops expired entries, and the key cache drops expired then live unverified keys, clearing only when every entry verified a token.
 - An `alb` 404/403 key error reads "does not serve this kid" instead of "no longer serves", since a forged `kid` was never served.
 - An `alb` key refetch that fails while its cached key is still served logs `jwks.alb_key.failure` at Warn.
 
