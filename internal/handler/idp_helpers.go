@@ -164,9 +164,11 @@ func sourceIdentityTail(raw []string) string {
 
 func isEmptyClaim(raw any) bool {
 	switch c := raw.(type) {
+	case string:
+		return strings.TrimSpace(c) == ""
 	case []any:
 		for _, e := range c {
-			if e != nil && e != "" && !isEmptyClaim(e) {
+			if e != nil && !isEmptyClaim(e) {
 				return false
 			}
 		}
