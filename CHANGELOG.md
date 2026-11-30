@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a `{claim:…}` SourceIdentity whose claim is whitespace only, or a list of whitespace-only values, is refused as empty in every mode.
+
 ## [5.0.3] - 2026-11-30
 
 SourceIdentity refuses list claims holding only empty values, a documentation site with re-measured performance figures, and dependency bumps.
