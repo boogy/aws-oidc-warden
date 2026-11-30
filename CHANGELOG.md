@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Breaking:** a `{claim:…}` SourceIdentity whose claim is whitespace only, or a list of whitespace-only values, is refused as empty in every mode, as `apigw` already did.
+- **Breaking:** a `{claim:…}` SourceIdentity whose claim is whitespace only, or a list of whitespace-only values, is refused as empty in every mode.
 
 ## [5.0.3] - 2026-11-30
 
