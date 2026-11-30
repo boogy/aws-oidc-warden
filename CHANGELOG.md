@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A `{claim:…}` SourceIdentity whose claim is whitespace only, or a list of whitespace-only values, is refused as empty in every mode.
+- An `apigw` bracketed `aud` reaches conditions, audit records and `{claim:aud}` SourceIdentity as its split values, as in `self` mode; a `none_of` on it still fails closed.
 
 ### Documentation
 

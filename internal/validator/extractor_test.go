@@ -405,7 +405,8 @@ func TestAPIGWExtractor_BracketedMultiValueAudience(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	assert.Contains(t, []string(claims.Audience), "sts.amazonaws.com")
+	assert.Equal(t, []string{"other.example.com", "sts.amazonaws.com"}, []string(claims.Audience))
+	assert.Equal(t, []any{types.OpaqueClaim("other.example.com"), types.OpaqueClaim("sts.amazonaws.com")}, claims.Raw["aud"])
 }
 
 // TestAPIGWExtractor_BracketedLiteralAudience verifies a single-value aud that
@@ -427,24 +428,30 @@ func TestAPIGWExtractor_BracketedLiteralAudience(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestAPIGWExtractor_BracketedAudienceNoMatch verifies a bracketed multi-value
-// aud with no configured audience still denies (the split must not widen
-// matching).
 func TestAPIGWExtractor_BracketedAudienceNoMatch(t *testing.T) {
 	iss := githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com")
 	ex := newTestAPIGWExtractor(iss, 30*time.Second, 0, 0)
-	_, err := ex.Extract(context.Background(), validator.ExtractionInput{
-		AuthorizerClaims: map[string]string{
-			"iss":        "https://token.actions.githubusercontent.com",
-			"sub":        "repo:org/repo:ref:refs/heads/main",
-			"aud":        "[other.example.com another.example.com]",
-			"exp":        "9999999999",
-			"iat":        "1000000000",
-			"repository": "org/repo",
-		},
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "aud")
+	for _, aud := range []string{
+		"[other.example.com another.example.com]",
+		"[other.example.com\tsts.amazonaws.com]",
+		"[other.example.com\nsts.amazonaws.com]",
+		"[other.example.com\u00a0sts.amazonaws.com]",
+	} {
+		t.Run(aud, func(t *testing.T) {
+			_, err := ex.Extract(context.Background(), validator.ExtractionInput{
+				AuthorizerClaims: map[string]string{
+					"iss":        "https://token.actions.githubusercontent.com",
+					"sub":        "repo:org/repo:ref:refs/heads/main",
+					"aud":        aud,
+					"exp":        "9999999999",
+					"iat":        "1000000000",
+					"repository": "org/repo",
+				},
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "aud")
+		})
+	}
 }
 
 func TestAPIGWExtractor_MissingClaims(t *testing.T) {

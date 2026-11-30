@@ -51,7 +51,27 @@ func (a *APIGWExtractor) Extract(_ context.Context, input ExtractionInput) (*typ
 		return nil, err
 	}
 
-	return checkAndNormalizeClaims(raw, spec, bounds, time.Now())
+	claims, err := checkAndNormalizeClaims(raw, spec, bounds, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	splitAuthorizerAudience(claims)
+	return claims, nil
+}
+
+// splitAuthorizerAudience stores a matched bracketed aud as its split values, each opaque: the join hides value boundaries.
+func splitAuthorizerAudience(claims *types.Claims) {
+	cand, ok := claims.Raw["aud"].([]string)
+	if !ok {
+		return
+	}
+	split := cand[1:]
+	vals := make([]any, len(split))
+	for i, v := range split {
+		vals[i] = types.OpaqueClaim(v)
+	}
+	claims.Raw["aud"] = vals
+	claims.Audience = jwt.ClaimStrings(split)
 }
 
 // numericClaimKeys need float64: MapClaims.GetExpirationTime and friends
@@ -102,15 +122,10 @@ func mapClaimsFromStrings(raw map[string]string) (jwt.MapClaims, error) {
 	return mc, nil
 }
 
-// parseAuthorizerAudience decodes the authorizer's string form of "aud": a
-// multi-value aud arrives as one bracketed, space-separated string. The
-// verbatim string is kept as a candidate alongside the split values, so a
-// single-value aud that legitimately looks bracketed still matches.
-// Splitting assumes audience values contain no spaces; keep this issuer's
-// `audiences` identical to the Authorizer's list and the ambiguity cannot open.
+// parseAuthorizerAudience returns a bracketed aud as its verbatim string followed by its single-space-split values.
 func parseAuthorizerAudience(v string) any {
 	if len(v) < 2 || v[0] != '[' || v[len(v)-1] != ']' {
 		return v
 	}
-	return append([]string{v}, strings.Fields(v[1:len(v)-1])...)
+	return append([]string{v}, strings.Split(v[1:len(v)-1], " ")...)
 }
