@@ -117,6 +117,7 @@ func TestRenderSourceIdentity(t *testing.T) {
 		{"empty list claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"list of empty strings claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{"", ""}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"list of empty lists claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{[]any{""}}}, "", false, ErrIdPSourceIdentityInvalid},
+		{"list with an empty and a value claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{"", "a"}}, "==a=-gh" + tail("[ a]"), false, nil},
 		{"empty object claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": map[string]any{}}, "", false, ErrIdPSourceIdentityInvalid},
 		{"list claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": []any{"a", "b"}}, "=a=b=-gh" + tail("[a b]"), false, nil},
 		{"object claim", "{claim:actor}-gh", "", gh, "s", map[string]any{"actor": map[string]any{"k": "v"}}, "map=k=v=-gh" + tail("map[k:v]"), false, nil},
