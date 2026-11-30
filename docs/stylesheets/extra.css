@@ -86,6 +86,16 @@
   color: #fff;
 }
 
+.aow-hero__note {
+  margin: -1.2rem auto 1.8rem;
+  font-size: 0.6rem;
+  color: #94a3b8;
+}
+
+.aow-hero__note a {
+  color: #c7d2fe;
+}
+
 .aow-hero__lead {
   margin: 0 auto 1.2rem;
   max-width: 38rem;

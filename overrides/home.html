@@ -16,9 +16,11 @@
     </p>
     <ul class="aow-hero__facts">
       <li><strong>10,000</strong> repositories in one config</li>
-      <li><strong>Flat</strong> authorization cost as it grows</li>
+      <li><strong>~260 ns</strong> per authorization decision, flat as it grows</li>
+      <li><strong>~40 ms</strong> to load 10,000 mappings</li>
       <li><strong>Regex, conditions, tags</strong> per mapping</li>
     </ul>
+    <p class="aow-hero__note">Measured on an Apple M4 Max, network calls excluded. <a href="{{ 'PERFORMANCE/' | url }}">Benchmarks</a></p>
     <div class="aow-hero__actions">
       <a href="{{ 'getting-started/' | url }}" class="md-button md-button--primary">Get started</a>
       <a href="{{ 'CONFIGURATION/' | url }}" class="md-button">Configuration reference</a>

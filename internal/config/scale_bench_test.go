@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -10,10 +11,13 @@ import (
 
 const bIss = "https://token.actions.githubusercontent.com"
 
-// buildCfg builds a config of nLiteral literal "acme/repoN" mappings plus
-// nWild "acme/team-N-.*" wildcard mappings, all under ONE owner — the shape a
-// single-org enterprise actually produces. Conditions mirror example-config.yaml.
+// buildCfg builds nLiteral "acme/repoN" and nWild "acme/teamN-.*" mappings under one owner, sharing conditions.
 func buildCfg(b *testing.B, nLiteral, nWild int) *Config {
+	return buildCfgShape(b, nLiteral, nWild, false)
+}
+
+// buildCfgShape is buildCfg with distinct giving each mapping its own ref and actor regexes (literals skip compilation).
+func buildCfgShape(b *testing.B, nLiteral, nWild int, distinct bool) *Config {
 	var sb strings.Builder
 	sb.WriteString(`
 role_session_name: "aow"
@@ -25,20 +29,26 @@ issuers:
 default_issuer: "` + bIss + `"
 role_mappings:
 `)
-	cond := `    session_policy: "{}"
+	cond := func(i int) string {
+		ref, actor := "refs/heads/main", "release-bot"
+		if distinct {
+			ref, actor = fmt.Sprintf("refs/heads/(main|release-%d/.*)", i), fmt.Sprintf("release-bot-%d-.*", i)
+		}
+		return `    session_policy: "{}"
     conditions:
-      ref: "refs/heads/main"
+      ref: "` + ref + `"
       event_name: ["push", "workflow_dispatch"]
       runner_environment: "github-hosted"
       any_of:
-        - actor: "release-bot"
+        - actor: "` + actor + `"
         - repository: "acme/.*"
 `
+	}
 	for i := range nLiteral {
-		fmt.Fprintf(&sb, "  - subject: \"acme/repo%d\"\n    roles: [\"arn:aws:iam::123456789012:role/r%d\"]\n%s", i, i, cond)
+		fmt.Fprintf(&sb, "  - subject: \"acme/repo%d\"\n    roles: [\"arn:aws:iam::123456789012:role/r%d\"]\n%s", i, i, cond(i))
 	}
 	for i := range nWild {
-		fmt.Fprintf(&sb, "  - subject: \"acme/team%d-.*\"\n    roles: [\"arn:aws:iam::123456789012:role/w%d\"]\n%s", i, i, cond)
+		fmt.Fprintf(&sb, "  - subject: \"acme/team%d-.*\"\n    roles: [\"arn:aws:iam::123456789012:role/w%d\"]\n%s", i, i, cond(nLiteral+i))
 	}
 	cfg := &Config{}
 	require.NoError(b, cfg.MergeBytes([]byte(sb.String()), "yaml"))
@@ -132,17 +142,42 @@ role_mappings:
 
 // Cold start / remote-refresh cost: parse + Validate a large config.
 func BenchmarkValidateLarge(b *testing.B) {
-	for _, n := range []int{1000, 5000, 10000} {
-		b.Run(fmt.Sprintf("repos=%d", n), func(b *testing.B) {
-			cfg := buildCfg(b, n, 0)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				if err := cfg.Validate(); err != nil {
-					b.Fatal(err)
+	for _, shape := range []string{"shared", "distinct"} {
+		for _, n := range []int{1000, 5000, 10000} {
+			b.Run(fmt.Sprintf("%s/repos=%d", shape, n), func(b *testing.B) {
+				cfg := buildCfgShape(b, n, 0, shape == "distinct")
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if err := cfg.Validate(); err != nil {
+						b.Fatal(err)
+					}
 				}
-			}
-		})
+			})
+		}
+	}
+}
+
+// Resident heap of a loaded, validated config, reported as heap-MiB.
+func BenchmarkLoadFootprint(b *testing.B) {
+	for _, shape := range []string{"shared", "distinct"} {
+		for _, n := range []int{5000, 10000} {
+			b.Run(fmt.Sprintf("%s/repos=%d", shape, n), func(b *testing.B) {
+				var mib float64
+				for i := 0; i < b.N; i++ {
+					var before, after runtime.MemStats
+					runtime.GC()
+					runtime.ReadMemStats(&before)
+					cfg := buildCfgShape(b, n, 0, shape == "distinct")
+					require.NoError(b, cfg.Validate())
+					runtime.GC()
+					runtime.ReadMemStats(&after)
+					runtime.KeepAlive(cfg)
+					mib = float64(after.HeapAlloc-before.HeapAlloc) / (1 << 20)
+				}
+				b.ReportMetric(mib, "heap-MiB")
+			})
+		}
 	}
 }
 
