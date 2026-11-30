@@ -148,8 +148,8 @@ type IssuerConfig struct {
 	// verified claim name to read. Non-github issuers must define "subject".
 	ClaimMappings map[string]string `mapstructure:"claim_mappings" json:"claim_mappings,omitempty"`
 
-	// RequiredClaims lists raw verified claim names that must be present and
-	// non-empty for a token from this issuer to be accepted.
+	// RequiredClaims lists raw verified claim names that must be present, not
+	// null and not "" for a token from this issuer to be accepted.
 	RequiredClaims []string `mapstructure:"required_claims" json:"required_claims,omitempty"`
 
 	// SessionTags maps an STS tag key to the raw claim populating it. Keys
