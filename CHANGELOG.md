@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.0.3] - 2026-11-30
+
+SourceIdentity refuses list claims holding only empty values, a documentation site with re-measured performance figures, and dependency bumps.
+
 ### Added
 
 - Documentation site on GitHub Pages, built with Zensical.
@@ -977,7 +981,8 @@ Multi-issuer, any-provider release with provider-neutral canonical **subject** a
 - Container image published to GHCR and Docker Hub
 - CodeQL, Trivy, and gosec security scanning in CI
 
-[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.2...HEAD
+[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.3...HEAD
+[5.0.3]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.2...v5.0.3
 [5.0.2]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.1...v5.0.2
 [5.0.1]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/boogy/aws-oidc-warden/compare/v4.0.0...v5.0.0
