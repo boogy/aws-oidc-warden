@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Go module bumps.**
   - `github.com/aws/aws-sdk-go-v2/service/s3` 1.116.2 → 1.117.0
   - `github.com/golang-jwt/jwt/v5` 5.3.1 → 5.4.0
+- **CI action bumps.**
+  - `github/codeql-action` (`init`/`autobuild`/`analyze`) 4.39.3 → 4.39.5
+  - `sigstore/cosign-installer` 4.1.3 → 4.1.4
 
 ## [5.0.2] - 2026-11-28
 
