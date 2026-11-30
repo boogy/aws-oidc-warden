@@ -174,14 +174,12 @@ func isEmptyClaim(raw any) bool {
 	case map[string]any:
 		return len(c) == 0
 	case types.OpaqueClaim:
-		inner, ok := strings.CutPrefix(string(c), "map[")
-		if !ok {
-			inner = strings.TrimPrefix(string(c), "[")
-		}
-		return strings.TrimSpace(strings.TrimSuffix(inner, "]")) == ""
+		return strings.TrimSpace(opaqueSyntax.Replace(string(c))) == ""
 	}
 	return false
 }
+
+var opaqueSyntax = strings.NewReplacer("map[", "", "[", "", "]", "", "<nil>", "")
 
 func hasInexactNumber(raw any) bool {
 	switch c := raw.(type) {
