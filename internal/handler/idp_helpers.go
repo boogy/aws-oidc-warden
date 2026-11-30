@@ -16,6 +16,7 @@ import (
 
 	"github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
@@ -164,12 +165,21 @@ func sourceIdentityTail(raw []string) string {
 func isEmptyClaim(raw any) bool {
 	switch c := raw.(type) {
 	case []any:
-		return len(c) == 0
+		for _, e := range c {
+			if e != nil && e != "" && !isEmptyClaim(e) {
+				return false
+			}
+		}
+		return true
 	case map[string]any:
 		return len(c) == 0
+	case types.OpaqueClaim:
+		return strings.TrimSpace(opaqueSyntax.Replace(string(c))) == ""
 	}
 	return false
 }
+
+var opaqueSyntax = strings.NewReplacer("map[", "", "[", "", "]", "", "<nil>", "")
 
 func hasInexactNumber(raw any) bool {
 	switch c := raw.(type) {
