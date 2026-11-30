@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A `{claim:…}` SourceIdentity whose list claim holds only empty or null values is refused as empty, in `self` and `apigw` modes.
 
+### Dependencies
+
+- **Go module bumps.**
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.116.2 → 1.117.0
+  - `github.com/golang-jwt/jwt/v5` 5.3.1 → 5.4.0
+
 ## [5.0.2] - 2026-11-28
 
 ALB public-key fetch hardening against forged `kid` floods, a tag-auth 503 for transient role-tag reads, exact handling of large numeric claims, and AWS SDK bumps.
