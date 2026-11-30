@@ -72,3 +72,7 @@ docs/superpowers/
 docs/plans/
 tasks/
 .agents/
+
+# Docs site build
+/site/
+/.venv/

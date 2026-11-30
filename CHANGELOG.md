@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Documentation site on GitHub Pages, built with Zensical.
+
 ### Fixed
 
 - A `{claim:…}` SourceIdentity whose list claim holds only empty or null values is refused as empty, in `self` and `apigw` modes.

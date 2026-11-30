@@ -1,0 +1,136 @@
+[project]
+site_name = "AWS OIDC Warden"
+site_description = "Exchange OIDC tokens from CI/CD for short-lived AWS credentials."
+site_url = "https://boogy.github.io/aws-oidc-warden/"
+repo_url = "https://github.com/boogy/aws-oidc-warden"
+repo_name = "boogy/aws-oidc-warden"
+edit_uri = "edit/main/docs/"
+copyright = "Apache License 2.0"
+docs_dir = "docs"
+strict = true
+extra_css = ["stylesheets/extra.css"]
+exclude_docs = """
+plans/
+superpowers/
+"""
+
+nav = [
+  { "Home" = "index.md" },
+  { "Get started" = [
+    { "Quick start" = "getting-started.md" },
+    { "Call it from CI" = "GITHUB_ACTIONS.md" },
+  ] },
+  { "Configure" = [
+    { "Configuration reference" = "CONFIGURATION.md" },
+    { "Multi-issuer" = "MULTI_ISSUER.md" },
+    { "Session tagging" = "SESSION_TAGGING.md" },
+    { "Tag-based authorization" = "TAG_BASED_AUTHORIZATION.md" },
+    { "Examples" = [
+      { "Cross-account" = "examples/cross-account/README.md" },
+      { "Multi-region" = "examples/multi-region/README.md" },
+      { "Split configuration" = "examples/split-config/README.md" },
+    ] },
+  ] },
+  { "Deploy" = [
+    { "Architecture" = "ARCHITECTURE.md" },
+    { "Infrastructure as code" = "IAC.md" },
+    { "Warden as an IdP" = "IDP.md" },
+    { "Performance" = "PERFORMANCE.md" },
+  ] },
+  { "Security" = [
+    { "Token validation" = "TOKEN_VALIDATION.md" },
+  ] },
+  { "Operate" = [
+    { "Logging & audit" = "LOGGING.md" },
+  ] },
+  { "Upgrade" = [
+    { "Migrating to v3" = "MIGRATION_V3.md" },
+    { "Migrating to v2" = "MIGRATION_V2.md" },
+    { "Changelog" = "https://github.com/boogy/aws-oidc-warden/blob/main/CHANGELOG.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+custom_dir = "overrides"
+favicon = "img/favicon.svg"
+features = [
+  "content.action.edit",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[project.theme.icon]
+logo = "lucide/shield-keyhole"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/boogy/aws-oidc-warden"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/docker"
+link = "https://hub.docker.com/r/boogy/aws-oidc-warden"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+"zensical.extensions.glightbox" = { background = "white" }
+toc.permalink = true
+toc.slugify = { object = "pymdownx.slugs.slugify", kwds = { case = "lower" } }
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink = {}
+pymdownx.quotes.callouts = true
+pymdownx.snippets.base_path = ["docs"]
+pymdownx.snippets.check_paths = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true

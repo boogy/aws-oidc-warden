@@ -73,6 +73,6 @@ See `docs/MULTI_ISSUER.md`. In short: add an `issuers[]` entry with `provider: g
 
 ## New capabilities you may want to adopt
 
-- `role_sets` (named ARN lists referenced as `@name`) and `role_groups` to cut repetition; `config_fragments` to split large mapping sets across local files today (safe, sha256-gated reload — remote `s3://` sources are defined but not yet wired into the shipped binaries).
+- `role_sets` (named ARN lists referenced as `@name`) and `role_groups` to cut repetition; `config_fragments` to split large mapping sets across local files or `s3://` objects (fail-safe reload; `s3://` sources require `s3_config_bucket_owner`).
 - Hardening knobs: `max_token_lifetime` / `max_token_age` / `max_token_bytes` / `jwt_leeway` / `jwks_refetch_cooldown`.
 - Audit + logging: `audit_required`, `log_claim_values`, `log_level` (see `docs/LOGGING.md`).

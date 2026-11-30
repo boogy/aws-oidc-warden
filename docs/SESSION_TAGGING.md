@@ -43,7 +43,7 @@ Tag **keys** must be written lower-case; values are capped at 256 chars.
 >
 > This applies to the tag **key** only. The tag **value** is a config value and is passed through with the claim's case untouched.
 
-**An invalid key or value is skipped and logged — never sanitized or truncated.** That is deliberate: an ABAC condition must be able to trust that a tag it sees carries the exact claim value, since a silently mangled value would be a security bug. A number at or above 2^53 in magnitude is dropped too (`dropReason` `inexact_number`): float64 decoding may have rounded it.
+**An invalid key fails config load; an invalid value is skipped and logged — never sanitized or truncated.** Key checks: STS charset, at most 128 characters, no `aws:` prefix, no case-insensitive duplicates. That is deliberate: an ABAC condition must be able to trust that a tag it sees carries the exact claim value, since a silently mangled value would be a security bug. A number at or above 2^53 in magnitude is dropped too (`dropReason` `inexact_number`): float64 decoding may have rounded it.
 
 > **Breaking change from v1:** the default `repo` tag now carries the **full `owner/repo`** (the raw `repository` claim). v1 stripped the owner to a bare repo name. If an ABAC policy matched a bare repo name, update it — or map `repo` to a claim that is already bare.
 
@@ -319,7 +319,7 @@ It defaults off only for upgrade safety: a transitive tag cannot be changed down
 
 ## Limitations
 
-- Session tags are limited to 50 tags per session — the cap applies to the **merged** issuer + mapping spec, and the overflow is skipped and logged at assumption time rather than rejected at boot
+- Session tags are limited to 50 per session — config load rejects an issuer spec, or a **merged** issuer + mapping spec, over 50
 - Each tag key and value has character and length restrictions
 - Session tags only apply to the assumed role session, not the underlying IAM role
-- An invalid tag key or value is **skipped and logged, never sanitized or truncated** — an ABAC condition can trust that any tag it sees carries the exact verified claim value (see the note above)
+- An invalid tag key fails config load; an invalid tag value is **skipped and logged, never sanitized or truncated** — an ABAC condition can trust that any tag it sees carries the exact verified claim value (see the note above)

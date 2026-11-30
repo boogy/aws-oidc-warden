@@ -91,11 +91,11 @@ The full pipeline, including the stale gate, audit-on-deny and the IdP path, is 
 
 Three modes controlled by `jwt_validation.mode`:
 
-| Mode    | Verifier              | Claims source                                | Binary         |
-| ------- | --------------------- | -------------------------------------------- | -------------- |
-| `self`  | This service (JWKS)   | JWT body after full verification             | any            |
-| `apigw` | API Gateway (managed) | `event.requestContext.authorizer.jwt.claims` | `apigatewayv2` |
-| `alb`   | This service (ES256)  | `x-amzn-oidc-data` after ALB key verify      | `alb`          |
+| Mode    | Verifier              | Claims source                                | Binary                 |
+| ------- | --------------------- | -------------------------------------------- | ---------------------- |
+| `self`  | This service (JWKS)   | JWT body after full verification             | all but `apigatewayv2` |
+| `apigw` | API Gateway (managed) | `event.requestContext.authorizer.jwt.claims` | `apigatewayv2`         |
+| `alb`   | This service (ES256)  | `x-amzn-oidc-data` after ALB key verify      | `alb`                  |
 
 **Security invariant:** In delegated modes, if no upstream-injected claims arrive (direct Lambda invocation bypass), `Extract()` returns an error wrapping `ErrTokenValidationFailed` → HTTP 401.
 
@@ -123,23 +123,7 @@ ALB public-key downloads share one per-instance budget across `kid`s (burst 8, t
 
 ### Request Handler (`internal/handler/`)
 
-The handler layer provides a unified interface across different deployment options:
-
-```go
-type RequestProcessor struct {
-    provider  *config.Provider
-    consumer  aws.AwsConsumerInterface
-    extractor validator.ClaimsExtractorInterface
-    audit     AuditSink    // nil is a safe no-op
-    frontend  string       // apigateway/apigatewayv2/alb/lambdaurl
-    idp       *idp.Service // nil disables the IdP mint path
-}
-
-func NewRequestProcessor(provider *config.Provider, consumer aws.AwsConsumerInterface, extractor validator.ClaimsExtractorInterface, audit AuditSink, frontend string) *RequestProcessor
-func (r *RequestProcessor) WithIdP(s *idp.Service) *RequestProcessor
-
-func (r *RequestProcessor) ProcessRequest(ctx context.Context, requestData *RequestData, input validator.ExtractionInput, requestID string, log *slog.Logger) (*IssuedCredentials, error)
-```
+The handler layer provides a unified interface across different deployment options. Entry point: `RequestProcessor.ProcessRequest` in [`internal/handler/processor.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/handler/processor.go).
 
 **Key Responsibilities:**
 
@@ -158,15 +142,7 @@ func (r *RequestProcessor) ProcessRequest(ctx context.Context, requestData *Requ
 
 ### Token Validator (`internal/validator/`)
 
-The validator component handles all OIDC token validation logic:
-
-```go
-type TokenValidatorInterface interface {
-    Validate(ctx context.Context, tokenString string) (*types.Claims, error)
-}
-```
-
-The interface is deliberately scoped to `Validate` alone; it is the only exported way to authenticate a token.
+The validator component handles all OIDC token validation logic. `TokenValidatorInterface` in [`internal/validator/validator.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/validator/validator.go) is deliberately scoped to `Validate` alone; it is the only exported way to authenticate a token.
 
 **Validation Process (multi-issuer, `self` mode):**
 
@@ -189,16 +165,7 @@ The registry is rebuilt lock-free on config hot-reload (atomic snapshot swap key
 
 ### AWS Consumer (`internal/aws/`)
 
-The AWS consumer abstracts all AWS service interactions:
-
-```go
-type AwsConsumerInterface interface {
-    AssumeRole(ctx context.Context, roleARN, sessionName string, sessionPolicy *string, duration *int32, tags []types.Tag) (*types.Credentials, error)
-    GetS3Object(ctx context.Context, bucket, key string) (io.ReadCloser, error)
-    GetRoleTags(ctx context.Context, roleARN string) (map[string]string, error)
-    IsTargetAccountAllowed(ctx context.Context, roleArn string) (bool, error)
-}
-```
+The AWS consumer abstracts all AWS service interactions behind `AwsConsumerInterface` in [`internal/aws/consumer.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/aws/consumer.go).
 
 **AWS Operations:**
 
@@ -210,24 +177,13 @@ type AwsConsumerInterface interface {
 
 **Session Tags Applied:**
 
-Tags are not hardcoded — each issuer declares its own `session_tags` map (STS tag key ← raw claim name), and `BuildSessionTags(ctx, rawClaims, tagSpec)` resolves that spec against the verified claims of the token that authorized this request. The handler builds the tags once per request; the same slice is handed to `AssumeRole` (or the IdP mint) and feeds the audit record's `sessionTagKeys`/`sessionTags`:
-
-```go
-func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map[string]string) []types.Tag
-```
+Tags are not hardcoded — each issuer declares its own `session_tags` map (STS tag key ← raw claim name), and `BuildSessionTags(ctx, rawClaims, tagSpec)` resolves that spec against the verified claims of the token that authorized this request. The handler builds the tags once per request; the same slice is handed to `AssumeRole` (or the IdP mint) and feeds the audit record's `sessionTagKeys`/`sessionTags`.
 
 A typical GitHub `session_tags` spec (`repo: repository`, `actor: actor`, `ref: ref`, ...) produces the same shape of tags v1 hardcoded, but any issuer can define its own key set from its own raw claims (see [SESSION_TAGGING.md](SESSION_TAGGING.md)). Invalid keys/values are skipped and logged, never sanitized — a tag an ABAC policy sees always carries the exact verified claim value. The list is deterministic (sorted by key) and capped at 50 tags.
 
 ### Caching System (`internal/cache/`)
 
-The caching system provides multiple storage backends for JWKS data:
-
-```go
-type Cache interface {
-    Get(ctx context.Context, key string) (*types.JWKS, bool)
-    Set(ctx context.Context, key string, value *types.JWKS, ttl time.Duration)
-}
-```
+The caching system provides multiple storage backends for JWKS data behind the `Cache` interface in [`internal/cache/cache.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/cache/cache.go).
 
 `NewCache(cfg)` selects **one** backend from `cache.type` (`memory`, `dynamodb`, or `s3`) — the backends are alternatives, not chained tiers. The DynamoDB and S3 backends each keep a small local in-memory layer in front of their remote store to cut per-request latency.
 
@@ -254,25 +210,7 @@ type Cache interface {
 
 ### Configuration Manager (`internal/config/`)
 
-The configuration system supports multiple formats and sources:
-
-```go
-type Config struct {
-    Issuers               []IssuerConfig    `mapstructure:"issuers"`        // trusted OIDC issuers
-    DefaultIssuer         string            `mapstructure:"default_issuer"`
-    RoleMappings          []RoleMapping     `mapstructure:"role_mappings"`
-    RoleGroups            []RoleGroup       `mapstructure:"role_groups"`
-    RoleSets              map[string][]string `mapstructure:"role_sets"`
-    ConfigFragments       []string          `mapstructure:"config_fragments"`
-    Cache                 *Cache            `mapstructure:"cache"`
-    TagAuth               *TagAuth          `mapstructure:"tag_auth"`
-    CrossAccount          *CrossAccount     `mapstructure:"cross_account"`
-    ConfigReloadInterval  time.Duration     `mapstructure:"config_reload_interval"`
-    // hardening + logging knobs: jwt_leeway, max_token_lifetime/age/bytes,
-    // jwks_refetch_cooldown, allow_insecure_issuers, log_level,
-    // log_claim_values, audit_required, ... (see docs/CONFIGURATION.md)
-}
-```
+The configuration system supports multiple formats and sources. The schema is `Config` in [`internal/config/config.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/config.go); every key is documented in [CONFIGURATION.md](CONFIGURATION.md).
 
 Each `IssuerConfig` carries `issuer`, `provider` (`github`/`generic`), `audiences`, optional `jwks_uri`, `claim_mappings`, `required_claims`, and `session_tags`. At `Validate()`, `role_mappings`/`role_groups` are resolved to their issuer (explicit, `default_issuer`, or the sole issuer), `@role_set` aliases are expanded, patterns are anchored + compiled once, and an owner-bucketed authorization index is built (byte-identical to a linear scan).
 
@@ -292,7 +230,7 @@ Each `IssuerConfig` carries `issuer`, `provider` (`github`/`generic`), `audience
 - `RefreshIfDue(ctx)` / `MaybeRefresh(ctx)` — `RefreshIfDue` runs at the start of every request and never waits on an in-flight refresh; `MaybeRefresh` runs only for an authenticated request past `mappings_max_stale`. Both are no-ops unless `config_reload_interval` has elapsed since the last attempt, or 10s once stale. Uses double-checked locking so at most one S3 fetch runs per window under concurrent load. Each refresh clones the pristine base config (env/file/defaults), overlays the fetched bytes via `MergeBytes`, re-validates (recompiling all regex patterns), then atomically swaps the result in. Errors are logged and the previous config is retained.
 - `Get()` — atomic load of the current active config; zero-copy, safe for concurrent reads.
 
-The token validator is constructed via `NewTokenValidator(provider, cache)`; it reads the live config from `provider.Get()` and rebuilds its issuer registry on hot-reload (identity-checked snapshot swap) so issuer/audience/mapping changes take effect immediately without a Lambda restart. Beyond the primary S3 overlay, `config_fragments` are merged on refresh with fail-safe reload (a bad fragment retains the last-good config); fragments may only contribute `role_mappings`/`role_groups`/`role_sets`/`default_issuer`. Local filesystem-path fragments are content-hashed (sha256) for change detection and work today; a remote fetcher for `"scheme://"` sources (e.g. `s3://`, keyed on the source's own ETag) is a pluggable seam (`config.WithFragmentFetcher`) that the shipped binaries do not yet install.
+The token validator is constructed via `NewTokenValidator(provider, cache)`; it reads the live config from `provider.Get()` and rebuilds its issuer registry on hot-reload (identity-checked snapshot swap) so issuer/audience/mapping changes take effect immediately without a Lambda restart. Beyond the primary S3 overlay, `config_fragments` are merged on refresh with fail-safe reload (a bad fragment retains the last-good config); fragments may only contribute `role_mappings`/`role_groups`/`role_sets`/`default_issuer`. Local-path fragments are content-hashed (sha256) for change detection; `s3://` fragments are fetched by the bootstrap-installed S3 fetcher, keyed on the object ETag, and require `s3_config_bucket_owner`.
 
 **Authorization Mapping System:**
 
@@ -325,26 +263,7 @@ Every decision, allow or deny, writes an audit record. Status codes come from `c
 
 ### 2. Condition Validation
 
-Every key under `conditions:` other than the three boolean groups names a raw verified claim, and every one of them compiles through the same anchored-regex mechanism, so a plain string is a widened `==`, not a special case. `Patterns` is a `[]string` that decodes from either a single scalar or a list, and the named fields are discoverability sugar over what the remain-map does generically:
-
-```go
-type Condition struct {
-    Ref               Patterns `mapstructure:"ref"`                // "refs/heads/main" or a list of patterns
-    RefType           Patterns `mapstructure:"ref_type"`           // branch, tag
-    EventName         Patterns `mapstructure:"event_name"`         // push, pull_request
-    WorkflowRef       Patterns `mapstructure:"workflow_ref"`       // .github/workflows/deploy.yml
-    Actor             Patterns `mapstructure:"actor"`              // the triggering principal
-    RunnerEnvironment Patterns `mapstructure:"runner_environment"` // github-hosted, self-hosted
-    Environment       Patterns `mapstructure:"environment"`        // the deployment environment a job declares
-
-    AllOf  []*Condition `mapstructure:"all_of"`  // every member must be satisfied
-    AnyOf  []*Condition `mapstructure:"any_of"`  // at least one member must be satisfied
-    NoneOf []*Condition `mapstructure:"none_of"` // no member may be satisfied
-
-    ExplicitClaims map[string]Patterns `mapstructure:"claims"`   // escape hatch: keys are always claim names
-    Claims         map[string]Patterns `mapstructure:",remain"`  // any other raw claim, by name
-}
-```
+Every key under `conditions:` other than the three boolean groups names a raw verified claim, and every one of them compiles through the same anchored-regex mechanism, so a plain string is a widened `==`, not a special case. `Patterns` is a `[]string` that decodes from either a single scalar or a list, and the named fields are discoverability sugar over what the remain-map does generically (`Condition` in [`internal/config/condition.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/condition.go)).
 
 **Validation Logic:**
 
