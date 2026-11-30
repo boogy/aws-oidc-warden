@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.0.4] - 2026-11-30
+
+SourceIdentity refuses whitespace-only claims, an `apigw` bracketed `aud` reaches conditions as its split values, and `required_claims` is documented precisely.
+
 ### Fixed
 
 - A `{claim:…}` SourceIdentity whose claim is whitespace only, or a list of whitespace-only values, is refused as empty in every mode.
@@ -990,7 +994,8 @@ Multi-issuer, any-provider release with provider-neutral canonical **subject** a
 - Container image published to GHCR and Docker Hub
 - CodeQL, Trivy, and gosec security scanning in CI
 
-[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.3...HEAD
+[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.4...HEAD
+[5.0.4]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.3...v5.0.4
 [5.0.3]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.2...v5.0.3
 [5.0.2]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.1...v5.0.2
 [5.0.1]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.0...v5.0.1
