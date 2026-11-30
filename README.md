@@ -8,6 +8,8 @@ A Go service that validates OIDC tokens (GitHub Actions, GitLab, any OIDC IdP) a
 
 Authorization is decided on the token's **verified** subject plus regex conditions on any claim the issuer publishes, composable with `all_of` / `any_of` / `none_of`.
 
+**Documentation: [boogy.github.io/aws-oidc-warden](https://boogy.github.io/aws-oidc-warden/)**
+
 <!-- prettier-ignore -->
 > [!CAUTION]
 > **Not all OIDC claims can be trusted.** Some GitHub claims are attacker-influenced. Before you gate access on a claim, check it against [PaloAltoNetworks/github-oidc-utils](https://github.com/PaloAltoNetworks/github-oidc-utils), which classifies every GitHub OIDC claim by how trustworthy it is. This service lets you require any claim; choosing the wrong one is the most likely way to build an insecure setup.
