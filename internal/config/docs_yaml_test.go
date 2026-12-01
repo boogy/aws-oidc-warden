@@ -925,3 +925,30 @@ func TestDocumentedSessionPoliciesAllow(t *testing.T) {
 	}
 	require.GreaterOrEqual(t, checked, 6)
 }
+
+func TestExampleConfigRolePattern(t *testing.T) {
+	data, err := os.ReadFile(exampleConfigPath)
+	require.NoError(t, err)
+	cfg := &config.Config{}
+	require.NoError(t, cfg.MergeBytes(data, "yaml"))
+
+	const gh = "https://token.actions.githubusercontent.com"
+	main := map[string]any{"ref": "refs/heads/main"}
+	tests := []struct {
+		name   string
+		role   string
+		claims map[string]any
+		want   bool
+	}{
+		{"listed account", "arn:aws:iam::222222222222:role/github-deploy", main, true},
+		{"unlisted account", "arn:aws:iam::333333333333:role/github-deploy", main, false},
+		{"path and name prefix on main", "arn:aws:iam::123456789012:role/platform/deploy-web", main, true},
+		{"path and name prefix off main", "arn:aws:iam::123456789012:role/platform/deploy-web", nil, false},
+		{"missing path", "arn:aws:iam::123456789012:role/deploy-web", main, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, cfg.Authorize(gh, "org/platform-deploy", tc.role, tc.claims).Allows())
+		})
+	}
+}

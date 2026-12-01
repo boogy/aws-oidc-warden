@@ -1,0 +1,225 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/boogy/aws-oidc-warden/internal/utils"
+)
+
+// rolePattern is a compiled role_pattern: literal partition, optional account allow-list, then account/path/name matchers.
+type rolePattern struct {
+	label     string
+	partition string
+	accounts  map[string]struct{} // nil = no allow-list
+	account   *matcher
+	path      *matcher // request path without its outer slashes; "" literal when the pattern has none
+	name      *matcher
+}
+
+// roleRef is a requested role ARN split into the fields a rolePattern matches.
+type roleRef struct {
+	partition, account, path, name string
+}
+
+const (
+	maxRoleARNLen  = 2048
+	maxRoleNameLen = 64
+	maxRolePathLen = 510 // IAM's 512 minus the outer slashes
+)
+
+var partitionPattern = regexp.MustCompile(`^aws(-[a-z0-9]+)*$`)
+
+// rolePatternProbes are unrelated role names; a name pattern matching several of them is too broad to be a grant.
+var rolePatternProbes = []string{
+	"a", "Z", "7", "_", "admin", "ReadOnlyAccess", "OrganizationAccountAccessRole",
+	"lambda-exec", "svc.role", strings.Repeat("q", maxRoleNameLen),
+}
+
+const maxProbeHits = 2
+
+func isRoleNameChar(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("_+=,.@-", c) >= 0
+}
+
+// parseRoleRef splits an IAM role ARN, refusing anything outside IAM's documented name, path and account formats.
+func parseRoleRef(s string) (roleRef, bool) {
+	var r roleRef
+	if len(s) > maxRoleARNLen {
+		return r, false
+	}
+	rest, ok := strings.CutPrefix(s, "arn:")
+	if !ok {
+		return r, false
+	}
+	var service, region, resource string
+	if r.partition, rest, ok = strings.Cut(rest, ":"); !ok {
+		return r, false
+	}
+	if service, rest, ok = strings.Cut(rest, ":"); !ok || service != "iam" {
+		return r, false
+	}
+	if region, rest, ok = strings.Cut(rest, ":"); !ok || region != "" {
+		return r, false
+	}
+	if r.account, resource, ok = strings.Cut(rest, ":"); !ok || !accountIDPattern.MatchString(r.account) {
+		return r, false
+	}
+	if resource, ok = strings.CutPrefix(resource, "role/"); !ok {
+		return r, false
+	}
+	r.name = resource
+	if i := strings.LastIndexByte(resource, '/'); i >= 0 {
+		r.path, r.name = resource[:i], resource[i+1:]
+		if r.path == "" || len(r.path) > maxRolePathLen {
+			return r, false
+		}
+		for i := 0; i < len(r.path); i++ {
+			if r.path[i] < '!' || r.path[i] > '~' {
+				return r, false
+			}
+		}
+	}
+	if r.name == "" || len(r.name) > maxRoleNameLen {
+		return r, false
+	}
+	for i := 0; i < len(r.name); i++ {
+		if !isRoleNameChar(r.name[i]) {
+			return r, false
+		}
+	}
+	return r, true
+}
+
+// matches reports whether ref is a role this pattern grants.
+func (p *rolePattern) matches(r roleRef) bool {
+	return p.coversName(r) && p.path.match(r.path)
+}
+
+func anyPatternMatches(patterns []*rolePattern, r roleRef) bool {
+	for _, p := range patterns {
+		if p.matches(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// coversName ignores the path: IAM names are unique per account, so the name alone identifies the role.
+func (p *rolePattern) coversName(r roleRef) bool {
+	if r.partition != p.partition {
+		return false
+	}
+	if p.accounts != nil {
+		if _, ok := p.accounts[r.account]; !ok {
+			return false
+		}
+	}
+	return p.account.match(r.account) && p.name.match(r.name)
+}
+
+// accountKeys returns the accounts this pattern is limited to, or nil when it can match any account.
+func (p *rolePattern) accountKeys() []string {
+	if p.accounts != nil {
+		return utils.SortedKeys(p.accounts)
+	}
+	if p.account.re == nil {
+		return []string{p.account.lit}
+	}
+	return nil
+}
+
+// isLiteralPattern reports whether s, parsed as a regex, matches exactly one string.
+func isLiteralPattern(s string) bool {
+	tree, err := parsePattern(s)
+	if err != nil {
+		return false
+	}
+	_, ok := literalOf(tree)
+	return ok
+}
+
+// parseRolePattern compiles a role_pattern and its optional allowed_accounts.
+func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePattern, error) {
+	rest, ok := strings.CutPrefix(pattern, "arn:")
+	if !ok {
+		return nil, errors.New("role_pattern must start with arn:<partition>:iam:: and name a role")
+	}
+	partition, rest, _ := strings.Cut(rest, ":")
+	if !partitionPattern.MatchString(partition) {
+		return nil, fmt.Errorf("role_pattern partition %q must be a literal AWS partition", partition)
+	}
+	rest, ok = strings.CutPrefix(rest, "iam::")
+	if !ok {
+		return nil, errors.New("role_pattern must start with arn:<partition>:iam:: (service iam, empty region)")
+	}
+	accountRe, resource, ok := strings.Cut(rest, ":role/")
+	if !ok {
+		return nil, errors.New("role_pattern must contain :role/ after the account")
+	}
+	if accountRe == "" || strings.ContainsAny(accountRe, ":/") {
+		return nil, fmt.Errorf("role_pattern account %q must be non-empty and contain no : or /", accountRe)
+	}
+	pathRe, nameRe := "", resource
+	if before, after, ok := strings.CutLast(resource, "/"); ok {
+		pathRe, nameRe = before, after
+		if pathRe == "" {
+			return nil, errors.New("role_pattern path must not be empty; write role/<path>/<name> or role/<name>")
+		}
+	}
+	if nameRe == "" {
+		return nil, errors.New("role_pattern name must not be empty")
+	}
+
+	p := &rolePattern{label: pattern, partition: partition}
+	var err error
+	if p.account, err = rc.anchor(accountRe); err != nil {
+		return nil, fmt.Errorf("role_pattern account %q: %w", accountRe, err)
+	}
+	if p.account.re == nil && !accountIDPattern.MatchString(p.account.lit) {
+		return nil, fmt.Errorf("role_pattern account %q must be a 12-digit account ID or a regex", accountRe)
+	}
+	if p.name, err = rc.anchor("(?i:" + nameRe + ")"); err != nil {
+		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
+	}
+	hits := 0
+	for _, probe := range rolePatternProbes {
+		if p.name.match(probe) {
+			hits++
+		}
+	}
+	if hits > maxProbeHits {
+		return nil, fmt.Errorf("role_pattern name %q is too broad: it matches unrelated role names; use a specific name or prefix", nameRe)
+	}
+	p.path = &matcher{}
+	if pathRe != "" {
+		if p.path, err = rc.anchor("(?i:" + pathRe + ")"); err != nil {
+			return nil, fmt.Errorf("role_pattern path %q: %w", pathRe, err)
+		}
+	}
+	if p.account.re == nil && isLiteralPattern(nameRe) && (pathRe == "" || isLiteralPattern(pathRe)) {
+		return nil, errors.New("role_pattern has no regex; use role: for a single ARN")
+	}
+
+	if allowed != nil {
+		if len(allowed) == 0 {
+			return nil, errors.New("allowed_accounts must not be empty")
+		}
+		p.accounts = make(map[string]struct{}, len(allowed))
+		for _, acct := range allowed {
+			if !accountIDPattern.MatchString(acct) {
+				return nil, fmt.Errorf("allowed_accounts entry %q is not a 12-digit AWS account ID", acct)
+			}
+			if _, dup := p.accounts[acct]; dup {
+				return nil, fmt.Errorf("allowed_accounts lists %q twice", acct)
+			}
+			if !p.account.match(acct) {
+				return nil, fmt.Errorf("allowed_accounts entry %q does not match the role_pattern account %q, so it can never be granted", acct, accountRe)
+			}
+			p.accounts[acct] = struct{}{}
+		}
+	}
+	return p, nil
+}

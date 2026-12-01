@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
@@ -195,7 +194,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	decision := cfg.Authorize(claims.Issuer, claims.Subject, requestedRole, claimsMap)
 	o.decision = decision
 	roles := decision.Roles
-	explicitlyAllowed := decision.Matched && slices.Contains(roles, requestedRole)
+	explicitlyAllowed := decision.Allows()
 
 	allowed := explicitlyAllowed
 	if explicitlyAllowed {
@@ -230,6 +229,9 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 			rec.Reason = "tag-auth role tag lookup failed transiently"
 		}
 		denyAttrs := []slog.Attr{slog.Any("allowedRoles", roles)}
+		if len(decision.RolePatterns) > 0 {
+			denyAttrs = append(denyAttrs, slog.Any("rolePatterns", decision.RolePatterns))
+		}
 		if cfg.LogClaimValues {
 			denyAttrs = append(denyAttrs, identityAttrs(claims)...)
 		}

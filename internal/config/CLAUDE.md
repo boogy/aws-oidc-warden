@@ -22,6 +22,7 @@ This file is a map plus the rules code cannot state. Read the source and the nam
 - Settings that pick a role's scoping (`FindSessionPolicy`, session name, tags) resolve through the same `Decision` that authorized it.
 - A role object's settings replace the entry's, `conditions` included: a role can be wider than its entry.
 - A role any mapping names is never tag-authorized (`TagAuthMayGrant`). Under `idp.only` a tag grant goes through the IdP.
+- `role_pattern` folds case, parses fields before any regex (`parseRoleRef`), and treats the path as narrowing only: the name must be specific and tag-auth exclusion ignores the path. `FuzzRolePatternAuthorize`.
 - Session tags are additive: a mapping key the issuer already defines is a load error.
 - New `Config`/`Condition` fields need `mapstructure` and `json` tags and must be exported: reload deep-copies through JSON. `TestNestedConditionsSurviveJSONClone`.
 - Viper lower-cases config keys; claim names are matched exact, then case-folded.

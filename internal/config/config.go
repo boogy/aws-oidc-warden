@@ -109,6 +109,8 @@ type RoleMapping struct {
 	grantedRoles   []string `mapstructure:"-" json:"-"` // resolved role ARNs; set on effective mappings only
 	roleConditions bool     `mapstructure:"-" json:"-"` // conditions come from a role object, not the entry
 	roleLabel      string   `mapstructure:"-" json:"-"` // the role object's role, set only on its override piece
+
+	rolePatterns []*rolePattern `mapstructure:"-" json:"-"` // compiled role_pattern grants; set on effective mappings only
 }
 
 // RoleGroupDefaults are the fields a role_group applies uniformly to every
@@ -316,6 +318,8 @@ type Config struct {
 	effective                []*RoleMapping             `mapstructure:"-" json:"-"` // fully resolved: issuer bound, role_sets expanded, patterns compiled
 	index                    authzIndex                 `mapstructure:"-" json:"-"` // per-issuer owner-bucketed index over effective (see index.go)
 	mappedRoles              map[string]struct{}        `mapstructure:"-" json:"-"` // mappedRoleKey of every role a mapping names; tag-auth never grants these
+	patternsByAccount        map[string][]*rolePattern  `mapstructure:"-" json:"-"` // role patterns limited to one or more accounts, by account
+	anyAccountPatterns       []*rolePattern             `mapstructure:"-" json:"-"` // role patterns whose account is a regex with no allow-list
 	auditable                map[string]map[string]bool `mapstructure:"-" json:"-"` // per-issuer claim names the config references (see auditable.go)
 }
 
@@ -1228,7 +1232,7 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("%s[%d]: duplicate subject %q", source, i, subject)
 			}
 		}
-		pieces, err := c.expandRoles(m, source, i, "roles")
+		pieces, err := c.expandRoles(m, source, i, "roles", patterns)
 		if err != nil {
 			return err
 		}
@@ -1269,7 +1273,7 @@ func (c *Config) Validate() error {
 			IDPToken:           group.Defaults.IDPToken,
 			MaxSessionDuration: group.Defaults.MaxSessionDuration,
 			SessionDuration:    group.Defaults.SessionDuration,
-		}, "role_groups", gi, "defaults.roles")
+		}, "role_groups", gi, "defaults.roles", patterns)
 		if err != nil {
 			return err
 		}
@@ -1310,11 +1314,30 @@ func (c *Config) Validate() error {
 	warnShadowedRoleGrants(c.effective)
 	warnRoleARNAliases(c.effective)
 	c.mappedRoles = make(map[string]struct{})
+	c.patternsByAccount, c.anyAccountPatterns = nil, nil
+	seenPatterns := make(map[*rolePattern]bool)
 	totalRoles := 0
 	for _, m := range c.effective {
 		totalRoles += len(m.grantedRoles)
 		for _, role := range m.grantedRoles {
 			c.mappedRoles[mappedRoleKey(role)] = struct{}{}
+		}
+		for _, p := range m.rolePatterns {
+			if seenPatterns[p] {
+				continue
+			}
+			seenPatterns[p] = true
+			accounts := p.accountKeys()
+			if accounts == nil {
+				c.anyAccountPatterns = append(c.anyAccountPatterns, p)
+				continue
+			}
+			if c.patternsByAccount == nil {
+				c.patternsByAccount = make(map[string][]*rolePattern)
+			}
+			for _, acct := range accounts {
+				c.patternsByAccount[acct] = append(c.patternsByAccount[acct], p)
+			}
 		}
 	}
 
@@ -1828,8 +1851,18 @@ func (c *Config) TagAuthMayGrant(role string) bool {
 	if !c.TagAuthOn() || c.mappedRoles == nil {
 		return false
 	}
-	_, mapped := c.mappedRoles[mappedRoleKey(role)]
-	return !mapped
+	if _, mapped := c.mappedRoles[mappedRoleKey(role)]; mapped {
+		return false
+	}
+	if c.patternsByAccount == nil && c.anyAccountPatterns == nil {
+		return true
+	}
+	ref, ok := parseRoleRef(role)
+	if !ok {
+		return false
+	}
+	covers := func(p *rolePattern) bool { return p.coversName(ref) }
+	return !slices.ContainsFunc(c.patternsByAccount[ref.account], covers) && !slices.ContainsFunc(c.anyAccountPatterns, covers)
 }
 
 // mappedRoleKey ignores the ARN path: IAM resolves a role by account and case-insensitive name alone.
@@ -1914,11 +1947,17 @@ func (c *Config) AuthorizeRoles(issuer, subject string, claims map[string]any) (
 // the union of roles granted, and the mapping that authorized the requested
 // role.
 type Decision struct {
-	Matched bool     // some mapping matched subject AND its conditions
-	Roles   []string // union of roles granted by every matched mapping
+	Matched      bool     // some mapping matched subject AND its conditions
+	Roles        []string // union of roles granted by every matched mapping
+	RolePatterns []string // union of role_pattern grants of every matched mapping
 	// Lowest-order matched mapping granting the requested role; nil when no
 	// role was requested or none granted it.
 	authorizing *RoleMapping
+}
+
+// Allows reports whether a matched mapping granted the requested role.
+func (d Decision) Allows() bool {
+	return d.authorizing != nil
 }
 
 // SessionPolicy returns the (inline, file) session policy from the mapping
@@ -1982,6 +2021,7 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		return d
 	}
 
+	ref, refOK := parseRoleRef(role)
 	res := newClaimResolver(claims)
 	take := func(mapping *RoleMapping) {
 		if !res.satisfies(mapping.Conditions) {
@@ -1989,11 +2029,15 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		}
 		d.Matched = true
 		d.Roles = append(d.Roles, mapping.grantedRoles...)
+		for _, p := range mapping.rolePatterns {
+			d.RolePatterns = append(d.RolePatterns, p.label)
+		}
 
-		if role != "" && slices.Contains(mapping.grantedRoles, role) {
-			if d.authorizing == nil || mapping.order < d.authorizing.order {
-				d.authorizing = mapping
-			}
+		if role == "" || (d.authorizing != nil && d.authorizing.order < mapping.order) {
+			return
+		}
+		if slices.Contains(mapping.grantedRoles, role) || refOK && anyPatternMatches(mapping.rolePatterns, ref) {
+			d.authorizing = mapping
 		}
 	}
 

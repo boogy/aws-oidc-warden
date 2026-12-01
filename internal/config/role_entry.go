@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,9 +17,11 @@ import (
 )
 
 // RoleEntry is one item of a roles list: a bare role ARN or @role_set, or an
-// object whose non-nil settings replace the entry's value for that role.
+// object (role or role_pattern) whose non-nil settings replace the entry's value for that role.
 type RoleEntry struct {
 	Role               string            `mapstructure:"role"                 json:"role"`
+	RolePattern        string            `mapstructure:"role_pattern"         json:"role_pattern,omitempty"`
+	AllowedAccounts    []string          `mapstructure:"allowed_accounts"     json:"allowed_accounts"` // nil = no list; an empty list must survive the clone
 	Conditions         *Condition        `mapstructure:"conditions"           json:"conditions,omitempty"`
 	SessionPolicy      *string           `mapstructure:"session_policy"       json:"session_policy,omitempty"`
 	SessionPolicyFile  *string           `mapstructure:"session_policy_file"  json:"session_policy_file,omitempty"`
@@ -52,8 +55,10 @@ func roleEntryHookFunc() mapstructure.DecodeHookFuncType {
 		case string:
 			return map[string]any{"role": v}, nil
 		case map[string]any:
-			if _, ok := v["role"]; !ok {
-				return nil, errors.New("role object has no `role` key")
+			_, hasRole := v["role"]
+			_, hasPattern := v["role_pattern"]
+			if hasRole == hasPattern {
+				return nil, errors.New("role object needs exactly one of `role` or `role_pattern`")
 			}
 			for _, key := range utils.SortedKeys(v) {
 				if v[key] == nil {
@@ -108,6 +113,8 @@ func (r RoleEntry) hasOverride() bool {
 // validate rejects a present-but-empty override; allow_session_name: false is not empty and clears an inherited name.
 func (r RoleEntry) validate() error {
 	switch {
+	case r.AllowedAccounts != nil && r.RolePattern == "":
+		return errors.New("allowed_accounts requires role_pattern")
 	case r.SessionPolicy != nil && *r.SessionPolicy == "":
 		return errors.New("session_policy must not be empty")
 	case r.SessionPolicyFile != nil && *r.SessionPolicyFile == "":
@@ -173,17 +180,34 @@ func (m RoleMapping) entrySets() [groupCount]bool {
 	}
 }
 
+func (e RoleEntry) label() string {
+	return cmp.Or(e.Role, e.RolePattern)
+}
+
 // expandRoles resolves m.Roles into effective mappings: one per role with overrides, one for the rest.
-func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField string) ([]RoleMapping, error) {
+func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField string, rc regexCache) ([]RoleMapping, error) {
 	wrap := func(err error) error {
 		return fmt.Errorf("%s[%d]: %w", source, i, err)
 	}
 
 	resolved := make([][]string, len(m.Roles))
+	patterns := make([]*rolePattern, len(m.Roles))
 	counts := make(map[string]int)
 	for ri, e := range m.Roles {
 		if err := e.validate(); err != nil {
 			return nil, wrap(fmt.Errorf("%s[%d]: %w", rolesField, ri, err))
+		}
+		if e.RolePattern != "" {
+			p, err := parseRolePattern(e.RolePattern, e.AllowedAccounts, rc)
+			if err != nil {
+				return nil, wrap(fmt.Errorf("%s[%d]: %w", rolesField, ri, err))
+			}
+			key := "\x00pattern\x00" + p.label + "\x00" + strings.Join(p.accountKeys(), ",")
+			if counts[key]++; counts[key] > 1 {
+				return nil, wrap(fmt.Errorf("%s[%d]: role_pattern %q appears more than once in this entry", rolesField, ri, e.RolePattern))
+			}
+			patterns[ri] = p
+			continue
 		}
 		arns, err := c.resolveRoleSet([]string{e.Role})
 		if err != nil {
@@ -200,6 +224,7 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 	}
 
 	var plain []string
+	var plainPatterns []*rolePattern
 	var overridden []int
 	inherits := [groupCount]bool{}
 	for ri, e := range m.Roles {
@@ -212,6 +237,9 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 			}
 		} else {
 			plain = append(plain, resolved[ri]...)
+			if patterns[ri] != nil {
+				plainPatterns = append(plainPatterns, patterns[ri])
+			}
 		}
 		for g, set := range e.overrides() {
 			if !set {
@@ -227,20 +255,23 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 	}
 
 	var pieces []RoleMapping
-	if len(plain) > 0 {
+	if len(plain) > 0 || len(plainPatterns) > 0 {
 		base := m
-		base.Roles, base.grantedRoles = nil, plain
+		base.Roles, base.grantedRoles, base.rolePatterns = nil, plain, plainPatterns
 		pieces = append(pieces, base)
 	}
 	for _, ri := range overridden {
 		e := m.Roles[ri]
 		piece := e.overlay(m)
-		piece.Roles, piece.grantedRoles, piece.roleLabel = nil, resolved[ri], e.Role
+		piece.Roles, piece.grantedRoles, piece.roleLabel = nil, resolved[ri], e.label()
+		if patterns[ri] != nil {
+			piece.rolePatterns = []*rolePattern{patterns[ri]}
+		}
 		if e.IDPToken != nil && !*e.IDPToken && piece.MaxSessionDuration > IdPDefaultMaxSessionDuration {
-			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but max_session_duration over 1h requires the IdP", e.Role))
+			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but max_session_duration over 1h requires the IdP", e.label()))
 		}
 		if e.IDPToken != nil && !*e.IDPToken && c.IdP != nil && c.IdP.Only {
-			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but idp.only routes every role through the IdP", e.Role))
+			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but idp.only routes every role through the IdP", e.label()))
 		}
 		pieces = append(pieces, piece)
 	}
@@ -250,7 +281,11 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 			if e.Conditions != nil {
 				continue
 			}
-			for _, arn := range resolved[ri] {
+			roles := resolved[ri]
+			if patterns[ri] != nil {
+				roles = []string{e.RolePattern}
+			}
+			for _, arn := range roles {
 				logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 					"role has no conditions while other roles in the same entry do; any matching subject can assume it",
 					slog.String("warning", "unconditional_role_beside_conditioned"),

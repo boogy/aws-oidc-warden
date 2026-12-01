@@ -437,7 +437,8 @@ role_mappings:
 
 | Key                                       | Rule                                                                                                           |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `role`                                    | Required. An ARN or `@set`; the block applies to every member of the set                                       |
+| `role`                                    | An ARN or `@set`; the block applies to every member of the set. Exactly one of `role` or `role_pattern`        |
+| `role_pattern`, `allowed_accounts`        | A regex grant; see [Role patterns](#role-patterns)                                                             |
 | `conditions`                              | Full condition tree, same limits. Replaces the entry's conditions                                              |
 | `session_policy`, `session_policy_file`   | Setting either replaces both                                                                                   |
 | `role_session_name`, `allow_session_name` | Setting either replaces both; `allow_session_name: false` is valid and clears an inherited `role_session_name` |
@@ -459,6 +460,43 @@ These fail to load:
 - anything the entry-level rules already reject, applied to the effective values.
 
 `config.warning` code: `unconditional_role_beside_conditioned` (a role with no conditions beside conditioned roles).
+
+#### Role patterns
+
+`role_pattern` grants every role whose ARN matches a regex, for example one role name in many accounts. It is a `roles` object key in place of `role` and takes the same per-role settings.
+
+```yaml
+roles:
+  - role_pattern: 'arn:aws:iam::\d{12}:role/github-deploy'
+    allowed_accounts: ["111111111111", "222222222222"] # checked before the regex
+  - role_pattern: "arn:aws:iam::123456789012:role/ci-.+"
+  - role_pattern: "arn:aws:iam::(111111111111|222222222222):role/team-a/deploy-.+"
+    conditions:
+      ref: "refs/heads/main"
+```
+
+Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`. Each field is matched on its own and anchored:
+
+- The partition is literal (`aws`, `aws-cn`, `aws-us-gov`).
+- The account is a 12-digit ID or a regex with no `:` or `/`.
+- The name is the text after the last `/`.
+- Name and path match case-insensitively. AWS documents role names as unique per account and not distinguished by case.
+- A pattern without a path matches only a request without one. With a path, the request path must match too.
+
+A request is checked in this order: the global [`cross_account`](#cross-account-settings) allow-list, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
+
+The path narrows a pattern but is not a security boundary. AWS documents role names as unique per account, independent of path, so the name regex must be specific on its own. A request whose name is outside IAM's documented charset (`[A-Za-z0-9_+=,.@-]`, at most 64 characters) or whose path is not printable ASCII is denied before any regex runs. Role trust policies stay the last gate.
+
+These fail to load:
+
+- both `role` and `role_pattern`, or `allowed_accounts` without `role_pattern`;
+- a name regex that matches every name, or several unrelated names (`.+`, `\w+`, `.{1,64}`);
+- a pattern with no regex in any field (use `role:`);
+- a regex or non-ARN partition, a service other than `iam`, an empty path or name;
+- an `allowed_accounts` list that is empty, has a duplicate or non-12-digit entry, or lists an account the account regex cannot match;
+- the same pattern twice in one entry.
+
+A role name any pattern covers in an account is never tag-authorized there, under any path ([Tag-based authorization](TAG_BASED_AUTHORIZATION.md#precedence-mappings--tags-together)). A pattern deny logs the pattern list as `rolePatterns`.
 
 #### Multi-subject entries share one policy
 

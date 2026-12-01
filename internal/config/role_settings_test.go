@@ -38,7 +38,7 @@ role_sets:
     - "` + rsPlan + `"
 `
 
-func rsLoad(t *testing.T, mappings string, withIdP bool) (*Config, error) {
+func rsLoad(t testing.TB, mappings string, withIdP bool) (*Config, error) {
 	t.Helper()
 	if !withIdP {
 		return rsLoadIdP(t, mappings, nil)
@@ -46,7 +46,7 @@ func rsLoad(t *testing.T, mappings string, withIdP bool) (*Config, error) {
 	return rsLoadIdP(t, mappings, validIdP())
 }
 
-func rsLoadIdP(t *testing.T, mappings string, idp *IdPConfig) (*Config, error) {
+func rsLoadIdP(t testing.TB, mappings string, idp *IdPConfig) (*Config, error) {
 	t.Helper()
 	v := viper.New()
 	v.SetConfigType("yaml")
@@ -244,7 +244,7 @@ func TestRoleSettingLoadErrors(t *testing.T) {
 		{"role object without role names its index", `    roles:
       - "` + rsAudit + `"
       - session_policy_file: "p.json"
-`, false, "roles[1]' role object has no"},
+`, false, "roles[1]' role object needs exactly one of"},
 		{"empty conditions key", `    roles:
       - role: "` + rsApply + `"
         conditions:
