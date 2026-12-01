@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
+	"regexp/syntax"
 	"strings"
 
 	"github.com/boogy/aws-oidc-warden/internal/utils"
@@ -32,14 +34,8 @@ const (
 
 var partitionPattern = regexp.MustCompile(`^aws(-[a-z0-9]+)*$`)
 
-// rolePatternProbes are unrelated role names; a name pattern matching several of them is too broad to be a grant.
-var rolePatternProbes = []string{
-	"a", "Z", "7", "_", "admin", "ReadOnlyAccess", "OrganizationAccountAccessRole",
-	"lambda-exec", "svc.role", strings.Repeat("q", maxRoleNameLen),
-	"web-01", "build-agent", "data_reader", "app.prod.v2", "x1", "team+ops", "user@corp", "a=b,c",
-}
-
-const maxProbeHits = 2
+// minNameLiteral is how many characters at the start or end of every name match the regex must fix.
+const minNameLiteral = 3
 
 func isRoleNameChar(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("_+=,.@-", c) >= 0
@@ -121,6 +117,43 @@ func (p *rolePattern) coversName(r roleRef) bool {
 	return p.account.match(r.account) && p.name.match(r.name)
 }
 
+// literalEdge returns how many leading (or trailing) characters re fixes in every match, and whether it fixes all of them.
+func literalEdge(re *syntax.Regexp, suffix bool) (int, bool) {
+	switch re.Op {
+	case syntax.OpLiteral:
+		return len(re.Rune), true
+	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText:
+		return 0, true
+	case syntax.OpCapture:
+		return literalEdge(re.Sub[0], suffix)
+	case syntax.OpPlus:
+		n, _ := literalEdge(re.Sub[0], suffix)
+		return n, false
+	case syntax.OpAlternate:
+		n, whole := math.MaxInt, true
+		for _, sub := range re.Sub {
+			sn, sw := literalEdge(sub, suffix)
+			n, whole = min(n, sn), whole && sw
+		}
+		return n, whole
+	case syntax.OpConcat:
+		n := 0
+		for i := range re.Sub {
+			sub := re.Sub[i]
+			if suffix {
+				sub = re.Sub[len(re.Sub)-1-i]
+			}
+			sn, sw := literalEdge(sub, suffix)
+			n += sn
+			if !sw {
+				return n, false
+			}
+		}
+		return n, true
+	}
+	return 0, false
+}
+
 // accountKeys returns the accounts this pattern is limited to, or nil when it can match any account.
 func (p *rolePattern) accountKeys() []string {
 	if p.accounts != nil {
@@ -182,20 +215,12 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	if p.account.re == nil && !accountIDPattern.MatchString(p.account.lit) {
 		return nil, fmt.Errorf("role_pattern account %q must be a 12-digit account ID or a regex", accountRe)
 	}
-	if _, err = parsePattern(nameRe); err != nil {
+	nameTree, err := parsePattern(nameRe)
+	if err != nil {
 		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
 	}
 	if p.name, err = rc.anchor("(?i:" + nameRe + ")"); err != nil {
 		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
-	}
-	hits := 0
-	for _, probe := range rolePatternProbes {
-		if p.name.match(probe) {
-			hits++
-		}
-	}
-	if hits > maxProbeHits {
-		return nil, fmt.Errorf("role_pattern name %q is too broad: it matches unrelated role names; use a specific name or prefix", nameRe)
 	}
 	p.path = &matcher{}
 	if pathRe != "" {
@@ -204,6 +229,11 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 		}
 		if p.path, err = rc.anchor("(?i:" + pathRe + ")"); err != nil {
 			return nil, fmt.Errorf("role_pattern path %q: %w", pathRe, err)
+		}
+	}
+	if pre, _ := literalEdge(nameTree, false); pre < minNameLiteral {
+		if suf, _ := literalEdge(nameTree, true); suf < minNameLiteral {
+			return nil, fmt.Errorf("role_pattern name %q is too broad: it needs a literal prefix or suffix of at least %d characters", nameRe, minNameLiteral)
 		}
 	}
 	if p.account.re == nil && isLiteralPattern(nameRe) && (pathRe == "" || isLiteralPattern(pathRe)) {

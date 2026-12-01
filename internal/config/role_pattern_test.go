@@ -133,13 +133,15 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"name word", `- role_pattern: 'arn:aws:iam::\d{12}:role/\w+'`, "too broad"},
 		{"name any hyphenated", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-.*'`, "too broad"},
 		{"name any digit suffix", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*[0-9]'`, "too broad"},
+		{"name two-character prefix", `- role_pattern: 'arn:aws:iam::\d{12}:role/qa.+'`, "too broad"},
+		{"name short branch", `- role_pattern: 'arn:aws:iam::\d{12}:role/(deploy-.+|x.*)'`, "too broad"},
 		{"unbalanced name escapes case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-x)|(ci-[^p].*'`, "role_pattern name"},
 		{"unbalanced path escapes case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/a)|(b/ci-.+'`, "role_pattern path"},
-		{"plain pattern covers a role object", `- role_pattern: 'arn:aws:iam::\d{12}:role/Au.+'
+		{"plain pattern covers a role object", `- role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
       - role: "` + rsAudit + `"
         max_session_duration: 30m`, "also covered by role_pattern"},
 		{"pattern object covers a plain role", `- role: "` + rsAudit + `"
-      - role_pattern: 'arn:aws:iam::\d{12}:role/Au.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
         max_session_duration: 30m`, "also covered by role_pattern"},
 		{"all literal", `- role_pattern: 'arn:aws:iam::111122223333:role/Plan'`, "no regex"},
 		{"non-digit literal account", `- role_pattern: 'arn:aws:iam::acme:role/ci-.+'`, "12-digit"},
@@ -166,6 +168,15 @@ func TestRolePatternLoadErrors(t *testing.T) {
 			_, err := rsLoad(t, rsMapping("    roles:\n      "+tc.roles+"\n"), false)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
+
+func TestRolePatternNameAcceptsLiteralEdge(t *testing.T) {
+	for _, name := range []string{"ci-.+", ".*-deployer", "(build|deploy)-.+", "ci-[^p].*", "app-[0-9]+-runner", "(?:svc-)+.+"} {
+		t.Run(name, func(t *testing.T) {
+			_, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: 'arn:aws:iam::\\d{12}:role/"+name+"'\n"), false)
+			require.NoError(t, err)
 		})
 	}
 }

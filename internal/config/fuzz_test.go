@@ -3,9 +3,11 @@ package config
 import (
 	"encoding/json"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,6 +31,68 @@ func FuzzIsUniversalIsSound(f *testing.F) {
 		for _, in := range []string{s, s + strings.Repeat("x", len(pattern)), "repo:org/r:ref:refs/heads/main"} {
 			if len(in) >= len(pattern) && !strings.Contains(in, "\n") && !re.MatchString(in) {
 				t.Fatalf("isUniversal(%q) but it rejects %q", pattern, in)
+			}
+		}
+	})
+}
+
+func FuzzLiteralEdgeComesFromLiterals(f *testing.F) {
+	for _, s := range [][2]string{
+		{"ci-.+", "CI-ab"}, {"(?:ab)+c", "ababc"}, {".*-deployer", "x-deployer"}, {"(ab|abcd)-.+", "abcd-y"},
+		{"x(?:yz)?w", "xyzw"}, {"[^x]cd.*", "acdx"}, {".*ab[^x]", "zabq"},
+	} {
+		f.Add(s[0], s[1])
+	}
+	f.Fuzz(func(t *testing.T, pattern, s string) {
+		tree, err := parsePattern(pattern)
+		if err != nil {
+			return
+		}
+		re, err := regexp.Compile("^(?:" + pattern + ")$")
+		if err != nil || !re.MatchString(s) {
+			return
+		}
+		lits := map[rune]bool{}
+		var walk func(*syntax.Regexp)
+		walk = func(r *syntax.Regexp) {
+			if r.Op == syntax.OpLiteral {
+				for _, c := range r.Rune {
+					for fc := unicode.SimpleFold(c); ; fc = unicode.SimpleFold(fc) {
+						lits[fc] = true
+						if fc == c {
+							break
+						}
+					}
+				}
+			}
+			for _, sub := range r.Sub {
+				walk(sub)
+			}
+		}
+		walk(tree)
+		sentinel := rune(0x01)
+		for _, c := range []rune{0x01, 0x02, 0xE000, 0xE001} {
+			if !lits[c] {
+				sentinel = c
+				break
+			}
+		}
+		rs := []rune(s)
+		for _, suffix := range []bool{false, true} {
+			n, _ := literalEdge(tree, suffix)
+			if n > len(rs) {
+				t.Fatalf("literalEdge(%q, %v) = %d, longer than match %q", pattern, suffix, n, s)
+			}
+			for i := range n {
+				pos := i
+				if suffix {
+					pos = len(rs) - 1 - i
+				}
+				mut := slices.Clone(rs)
+				mut[pos] = sentinel
+				if re.MatchString(string(mut)) {
+					t.Fatalf("literalEdge(%q, %v) = %d, but %q still matches with a non-literal at %d", pattern, suffix, n, string(mut), pos)
+				}
 			}
 		}
 	})
