@@ -225,3 +225,27 @@ func FuzzTagAuthMayGrantMappedRole(f *testing.F) {
 		}
 	})
 }
+
+func FuzzFoldsCaseIsCaseInsensitive(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"ci-.+", "ci-Build"}, {"(?-i)ci-.+", "ci-x"}, {"ci-(?-i:P)", "ci-p"}, {"[a-z]+-x", "Ab-X"},
+		{"(?-i)[0-9]+", "12"}, {"(?-i)[a-z]", "q"}, {`\pL+`, "Ab"}, {"k", "K"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+	f.Fuzz(func(t *testing.T, pattern, s string) {
+		tree, err := parsePattern("(?i:" + pattern + ")")
+		if err != nil || !foldsCase(tree) {
+			return
+		}
+		re, err := regexp.Compile("^(?i:" + pattern + ")$")
+		if err != nil {
+			return
+		}
+		upper := asciiUpper(s)
+		lower := asciiLower(s)
+		if re.MatchString(s) != re.MatchString(lower) || re.MatchString(s) != re.MatchString(upper) {
+			t.Fatalf("%q passes foldsCase but matches %q, %q, %q differently", pattern, s, lower, upper)
+		}
+	})
+}

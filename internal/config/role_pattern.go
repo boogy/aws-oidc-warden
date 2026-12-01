@@ -8,6 +8,7 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
@@ -20,7 +21,7 @@ type rolePattern struct {
 	account   *matcher
 	path      *matcher // request path without its outer slashes; "" literal when the pattern has none
 	name      *matcher
-	// namePrefix and nameSuffix are literal text every name match starts and ends with, case-folded.
+	// namePrefix and nameSuffix are literal text every name match starts and ends with.
 	namePrefix, nameSuffix []rune
 }
 
@@ -222,6 +223,44 @@ func (p *rolePattern) accountKeys() []string {
 	return nil
 }
 
+// foldsCase reports whether every literal and character class in re matches without regard to case.
+func foldsCase(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpLiteral:
+		if re.Flags&syntax.FoldCase == 0 && slices.ContainsFunc(re.Rune, func(r rune) bool { return unicode.SimpleFold(r) != r }) {
+			return false
+		}
+	case syntax.OpCharClass:
+		if re.Flags&syntax.FoldCase == 0 {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(re.Sub, func(sub *syntax.Regexp) bool { return !foldsCase(sub) })
+}
+
+// compileFolded compiles field as a case-insensitive anchored matcher, rejecting a regex that turns folding off.
+func compileFolded(field, re, resource string, rc regexCache) (*matcher, error) {
+	if _, err := parsePattern(re); err != nil {
+		if _, whole := parsePattern(resource); whole == nil {
+			return nil, fmt.Errorf("role_pattern %s %q: %w (the last / in %q ends the path, so neither regex may contain /)", field, re, err, resource)
+		}
+		return nil, fmt.Errorf("role_pattern %s %q: %w", field, re, err)
+	}
+	folded := "(?i:" + re + ")"
+	tree, err := parsePattern(folded)
+	if err != nil {
+		return nil, fmt.Errorf("role_pattern %s %q: %w", field, re, err)
+	}
+	if !foldsCase(tree) {
+		return nil, fmt.Errorf("role_pattern %s %q must not turn off case folding", field, re)
+	}
+	m, err := rc.anchor(folded)
+	if err != nil {
+		return nil, fmt.Errorf("role_pattern %s %q: %w", field, re, err)
+	}
+	return m, nil
+}
+
 // isLiteralPattern reports whether s, parsed as a regex, matches exactly one string.
 func isLiteralPattern(s string) bool {
 	tree, err := parsePattern(s)
@@ -272,22 +311,16 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	if p.account.re == nil && !accountIDPattern.MatchString(p.account.lit) {
 		return nil, fmt.Errorf("role_pattern account %q must be a 12-digit account ID or a regex", accountRe)
 	}
-	nameTree, err := parsePattern(nameRe)
-	if err != nil {
-		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
+	if p.name, err = compileFolded("name", nameRe, resource, rc); err != nil {
+		return nil, err
 	}
+	nameTree, _ := parsePattern(nameRe)
 	p.namePrefix, _ = literalAffix(nameTree, false)
 	p.nameSuffix, _ = literalAffix(nameTree, true)
-	if p.name, err = rc.anchor("(?i:" + nameRe + ")"); err != nil {
-		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
-	}
 	p.path = &matcher{}
 	if pathRe != "" {
-		if _, err = parsePattern(pathRe); err != nil {
-			return nil, fmt.Errorf("role_pattern path %q: %w", pathRe, err)
-		}
-		if p.path, err = rc.anchor("(?i:" + pathRe + ")"); err != nil {
-			return nil, fmt.Errorf("role_pattern path %q: %w", pathRe, err)
+		if p.path, err = compileFolded("path", pathRe, resource, rc); err != nil {
+			return nil, err
 		}
 	}
 	if pre, _ := literalEdge(nameTree, false); pre < minNameLiteral {

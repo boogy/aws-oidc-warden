@@ -128,7 +128,12 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"name .+", `- role_pattern: 'arn:aws:iam::\d{12}:role/.+'`, "matches every value"},
 		{"name .+ under a path", `- role_pattern: 'arn:aws:iam::\d{12}:role/team-a/.+'`, "matches every value"},
 		{"name charset class", `- role_pattern: 'arn:aws:iam::\d{12}:role/[\w+=,.@-]+'`, "too broad"},
-		{"name not slash", `- role_pattern: 'arn:aws:iam::\d{12}:role/[^/]+'`, "role_pattern path"},
+		{"name not slash", `- role_pattern: 'arn:aws:iam::\d{12}:role/[^/]+'`, "neither regex may contain /"},
+		{"slash inside name class", `- role_pattern: 'arn:aws:iam::\d{12}:role/deploy-[^/]+'`, "neither regex may contain /"},
+		{"name turns off case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/(?-i)ci-.+'`, "must not turn off case folding"},
+		{"name scoped case-sensitive group", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-(?-i:Prod).*'`, "must not turn off case folding"},
+		{"name case-sensitive class", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-(?-i)[a-z].*'`, "must not turn off case folding"},
+		{"path turns off case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/(?-i)team/ci-.+'`, "must not turn off case folding"},
 		{"name bounded any", `- role_pattern: 'arn:aws:iam::\d{12}:role/.{1,64}'`, "too broad"},
 		{"name word", `- role_pattern: 'arn:aws:iam::\d{12}:role/\w+'`, "too broad"},
 		{"name any hyphenated", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-.*'`, "too broad"},
@@ -272,6 +277,16 @@ func asciiUpper(s string) string {
 	for i, c := range b {
 		if 'a' <= c && c <= 'z' {
 			b[i] = c - 'a' + 'A'
+		}
+	}
+	return string(b)
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c - 'A' + 'a'
 		}
 	}
 	return string(b)
