@@ -392,6 +392,23 @@ func TestRunOfflineReportsUnparseableURI(t *testing.T) {
 	require.ErrorContains(t, err, "query and fragment not allowed")
 }
 
+func TestValidateRejectsUnknownCacheType(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	dir := t.TempDir()
+	writeFile(t, dir, "service.yaml", baseYAML+"cache:\n  type: redis\n")
+	t.Setenv("CONFIG_PATH", dir)
+	t.Setenv("CONFIG_NAME", "service")
+	c := &config.Config{}
+	err := c.LoadConfig()
+	if err == nil {
+		_, err = run(c, overrides{
+			"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", goodFragment),
+		}, "", true, nil)
+	}
+	require.ErrorContains(t, err, "redis")
+}
+
 func TestCountWarnings(t *testing.T) {
 	tests := []struct {
 		name, base, overlay string
@@ -400,6 +417,7 @@ func TestCountWarnings(t *testing.T) {
 		{"clean config", baseYAML, "role_session_name: \"xy\"\n", false},
 		{"unknown key in base", baseYAML + "role_mapings: []\n", "role_session_name: \"xy\"\n", true},
 		{"unknown key in overlay", baseYAML, "role_mapings: []\n", true},
+		{"delegated jwt mode", baseYAML + "jwt_validation:\n  mode: apigw\n", "role_session_name: \"xy\"\n", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

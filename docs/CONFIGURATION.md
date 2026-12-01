@@ -760,7 +760,7 @@ Rules enforced on every merge:
 
 ## Validating a config
 
-`cmd/validate` (`make build-validate`) builds the config exactly as the service does at cold start (service config, then S3 overlay, mappings file and fragments merged) and exits 1 on any error. The service's cold start rejects nothing `validate` accepts; a fuzz test (`FuzzBootstrapAcceptsWhatValidateAccepts`) holds the two to that. It starts no server. Run it in CI on every change to the service config, the mappings file or a fragment, before deploying or uploading.
+`cmd/validate` (`make build-validate`) runs the service's own cold start (service config, then S3 overlay, mappings file and fragments merged, then cache, claims extractor, audit logger and IdP wiring) and exits 1 on any error. Only the network warm-ups are skipped (JWKS prefetch, STS caller identity, IdP key load); they log and never reject a config. A check added to the service's startup therefore runs in `validate` with no change to it. It starts no server. Run it in CI on every change to the service config, the mappings file or a fragment, before deploying or uploading.
 
 | Flag                 | Meaning                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -768,7 +768,7 @@ Rules enforced on every merge:
 | `-override URI=PATH` | Serve a local file wherever the service reads the `s3://` URI (S3 overlay, `mappings_file` or a fragment, including ones the overlay adds), parsed by the URI's extension. Repeatable; checksum pins still apply; an override the build never reads is an error |
 | `-sources DIR`       | Read every `s3://BUCKET/KEY` source from `DIR/KEY` instead of S3, whatever the bucket, so a config repo laid out like the bucket validates with no AWS access. A missing file is an error; `-override` still wins                                                   |
 | `-offline`           | Fail, naming each one, if any remote source has no `-override`, instead of fetching it. Needs no AWS credentials                                                                                                                                                |
-| `-strict`            | Exit 1 if loading logs any warning (`config.warning` and other warn-level events): an ignored unknown or removed key, a shadowed role grant, an inactive audit trail, an unpinned bucket owner. Use it in CI                                                    |
+| `-strict`            | Exit 1 if loading logs any warning (`config.warning` and other warn-level events): an ignored unknown or removed key, a shadowed role grant, an inactive audit trail, an unpinned bucket owner. The `apigw`/`alb` delegation notice is not counted. Use it in CI                                                    |
 
 The check covers the merged result, not each file alone: a `role_sets` name defined in two layers, or a fragment `default_issuer` that is not a base issuer, only fails once every layer is loaded. A source without an override is fetched from S3, which needs read access; with every source in git, use `-sources` or `-offline`.
 

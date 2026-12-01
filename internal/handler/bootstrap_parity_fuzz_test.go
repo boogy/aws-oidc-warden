@@ -47,7 +47,7 @@ role_mappings:
     roles: ["arn:aws:iam::111111111111:role/app"]
 `
 
-// FuzzBootstrapAcceptsWhatValidateAccepts: cmd/validate stops at BuildConfigProvider, so the cold start must not reject a config it accepts.
+// FuzzBootstrapAcceptsWhatValidateAccepts: hot reload runs only Validate(), so the cold start must not reject a config BuildConfigProvider accepts.
 func FuzzBootstrapAcceptsWhatValidateAccepts(f *testing.F) {
 	for _, s := range []string{
 		parityIssuer,
@@ -98,7 +98,7 @@ func FuzzBootstrapAcceptsWhatValidateAccepts(f *testing.F) {
 			t.Skip()
 		}
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-		if _, err := newBootstrap("test", logger, cfg, consumer, func() idp.KMSAPI { return failingKMS{} }); err != nil {
+		if _, err := newBootstrap("test", logger, cfg, consumer, func() idp.KMSAPI { return failingKMS{} }, true); err != nil {
 			t.Fatalf("cold start rejects a config cmd/validate accepts: %v", err)
 		}
 	})

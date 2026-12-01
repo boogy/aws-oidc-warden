@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
-- `cache.NewCache` reuses `Cache.Validate`; a fuzz test asserts the cold start accepts every config `cmd/validate` accepts.
+- `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 
 ### Documentation

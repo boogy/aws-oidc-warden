@@ -94,7 +94,7 @@ func main() {
 		slog.Int("totalGroups", len(cfg.RoleGroups)))
 }
 
-// run builds the merged config exactly as the service does at cold start, reading S3 objects from local files where given.
+// run runs the service's cold start on the config, reading S3 objects from local files where given.
 func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.AwsConsumerInterface) (*config.Config, error) {
 	if dir != "" {
 		consumer = nil
@@ -112,7 +112,7 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 	}
 
 	local := &localSources{AwsConsumerInterface: consumer, files: ov, dir: dir, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}}
-	provider, err := handler.BuildConfigProvider(c, local)
+	cfg, err := handler.CheckConfig(c, local)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 		slices.Sort(unused)
 		return nil, fmt.Errorf("override matches no configured source: %s", strings.Join(unused, ", "))
 	}
-	return provider.Get(), nil
+	return cfg, nil
 }
 
 // localSources is the S3 reader the provider fetches through, serving overridden objects from local files.
@@ -229,14 +229,14 @@ func readCapped(path string, limit int) ([]byte, error) {
 	return utils.ReadAllCapped(f, int64(limit), path)
 }
 
-// warnCounter passes records through and counts those at Warn or above.
+// warnCounter passes records through and counts those at Warn or above, except the delegated-mode notice every apigw/alb config logs.
 type warnCounter struct {
 	slog.Handler
 	n *atomic.Int64
 }
 
 func (w warnCounter) Handle(ctx context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelWarn {
+	if r.Level >= slog.LevelWarn && !isEvent(r, logevent.ConfigJWTValidationDelegated) {
 		w.n.Add(1)
 	}
 	return w.Handler.Handle(ctx, r)
@@ -248,6 +248,15 @@ func (w warnCounter) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (w warnCounter) WithGroup(name string) slog.Handler {
 	return warnCounter{w.Handler.WithGroup(name), w.n}
+}
+
+func isEvent(r slog.Record, e logevent.Event) bool {
+	found := false
+	r.Attrs(func(a slog.Attr) bool {
+		found = a.Key == "eventType" && a.Value.String() == e.String()
+		return !found
+	})
+	return found
 }
 
 // countWarnings wraps the default logger so every later warning is counted.
