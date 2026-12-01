@@ -15,39 +15,41 @@ superpowers/
 """
 
 nav = [
-  { "Home" = "index.md" },
-  { "Get started" = [
-    { "Quick start" = "getting-started.md" },
-    { "Call it from CI" = "GITHUB_ACTIONS.md" },
-  ] },
-  { "Configure" = [
-    { "Configuration reference" = "CONFIGURATION.md" },
-    { "Multi-issuer" = "MULTI_ISSUER.md" },
-    { "Session tagging" = "SESSION_TAGGING.md" },
-    { "Tag-based authorization" = "TAG_BASED_AUTHORIZATION.md" },
-    { "Examples" = [
-      { "Cross-account" = "examples/cross-account/README.md" },
-      { "Multi-region" = "examples/multi-region/README.md" },
-      { "Split configuration" = "examples/split-config/README.md" },
+    { "Home" = "index.md" },
+    { "Get started" = [
+        { "Quick start" = "getting-started.md" },
+        { "Call it from CI" = "GITHUB_ACTIONS.md" },
     ] },
-  ] },
-  { "Deploy" = [
-    { "Architecture" = "ARCHITECTURE.md" },
-    { "Infrastructure as code" = "IAC.md" },
-    { "Warden as an IdP" = "IDP.md" },
-    { "Performance" = "PERFORMANCE.md" },
-  ] },
-  { "Security" = [
-    { "Token validation" = "TOKEN_VALIDATION.md" },
-  ] },
-  { "Operate" = [
-    { "Logging & audit" = "LOGGING.md" },
-  ] },
-  { "Upgrade" = [
-    { "Migrating to v3" = "MIGRATION_V3.md" },
-    { "Migrating to v2" = "MIGRATION_V2.md" },
-    { "Changelog" = "https://github.com/boogy/aws-oidc-warden/blob/main/CHANGELOG.md" },
-  ] },
+    { "Configure" = [
+        { "Configuration reference" = "CONFIGURATION.md" },
+        { "Multi-issuer" = "MULTI_ISSUER.md" },
+        { "Session tagging" = "SESSION_TAGGING.md" },
+        { "Tag-based authorization" = "TAG_BASED_AUTHORIZATION.md" },
+        { "Examples" = [
+            { "Patterns at scale" = "examples/patterns-at-scale/README.md" },
+            { "Annotated example config" = "examples/example-config.md" },
+            { "Cross-account" = "examples/cross-account/README.md" },
+            { "Multi-region" = "examples/multi-region/README.md" },
+            { "Split configuration" = "examples/split-config/README.md" },
+        ] },
+    ] },
+    { "Deploy" = [
+        { "Architecture" = "ARCHITECTURE.md" },
+        { "Infrastructure as code" = "IAC.md" },
+        { "Warden as an IdP" = "IDP.md" },
+        { "Performance" = "PERFORMANCE.md" },
+    ] },
+    { "Security" = [
+        { "Token validation" = "TOKEN_VALIDATION.md" },
+    ] },
+    { "Operate" = [
+        { "Logging & audit" = "LOGGING.md" },
+    ] },
+    { "Upgrade" = [
+        { "Migrating to v3" = "MIGRATION_V3.md" },
+        { "Migrating to v2" = "MIGRATION_V2.md" },
+        { "Changelog" = "https://github.com/boogy/aws-oidc-warden/blob/main/CHANGELOG.md" },
+    ] },
 ]
 
 [project.theme]
@@ -55,21 +57,21 @@ language = "en"
 custom_dir = "overrides"
 favicon = "img/favicon.svg"
 features = [
-  "content.action.edit",
-  "content.code.annotate",
-  "content.code.copy",
-  "content.tabs.link",
-  "content.tooltips",
-  "navigation.footer",
-  "navigation.instant",
-  "navigation.instant.prefetch",
-  "navigation.path",
-  "navigation.sections",
-  "navigation.tabs",
-  "navigation.top",
-  "navigation.tracking",
-  "search.highlight",
-  "toc.follow",
+    "content.action.edit",
+    "content.code.annotate",
+    "content.code.copy",
+    "content.tabs.link",
+    "content.tooltips",
+    "navigation.footer",
+    "navigation.instant",
+    "navigation.instant.prefetch",
+    "navigation.path",
+    "navigation.sections",
+    "navigation.tabs",
+    "navigation.top",
+    "navigation.tracking",
+    "search.highlight",
+    "toc.follow",
 ]
 
 [project.theme.icon]
@@ -129,7 +131,7 @@ pymdownx.quotes.callouts = true
 pymdownx.snippets.base_path = ["docs"]
 pymdownx.snippets.check_paths = true
 pymdownx.superfences.custom_fences = [
-  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+    { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]
 pymdownx.tabbed.alternate_style = true
 pymdownx.tabbed.combine_header_slug = true

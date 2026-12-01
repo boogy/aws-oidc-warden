@@ -15,6 +15,7 @@
 #   GitHub Actions setup              docs/GITHUB_ACTIONS.md
 #   Deployment contract               docs/ARCHITECTURE.md
 #   Upgrading                         docs/MIGRATION_V2.md, docs/MIGRATION_V3.md
+#   Patterns at scale (many repos)    docs/examples/patterns-at-scale/
 #   Worked examples                   docs/examples/
 ####################################################################################
 
@@ -136,6 +137,9 @@ role_sets:
   deployers:
     - arn:aws:iam::123456789012:role/github-actions-deploy
     - arn:aws:iam::123456789012:role/github-actions-create-repo
+  data-team:
+    - arn:aws:iam::123456789012:role/data-etl
+    - arn:aws:iam::123456789012:role/data-warehouse-load
 
 ####################################################################################
 # ROLE MAPPINGS — docs/CONFIGURATION.md#authorization-role_mappings-role_groups-role_sets
@@ -249,6 +253,46 @@ role_mappings:
         - runner_environment: "self-hosted"
         - event_name: "workflow_dispatch"
 
+  ##################################################################################
+  # PATTERNS AT SCALE — docs/examples/patterns-at-scale/
+  ##################################################################################
+
+  # Many repos, one role: a naming convention. New matching repos get access too.
+  - subject: "org/(billing|invoicing|payments)-service"
+    roles:
+      - arn:aws:iam::123456789012:role/github-actions-payments-deploy
+    conditions:
+      ref: "refs/heads/main"
+
+  # Every repo in the org, only from its own deploy.yml on main.
+  - subject: "org/.+"
+    roles:
+      - arn:aws:iam::123456789012:role/github-actions-ecr-push
+    conditions:
+      repository_owner_id: "987654" # survives an org rename
+      workflow_ref: "org/[^/]+/\\.github/workflows/deploy\\.yml@refs/heads/main"
+
+  # Several repos, one role per deployment environment.
+  - subject: ["org/api", "org/web", "org/worker"]
+    roles:
+      - role: arn:aws:iam::123456789012:role/github-actions-deploy-staging
+        conditions:
+          environment: "staging"
+      - role: arn:aws:iam::123456789012:role/github-actions-deploy-production
+        conditions:
+          environment: "production"
+          ref: "refs/heads/main"
+
+  # Org-wide baseline with guardrails; other mappings add to it.
+  - subject: "org/.+"
+    roles:
+      - arn:aws:iam::123456789012:role/github-actions-org-readonly
+    conditions:
+      repository_owner_id: "987654"
+      none_of:
+        - event_name: "pull_request_target"
+        - runner_environment: "self-hosted"
+
   - subject: "mygroup/myproject"
     issuer: "https://gitlab.com"
     roles:
@@ -272,6 +316,18 @@ role_groups:
       conditions:
         event_name: "push"
       role_session_name: "org-readonly-group"
+
+  # One group per team: its repos, its roles.
+  - issuer: "https://token.actions.githubusercontent.com"
+    subjects:
+      - "org/data-ingest"
+      - "org/data-warehouse"
+      - "org/data-ml"
+    defaults:
+      roles: ["@data-team"]
+      conditions:
+        ref: "refs/heads/main"
+      role_session_name: "data-team"
 
 ####################################################################################
 # TAG-BASED AUTHORIZATION — docs/TAG_BASED_AUTHORIZATION.md
