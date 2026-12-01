@@ -708,7 +708,9 @@ Whoever writes the mappings can grant roles and route them through the IdP (`idp
 
 ## Config fragments
 
-`config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`.
+`config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`. Worked example with a base and two team fragments, each caller's outcome, rejected fragments, CI validation and a per-team bucket policy: [`docs/examples/fragments/README.md`](examples/fragments/README.md).
+
+Use fragments when several teams each own their grants; use [`mappings_file`](#split-configuration) when one file holds all of them. Unlike `mappings_file`, fragments allow inline `role_mappings`/`role_sets` in the base, and they have no `mappings_max_stale` bound.
 
 `s3://` fragments are fetched with the same conditional, owner-pinned read as the mappings file (`max_config_bytes` cap, `s3_config_bucket_owner` required; see [Split configuration](#split-configuration)).
 
@@ -727,6 +729,22 @@ config_fragment_checksums:
   - uri: "/etc/aws-oidc-warden/fragments/team-platform.yaml"
     checksum: "sha256:a1b2c3d4e5f6..."
 ```
+
+A fragment file holds only grants:
+
+```yaml
+# team-data.yaml
+default_issuer: "https://gitlab.com" # must be a base issuer; binds only this file's entries
+role_sets:
+  etl: ["arn:aws:iam::111122223333:role/EtlExtract"]
+role_mappings:
+  - subject: "data/etl"
+    roles: ["@etl", "@readonly"] # its own sets and the base's
+    conditions:
+      ref: "main"
+```
+
+Merge order: base config, S3 overlay, `mappings_file`, then `config_fragments` in list order. `AOW_CONFIG_FRAGMENTS` sets the list comma-separated. A local path is opened relative to the process working directory (`/var/task` in Lambda); use absolute paths.
 
 Rules enforced on every merge:
 

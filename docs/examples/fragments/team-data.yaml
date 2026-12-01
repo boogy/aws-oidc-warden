@@ -1,0 +1,20 @@
+# team-data.yaml: the data team's grants, for GitLab projects.
+# Allowed top-level keys: default_issuer, role_sets, role_mappings, role_groups.
+
+default_issuer: "https://gitlab.com" # binds only the entries in this file
+
+role_sets:
+  etl:
+    - "arn:aws:iam::111122223333:role/EtlExtract"
+    - "arn:aws:iam::111122223333:role/EtlLoad"
+
+role_mappings:
+  - subject: "data/etl" # issuer: https://gitlab.com, from this file's default_issuer
+    roles: ["@etl"]
+    conditions:
+      ref: "main"
+
+  # An explicit issuer overrides this file's default_issuer.
+  - issuer: "https://token.actions.githubusercontent.com"
+    subject: "octo-org/dashboards"
+    roles: ["@readonly"]

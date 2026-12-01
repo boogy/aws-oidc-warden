@@ -736,3 +736,82 @@ func TestMultiRegionExampleLoads(t *testing.T) {
 		})
 	}
 }
+
+func TestFragmentsExampleLoads(t *testing.T) {
+	const (
+		dir    = "../../docs/examples/fragments/"
+		prefix = "s3://octo-aow-config-111122223333/fragments/"
+		gh     = "https://token.actions.githubusercontent.com"
+		gl     = "https://gitlab.com"
+		acct   = "arn:aws:iam::111122223333:role/"
+	)
+	service, err := os.ReadFile(dir + "service.yaml")
+	require.NoError(t, err)
+	abs, err := filepath.Abs(dir)
+	require.NoError(t, err)
+
+	load := func(t *testing.T, fragDir string) (*config.Provider, error) {
+		t.Helper()
+		require.Contains(t, string(service), prefix)
+		local := strings.ReplaceAll(string(service), prefix, fragDir+"/")
+		local = strings.Replace(local, "config_reload_interval: 60s", "config_reload_interval: 0s", 1)
+		cfg := &config.Config{}
+		require.NoError(t, cfg.MergeBytes([]byte(local), "yaml"))
+		p := config.NewProvider(cfg, 0, "yaml", nil)
+		return p, p.Refresh(t.Context())
+	}
+
+	t.Run("service.yaml loads as written", func(t *testing.T) {
+		require.NoError(t, (&config.Config{}).MergeBytes(service, "yaml"))
+	})
+
+	t.Run("fragments authorize through a provider", func(t *testing.T) {
+		p, err := load(t, abs)
+		require.NoError(t, err)
+		tests := []struct {
+			name, issuer, subject string
+			claims                map[string]any
+			roles                 []string
+		}{
+			{"base grant", gh, "octo-org/warden-config", map[string]any{"ref": "refs/heads/main"}, []string{acct + "ReadOnly"}},
+			{"platform on main", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/main"}, []string{acct + "PlatformDeploy", acct + "PlatformMigrate"}},
+			{"platform off main", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/feature"}, nil},
+			{"platform group uses base set", gh, "octo-org/tool-b", map[string]any{"ref": "refs/heads/x"}, []string{acct + "ReadOnly"}},
+			{"data etl bound to gitlab", gl, "data/etl", map[string]any{"ref": "main"}, []string{acct + "EtlExtract", acct + "EtlLoad"}},
+			{"data etl under github denied", gh, "data/etl", map[string]any{"ref": "main"}, nil},
+			{"data explicit github issuer", gh, "octo-org/dashboards", map[string]any{"ref": "refs/heads/x"}, []string{acct + "ReadOnly"}},
+			{"platform subject under gitlab denied", gl, "octo-org/platform-api", map[string]any{"ref": "refs/heads/main"}, nil},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				ok, roles := p.Get().AuthorizeRoles(tt.issuer, tt.subject, tt.claims)
+				require.Equal(t, tt.roles != nil, ok)
+				if tt.roles != nil {
+					require.ElementsMatch(t, tt.roles, roles)
+				}
+			})
+		}
+	})
+
+	platform, err := os.ReadFile(dir + "team-platform.yaml")
+	require.NoError(t, err)
+	rejected := []struct {
+		name, data, want string
+	}{
+		{"base-only key", string(platform) + "tag_auth:\n  enabled: true\n", `key "tag_auth" is not allowed in a config fragment`},
+		{"role_sets collision", strings.Replace(string(platform), "platform-deployers:", "readonly:", 1), `role_sets "readonly" collides with an already-defined role_set`},
+		{"issuer-less entry without default_issuer", strings.Replace(string(platform), `default_issuer: "https://token.actions.githubusercontent.com"`, "", 1), "issuer must be set explicitly (or via default_issuer) when multiple issuers are configured"},
+		{"unknown default_issuer", strings.Replace(string(platform), `default_issuer: "https://token.actions.githubusercontent.com"`, `default_issuer: "https://example.com"`, 1), `default_issuer "https://example.com" is not a base-defined issuer`},
+	}
+	for _, tt := range rejected {
+		t.Run("rejects "+tt.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			data, err := os.ReadFile(dir + "team-data.yaml")
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(tmp, "team-data.yaml"), data, 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(tmp, "team-platform.yaml"), []byte(tt.data), 0o600))
+			_, err = load(t, tmp)
+			require.ErrorContains(t, err, tt.want)
+		})
+	}
+}

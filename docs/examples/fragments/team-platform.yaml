@@ -1,0 +1,20 @@
+# team-platform.yaml: the platform team's grants, for GitHub repositories.
+# Allowed top-level keys: default_issuer, role_sets, role_mappings, role_groups.
+
+default_issuer: "https://token.actions.githubusercontent.com" # binds only the entries in this file
+
+role_sets:
+  platform-deployers: # new name; colliding with "readonly" or another fragment's set is an error
+    - "arn:aws:iam::111122223333:role/PlatformDeploy"
+    - "arn:aws:iam::111122223333:role/PlatformMigrate"
+
+role_mappings:
+  - subject: "octo-org/platform-api" # issuer: default_issuer of this file
+    roles: ["@platform-deployers"]
+    conditions:
+      ref: "refs/heads/main"
+
+role_groups:
+  - subjects: ["octo-org/tool-a", "octo-org/tool-b"]
+    defaults:
+      roles: ["@readonly"] # role_sets from service.yaml resolve here
