@@ -24,3 +24,4 @@ This file is a map plus the rules code cannot state. Read `processor.go` top to 
 - `AssumeRole` is never sent more than 1h; longer goes through the IdP (`selectIdP`). `idp.only` has no `AssumeRole` fallback.
 - Lambda mains use `lambda.StartWithOptions(..., lambda.WithEnableSIGTERM(bootstrap.Cleanup))`; a deferred cleanup never runs.
 - Test the processor with extractor mocks, not `TokenValidatorInterface`.
+- The cold start must not reject a config `BuildConfigProvider` accepts; put new checks in `Validate()`. `FuzzBootstrapAcceptsWhatValidateAccepts`.

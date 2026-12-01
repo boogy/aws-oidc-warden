@@ -88,6 +88,9 @@ func NewCache(cfg *config.Config) (Cache, error) {
 		return NewMemoryCache(), nil
 	}
 
+	if err := cfg.Cache.Validate(); err != nil {
+		return nil, err
+	}
 	cacheType := cfg.Cache.Type
 	if cacheType == "" {
 		cacheType = "memory"
@@ -101,10 +104,6 @@ func NewCache(cfg *config.Config) (Cache, error) {
 		), nil
 
 	case "dynamodb":
-		if cfg.Cache.DynamoDBTable == "" {
-			return nil, fmt.Errorf("DynamoDB table name is required for DynamoDB cache")
-		}
-
 		// Configure the DynamoDB cache with TTL and local cache size from config
 		return NewDynamoDBCache(
 			cfg.Cache.DynamoDBTable,
@@ -113,13 +112,6 @@ func NewCache(cfg *config.Config) (Cache, error) {
 		)
 
 	case "s3":
-		if cfg.Cache.S3Bucket == "" {
-			return nil, fmt.Errorf("S3 bucket name is required for S3 cache")
-		}
-		if cfg.Cache.S3Prefix == "" {
-			return nil, fmt.Errorf("S3 prefix is required for S3 cache")
-		}
-
 		// Configure the S3 cache with TTL and local cache size from config
 		return NewS3Cache(
 			cfg.Cache.S3Bucket,

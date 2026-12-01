@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -52,6 +53,7 @@ func main() {
 	ov := overrides{}
 	flag.Var(ov, "override", "s3://URI=PATH: read a local file in place of an S3 source (overlay, mappings_file or config_fragments entry), parsed as the URI's format; write \"=\" in a key as %3D; repeatable")
 	offline := flag.Bool("offline", false, "Fail instead of fetching any remote source that has no -override")
+	sources := flag.String("sources", "", "Directory holding every S3 source by its key: s3://BUCKET/KEY is read from DIR/KEY, never fetched; -override still wins")
 	strict := flag.Bool("strict", false, "Exit 1 if loading logs any warning, such as an ignored unknown key or a shadowed role grant")
 	flag.Parse()
 	warnings := countWarnings()
@@ -75,10 +77,10 @@ func main() {
 	}
 
 	var consumer aws.AwsConsumerInterface
-	if !*offline {
+	if !*offline && *sources == "" {
 		consumer = aws.NewAwsConsumer(c)
 	}
-	cfg, err := run(c, ov, *offline, consumer)
+	cfg, err := run(c, ov, *sources, *offline, consumer)
 	if err != nil {
 		fail("config", err)
 	}
@@ -92,9 +94,11 @@ func main() {
 		slog.Int("totalGroups", len(cfg.RoleGroups)))
 }
 
-// run builds the merged config exactly as the service does at cold start, reading overridden S3 objects from local files.
-func run(c *config.Config, ov overrides, offline bool, consumer aws.AwsConsumerInterface) (*config.Config, error) {
-	if offline {
+// run builds the merged config exactly as the service does at cold start, reading S3 objects from local files where given.
+func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.AwsConsumerInterface) (*config.Config, error) {
+	if dir != "" {
+		consumer = nil
+	} else if offline {
 		var missing []string
 		for _, uri := range remoteSources(c) {
 			if _, ok := ov[uri]; !ok {
@@ -107,7 +111,7 @@ func run(c *config.Config, ov overrides, offline bool, consumer aws.AwsConsumerI
 		consumer = nil
 	}
 
-	local := &localSources{AwsConsumerInterface: consumer, files: ov, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}}
+	local := &localSources{AwsConsumerInterface: consumer, files: ov, dir: dir, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}}
 	provider, err := handler.BuildConfigProvider(c, local)
 	if err != nil {
 		return nil, err
@@ -130,6 +134,7 @@ func run(c *config.Config, ov overrides, offline bool, consumer aws.AwsConsumerI
 type localSources struct {
 	aws.AwsConsumerInterface // nil when offline
 	files                    overrides
+	dir                      string // read s3://BUCKET/KEY from dir/KEY when set
 	limit                    int
 	used                     map[string]bool
 }
@@ -137,6 +142,16 @@ type localSources struct {
 func (l *localSources) read(bucket, key string) (data []byte, ok bool, err error) {
 	uri := s3URI(bucket, key)
 	path, ok := l.files[uri]
+	if !ok && l.dir != "" {
+		if !filepath.IsLocal(key) {
+			return nil, false, fmt.Errorf("source %s: key does not name a file under -sources", uri)
+		}
+		data, err := readCapped(filepath.Join(l.dir, filepath.FromSlash(key)), l.limit)
+		if err != nil {
+			return nil, false, fmt.Errorf("source %s: %w", uri, err)
+		}
+		return data, true, nil
+	}
 	if !ok {
 		if l.AwsConsumerInterface == nil {
 			return nil, false, fmt.Errorf("offline: no -override for remote source: %s", uri)

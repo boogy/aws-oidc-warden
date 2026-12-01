@@ -879,8 +879,8 @@ func FormatFromPath(path string) string {
 	}
 }
 
-// validate rejects a cache block the cold-start cache constructor would refuse.
-func (k *Cache) validate() error {
+// Validate checks the cache block; cache.NewCache relies on it, so the service and cmd/validate reject the same blocks.
+func (k *Cache) Validate() error {
 	if k == nil {
 		return nil
 	}
@@ -1362,7 +1362,7 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if err := c.Cache.validate(); err != nil {
+	if err := c.Cache.Validate(); err != nil {
 		return err
 	}
 

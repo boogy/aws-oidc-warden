@@ -9,10 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
+- `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
 
 ### Changed
 
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
+- `cache.NewCache` reuses `Cache.Validate`; a fuzz test asserts the cold start accepts every config `cmd/validate` accepts.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 
 ### Documentation
