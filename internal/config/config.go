@@ -879,6 +879,27 @@ func FormatFromPath(path string) string {
 	}
 }
 
+// validate rejects a cache block the cold-start cache constructor would refuse.
+func (k *Cache) validate() error {
+	if k == nil {
+		return nil
+	}
+	switch k.Type {
+	case "", "memory":
+	case "dynamodb":
+		if k.DynamoDBTable == "" {
+			return errors.New("cache.dynamodb_table is required when cache.type is dynamodb")
+		}
+	case "s3":
+		if k.S3Bucket == "" || k.S3Prefix == "" {
+			return errors.New("cache.s3_bucket and cache.s3_prefix are required when cache.type is s3")
+		}
+	default:
+		return fmt.Errorf("cache.type %q is not one of memory, dynamodb, s3", k.Type)
+	}
+	return nil
+}
+
 // LeewayOrDefault returns the configured jwt_leeway, or the default when
 // unset (nil). Safe on a config that never ran Validate() (e.g. hand-built
 // test configs).
@@ -1339,6 +1360,10 @@ func (c *Config) Validate() error {
 				"cross_account enabled with empty allowed_accounts; the warden may assume into ANY member account. Populate cross_account.allowed_accounts in production.",
 				slog.String("warning", "cross_account_allowed_accounts_empty"))
 		}
+	}
+
+	if err := c.Cache.validate(); err != nil {
+		return err
 	}
 
 	// Validate jwt_validation.mode, defaulting to "self" if not set.

@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/config"
@@ -51,7 +52,9 @@ func main() {
 	ov := overrides{}
 	flag.Var(ov, "override", "s3://URI=PATH: read a local file in place of an S3 source (overlay, mappings_file or config_fragments entry), parsed as the URI's format; write \"=\" in a key as %3D; repeatable")
 	offline := flag.Bool("offline", false, "Fail instead of fetching any remote source that has no -override")
+	strict := flag.Bool("strict", false, "Exit 1 if loading logs any warning, such as an ignored unknown key or a shadowed role grant")
 	flag.Parse()
+	warnings := countWarnings()
 
 	fail := func(component string, err error) {
 		logevent.Error(ctx, logger, logevent.AppInitFailure, "config validation failed",
@@ -78,6 +81,9 @@ func main() {
 	cfg, err := run(c, ov, *offline, consumer)
 	if err != nil {
 		fail("config", err)
+	}
+	if n := warnings.Load(); *strict && n > 0 {
+		fail("config", fmt.Errorf("-strict: %d warning(s) logged above", n))
 	}
 	logevent.Info(ctx, logger, logevent.ConfigValidated, "configuration is valid",
 		slog.Int("issuerCount", len(cfg.Issuers)),
@@ -206,4 +212,32 @@ func readCapped(path string, limit int) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 	return utils.ReadAllCapped(f, int64(limit), path)
+}
+
+// warnCounter passes records through and counts those at Warn or above.
+type warnCounter struct {
+	slog.Handler
+	n *atomic.Int64
+}
+
+func (w warnCounter) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn {
+		w.n.Add(1)
+	}
+	return w.Handler.Handle(ctx, r)
+}
+
+func (w warnCounter) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return warnCounter{w.Handler.WithAttrs(attrs), w.n}
+}
+
+func (w warnCounter) WithGroup(name string) slog.Handler {
+	return warnCounter{w.Handler.WithGroup(name), w.n}
+}
+
+// countWarnings wraps the default logger so every later warning is counted.
+func countWarnings() *atomic.Int64 {
+	n := &atomic.Int64{}
+	slog.SetDefault(slog.New(warnCounter{slog.Default().Handler(), n}))
+	return n
 }

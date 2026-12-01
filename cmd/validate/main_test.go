@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -388,4 +390,32 @@ func TestRunOfflineReportsUnparseableURI(t *testing.T) {
 	c := loadBase(t, strings.Replace(baseYAML, "s3://cfg/fragments/team-data.yaml", "s3://cfg/f.yaml?v=1", 1))
 	_, err := run(c, overrides{}, true, nil)
 	require.ErrorContains(t, err, "query and fragment not allowed")
+}
+
+func TestCountWarnings(t *testing.T) {
+	tests := []struct {
+		name, base, overlay string
+		warns               bool
+	}{
+		{"clean config", baseYAML, "role_session_name: \"xy\"\n", false},
+		{"unknown key in base", baseYAML + "role_mapings: []\n", "role_session_name: \"xy\"\n", true},
+		{"unknown key in overlay", baseYAML, "role_mapings: []\n", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prev := slog.Default()
+			t.Cleanup(func() { slog.SetDefault(prev) })
+			slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			n := countWarnings()
+
+			c := loadBase(t, tt.base+"audit_required: false\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n")
+			dir := t.TempDir()
+			_, err := run(c, overrides{
+				"s3://cfg/overlay.yaml":             writeFile(t, dir, "overlay.yaml", tt.overlay),
+				"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", goodFragment),
+			}, true, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.warns, n.Load() > 0)
+		})
+	}
 }

@@ -28,7 +28,7 @@ Three sources, in **increasing** precedence:
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
-> The service config file and S3 overlay **ignore unknown top-level keys** with only a `config.warning` (`warning=unknown_config_key`); unknown nested keys are rejected, except the removed `tag_auth.transitive_session_tags: false` (ignored, `warning=removed_config_key`) and the user-chosen keys of map-valued fields (`role_sets` names, claim names under `conditions:`, `session_tags`, `claim_mappings`); `config_fragments`/`mappings_file` reject any top-level key other than `default_issuer`, `role_sets`, `role_mappings`, `role_groups`. A typo'd or renamed top-level key configures nothing while appearing to work, and [`cmd/validate`](#validating-a-config) still exits 0 on it — check its output for that warning before deploying.
+> The service config file and S3 overlay **ignore unknown top-level keys** with only a `config.warning` (`warning=unknown_config_key`); unknown nested keys are rejected, except the removed `tag_auth.transitive_session_tags: false` (ignored, `warning=removed_config_key`) and the user-chosen keys of map-valued fields (`role_sets` names, claim names under `conditions:`, `session_tags`, `claim_mappings`); `config_fragments`/`mappings_file` reject any top-level key other than `default_issuer`, `role_sets`, `role_mappings`, `role_groups`. A typo'd or renamed top-level key configures nothing while appearing to work, and [`cmd/validate`](#validating-a-config) exits 0 on it unless run with `-strict`.
 
 ## The issuer model
 
@@ -767,8 +767,41 @@ Rules enforced on every merge:
 | `-config PATH`       | Service config file. Required; a missing file is an error, never a silent fallback to defaults                                                                                                                                                                  |
 | `-override URI=PATH` | Serve a local file wherever the service reads the `s3://` URI (S3 overlay, `mappings_file` or a fragment, including ones the overlay adds), parsed by the URI's extension. Repeatable; checksum pins still apply; an override the build never reads is an error |
 | `-offline`           | Fail, naming each one, if any remote source has no `-override`, instead of fetching it. Needs no AWS credentials                                                                                                                                                |
+| `-strict`            | Exit 1 if loading logs any warning (`config.warning` and other warn-level events): an ignored unknown or removed key, a shadowed role grant, an inactive audit trail, an unpinned bucket owner. Use it in CI                                                    |
 
 The check covers the merged result, not each file alone: a `role_sets` name defined in two layers, or a fragment `default_issuer` that is not a base issuer, only fails once every layer is loaded. A source without an override is fetched from S3, which needs read access; with every source in git, use `-offline`.
+
+### In CI
+
+Gate every change to the config repo on `validate -strict`, so a config that fails or warns never reaches S3 or a deploy. Build `validate` at the warden version you run in production; a newer validator may accept keys the deployed service rejects.
+
+```yaml
+# .github/workflows/validate-config.yml in the config repo
+name: validate-config
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: boogy/aws-oidc-warden
+          ref: v5.0.4 # the deployed version
+          path: .warden
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .warden/go.mod
+      - run: cd .warden && go build -o "$RUNNER_TEMP/validate" ./cmd/validate
+      - run: $RUNNER_TEMP/validate -strict -offline -config service.yaml -override s3://acme-warden-config/mappings.yaml=./mappings.yaml
+```
+
+Make this job a required status check, and let only the deploy or upload job that `needs: validate` write to the config bucket. `validate` applies `AOW_*` env vars as the service does: export the same ones the deployment sets (for example `AOW_CACHE_DYNAMODB_TABLE`), or a setting that comes only from env fails here.
 
 ### Single config file
 
