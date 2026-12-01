@@ -20,7 +20,7 @@ No IaC in this repo; the contract an operator's IaC must meet is in `docs/ARCHIT
 
 ## Commands
 
-`make check` (fmt + lint + vuln + `-race` test) before every commit · `make run` (local server, example config) · `make build-lambda` (ARM64, binary `bootstrap`) · `make fuzz FUZZTIME=…`.
+`make check` (`go fix` modernizers + fmt + lint + vuln + `-race` test) after every Go change and before every commit · `make run` (local server, example config) · `make build-lambda` (ARM64, binary `bootstrap`) · `make fuzz FUZZTIME=…`.
 
 ## Conventions
 

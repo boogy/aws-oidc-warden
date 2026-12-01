@@ -186,10 +186,8 @@ var opaqueSyntax = strings.NewReplacer("map[", "", "[", "", "]", "", "<nil>", ""
 func hasInexactNumber(raw any) bool {
 	switch c := raw.(type) {
 	case []any:
-		for _, e := range c {
-			if hasInexactNumber(e) {
-				return true
-			}
+		if slices.ContainsFunc(c, hasInexactNumber) {
+			return true
 		}
 	case map[string]any:
 		for _, e := range c {

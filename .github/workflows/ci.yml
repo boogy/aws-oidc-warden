@@ -88,6 +88,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Check go fix (modernize)
+        run: |
+          diff=$(go fix -diff ./...)
+          if [ -n "$diff" ]; then
+            echo "$diff"
+            echo "::error::go fix would rewrite code; run 'make fmt' and commit the result"
+            exit 1
+          fi
+
       - name: Run golangci-lint
         id: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0

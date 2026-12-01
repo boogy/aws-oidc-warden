@@ -114,6 +114,7 @@ docs-preview: docs-build
 .PHONY: fmt
 fmt:
 	@echo "Formatting code..."
+	@go fix ./...
 	@go fmt ./...
 
 .PHONY: lint
