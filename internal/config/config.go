@@ -2053,7 +2053,9 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		d.Matched = true
 		d.Roles = append(d.Roles, mapping.grantedRoles...)
 		for _, p := range mapping.rolePatterns {
-			d.RolePatterns = append(d.RolePatterns, p.label)
+			if !slices.Contains(d.RolePatterns, p.label) {
+				d.RolePatterns = append(d.RolePatterns, p.label)
+			}
 		}
 
 		if role == "" || (d.authorizing != nil && d.authorizing.order < mapping.order) {

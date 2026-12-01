@@ -81,6 +81,20 @@ func TestRolePatternDecisionCarriesOverrides(t *testing.T) {
 	assert.Contains(t, d.RolePatterns, `arn:aws:iam::\d{12}:role/ci-[^p].*`)
 }
 
+func TestRolePatternDecisionListsEachPatternOnce(t *testing.T) {
+	cfg, err := rsLoad(t, `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+  - subject: "acme/.+"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+`, false)
+	require.NoError(t, err)
+	d := cfg.Authorize(vIss, "acme/app", "arn:aws:iam::111122223333:role/other", nil)
+	assert.Equal(t, []string{`arn:aws:iam::\d{12}:role/ci-.+`}, d.RolePatterns)
+}
+
 func TestRolePatternNeverTagAuthorized(t *testing.T) {
 	cfg := rpLoad(t)
 	cfg.TagAuth = &TagAuth{Enabled: true}
@@ -133,6 +147,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"name turns off case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/(?-i)ci-.+'`, "must not turn off case folding"},
 		{"name scoped case-sensitive group", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-(?-i:Prod).*'`, "must not turn off case folding"},
 		{"name case-sensitive class", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-(?-i)[a-z].*'`, "must not turn off case folding"},
+		{"name class merged with case-sensitive literal", `- role_pattern: 'arn:aws:iam::\d{12}:role/deploy-(?:[a-c]|(?-i:x)).*'`, "must not turn off case folding"},
 		{"path turns off case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/(?-i)team/ci-.+'`, "must not turn off case folding"},
 		{"name bounded any", `- role_pattern: 'arn:aws:iam::\d{12}:role/.{1,64}'`, "too broad"},
 		{"name word", `- role_pattern: 'arn:aws:iam::\d{12}:role/\w+'`, "too broad"},
@@ -157,6 +172,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
       - role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
         max_session_duration: 30m`, "also covered by role_pattern"},
 		{"all literal", `- role_pattern: 'arn:aws:iam::111122223333:role/Plan'`, "no regex"},
+		{"all literal in groups", `- role_pattern: 'arn:aws:iam::111122223333:role/(deploy)-(prod)'`, "no regex"},
 		{"non-digit literal account", `- role_pattern: 'arn:aws:iam::acme:role/ci-.+'`, "12-digit"},
 		{"colon in account", `- role_pattern: 'arn:aws:iam::\d{12}:x:role/ci-.+'`, "contain no"},
 		{"slash in account", `- role_pattern: 'arn:aws:iam::\d/{12}:role/ci-.+'`, "contain no"},

@@ -229,7 +229,7 @@ func FuzzTagAuthMayGrantMappedRole(f *testing.F) {
 func FuzzFoldsCaseIsCaseInsensitive(f *testing.F) {
 	for _, seed := range [][2]string{
 		{"ci-.+", "ci-Build"}, {"(?-i)ci-.+", "ci-x"}, {"ci-(?-i:P)", "ci-p"}, {"[a-z]+-x", "Ab-X"},
-		{"(?-i)[0-9]+", "12"}, {"(?-i)[a-z]", "q"}, {`\pL+`, "Ab"}, {"k", "K"},
+		{"(?-i)[0-9]+", "12"}, {"(?-i)[a-z]", "q"}, {`\pL+`, "Ab"}, {"k", "K"}, {"ci-(?:[a-c]|(?-i:d))", "CI-D"},
 	} {
 		f.Add(seed[0], seed[1])
 	}

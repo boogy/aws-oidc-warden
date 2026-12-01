@@ -8,6 +8,7 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/boogy/aws-oidc-warden/internal/utils"
@@ -223,7 +224,7 @@ func (p *rolePattern) accountKeys() []string {
 	return nil
 }
 
-// foldsCase reports whether every literal and character class in re matches without regard to case.
+// foldsCase reports whether every literal in re folds case and every character class is closed under case folding.
 func foldsCase(re *syntax.Regexp) bool {
 	switch re.Op {
 	case syntax.OpLiteral:
@@ -231,11 +232,30 @@ func foldsCase(re *syntax.Regexp) bool {
 			return false
 		}
 	case syntax.OpCharClass:
-		if re.Flags&syntax.FoldCase == 0 {
+		if slices.ContainsFunc(foldingRunes(), func(r rune) bool { return inClass(re.Rune, r) != inClass(re.Rune, unicode.SimpleFold(r)) }) {
 			return false
 		}
 	}
 	return !slices.ContainsFunc(re.Sub, func(sub *syntax.Regexp) bool { return !foldsCase(sub) })
+}
+
+var foldingRunes = sync.OnceValue(func() []rune {
+	var rs []rune
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if unicode.SimpleFold(r) != r {
+			rs = append(rs, r)
+		}
+	}
+	return rs
+})
+
+func inClass(ranges []rune, r rune) bool {
+	for i := 0; i+1 < len(ranges); i += 2 {
+		if ranges[i] <= r && r <= ranges[i+1] {
+			return true
+		}
+	}
+	return false
 }
 
 // compileFolded compiles field as a case-insensitive anchored matcher, rejecting a regex that turns folding off.
@@ -267,7 +287,19 @@ func isLiteralPattern(s string) bool {
 	if err != nil {
 		return false
 	}
-	_, ok := literalOf(tree)
+	return literalTree(tree)
+}
+
+func literalTree(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpCapture:
+		return literalTree(re.Sub[0])
+	case syntax.OpConcat:
+		return !slices.ContainsFunc(re.Sub, func(sub *syntax.Regexp) bool { return !literalTree(sub) })
+	case syntax.OpEmptyMatch:
+		return true
+	}
+	_, ok := literalOf(re)
 	return ok
 }
 
