@@ -27,6 +27,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Security pages: pull requests vs `main` (which trigger gets which role) and session policies (intersection semantics, inline vs S3).
 - The Deny-only session policies in `example-config.yaml` and the cross-account example allowed nothing; they now `Allow *` before the `Deny`.
 
+### Dependencies
+
+- **Go module bumps.**
+  - `github.com/aws/aws-sdk-go-v2` 1.48.2 → 1.49.0
+  - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.33.25
+  - `github.com/aws/aws-sdk-go-v2/credentials` 1.21.5 → 1.21.7
+  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.74.3 → 1.74.4
+  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.69.0
+  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.63.3
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.117.1
+  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.54.0
+  - `github.com/aws/smithy-go` 1.28.11 → 1.28.12
+
 ## [5.0.4] - 2026-11-30
 
 SourceIdentity refuses whitespace-only claims, an `apigw` bracketed `aud` reaches conditions as its split values, and `required_claims` is documented precisely.
