@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
+
 ### Documentation
 
 - Patterns-at-scale guide: many repositories per role, org-wide grants limited to one workflow, shared role sets, team groups, per-environment roles, ABAC isolation, multi-account and tag-based self-service; mirrored in `example-config.yaml`.
