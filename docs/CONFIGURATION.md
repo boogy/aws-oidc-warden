@@ -464,6 +464,8 @@ These fail to load:
 
 This is the question a multi-subject entry usually raises: the entry's session policy, inline `session_policy` or S3 `session_policy_file`, applies to **every** subject the entry lists. An entry sets one or the other; setting both fails to load. The S3 key is a literal string with no subject interpolation, so one entry cannot vary the policy per subject. If you need per-subject policies, declare separate entries.
 
+A session policy only narrows: it must contain an `Allow`, and a Deny-only policy leaves the session with no permissions. See [SESSION_POLICIES.md](SESSION_POLICIES.md).
+
 ### Owner-bucketed index
 
 Internally, `Validate()` builds a per-issuer index (`exact` subject / `byOwner` prefix / `any` fallback bucket) so a request only re-checks the mappings that could plausibly match its subject, instead of scanning the whole list. This is a pure performance optimization, and it stays that way because of **two** properties working together: every candidate is re-verified against its compiled pattern (so the index can never authorize something a linear scan wouldn't), and a mapping is only filed in a narrower bucket when every subject it could possibly match provably hashes to that same bucket (so the index can never _miss_ something a linear scan would find). The second half is the subtle one — a mapping filed in a bucket the lookup never consults is simply never seen, and re-verification cannot rescue it.

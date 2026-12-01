@@ -28,13 +28,15 @@ Full documentation: **[boogy.github.io/aws-oidc-warden](https://boogy.github.io/
 | [docs/GITHUB_ACTIONS.md](docs/GITHUB_ACTIONS.md)                    | **Call it from CI** — the request/response contract, GitHub Actions examples, multi-region failover, and the composite action to roll out |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md)                      | Full config reference — every key, env vars, conditions, session policies, S3 hot-reload, fragments                                       |
 | [docs/TOKEN_VALIDATION.md](docs/TOKEN_VALIDATION.md)                | **The security core** — validation modes, JWKS handling, crypto hardening, claim checks, SSRF protection                                  |
+| [docs/PULL_REQUESTS.md](docs/PULL_REQUESTS.md)                      | Which runs get which role: pull requests read-only, privileged roles only from protected `main` (GitHub and GitLab)                       |
+| [docs/SESSION_POLICIES.md](docs/SESSION_POLICIES.md)                | How session policies narrow a role, why a Deny-only policy grants nothing, inline vs S3                                                   |
 | [docs/MULTI_ISSUER.md](docs/MULTI_ISSUER.md)                        | Onboard any OIDC provider — discovery, `provider`, `claim_mappings`, per-issuer audiences                                                 |
 | [docs/SESSION_TAGGING.md](docs/SESSION_TAGGING.md)                  | Session tags on every STS call, and the ABAC patterns they enable                                                                         |
 | [docs/TAG_BASED_AUTHORIZATION.md](docs/TAG_BASED_AUTHORIZATION.md)  | Authorize via IAM role tags instead of config; hub/spoke cross-account model                                                              |
 | [docs/LOGGING.md](docs/LOGGING.md)                                  | Structured logs, the durable audit trail, `audit_required`, SIEM signals, alerts                                                          |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                        | Component diagram, request pipeline, package layout, IAM permissions                                                                      |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md)                          | Measured behaviour at thousands of repositories — request cost, load time, memory sizing                                                  |
-| [docs/examples/](docs/examples/)                                    | Loadable configs: annotated full reference, split config, fragments, cross-account, multi-region                                                  |
+| [docs/examples/](docs/examples/)                                    | Loadable configs: annotated full reference, split config, fragments, cross-account, multi-region                                          |
 | [docs/MIGRATION_V3.md](docs/MIGRATION_V3.md)                        | v2 → v3: condition keys are claim names, and `environment` changed meaning                                                                |
 | [docs/MIGRATION_V2.md](docs/MIGRATION_V2.md)                        | v1 → v2: the `issuers[]` model, with a breaking-change checklist                                                                          |
 

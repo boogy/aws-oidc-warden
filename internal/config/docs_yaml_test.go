@@ -855,3 +855,73 @@ func TestFragmentsExampleLoads(t *testing.T) {
 		})
 	}
 }
+
+func TestPullRequestsExampleTable(t *testing.T) {
+	src, err := os.ReadFile("../../docs/PULL_REQUESTS.md")
+	require.NoError(t, err)
+	blocks := yamlBlocks(string(src))
+	require.Len(t, blocks, 3)
+	load := func(t *testing.T, i int) *config.Config {
+		t.Helper()
+		cfg := baseConfig(t)
+		require.NoError(t, cfg.MergeBytes([]byte(blocks[i].body), "yaml"))
+		return cfg
+	}
+	const (
+		gh    = "https://token.actions.githubusercontent.com"
+		gl    = "https://gitlab.com"
+		plan  = "arn:aws:iam::123456789012:role/InfraPlan"
+		apply = "arn:aws:iam::123456789012:role/InfraApply"
+		mainW = "octo-org/infra/.github/workflows/apply.yml@refs/heads/main"
+	)
+	tests := []struct {
+		name   string
+		block  int
+		issuer string
+		claims map[string]any
+		roles  []string
+	}{
+		{"pull_request", 0, gh, map[string]any{"event_name": "pull_request", "ref": "refs/pull/7/merge", "workflow_ref": "octo-org/infra/.github/workflows/apply.yml@refs/pull/7/merge"}, []string{plan}},
+		{"push main production", 0, gh, map[string]any{"event_name": "push", "ref": "refs/heads/main", "environment": "production", "workflow_ref": mainW}, []string{plan, apply}},
+		{"pull_request_target on main", 0, gh, map[string]any{"event_name": "pull_request_target", "ref": "refs/heads/main", "environment": "production", "workflow_ref": mainW}, nil},
+		{"dispatch on feature branch", 0, gh, map[string]any{"event_name": "workflow_dispatch", "ref": "refs/heads/f", "environment": "production", "workflow_ref": "octo-org/infra/.github/workflows/apply.yml@refs/heads/f"}, nil},
+		{"push feature branch production", 0, gh, map[string]any{"event_name": "push", "ref": "refs/heads/f", "environment": "production", "workflow_ref": "octo-org/infra/.github/workflows/apply.yml@refs/heads/f"}, []string{plan}},
+		{"any_of pull_request", 1, gh, map[string]any{"event_name": "pull_request", "ref": "refs/pull/7/merge"}, []string{plan}},
+		{"any_of push main", 1, gh, map[string]any{"event_name": "push", "ref": "refs/heads/main"}, []string{plan}},
+		{"any_of push feature denied", 1, gh, map[string]any{"event_name": "push", "ref": "refs/heads/f"}, nil},
+		{"gitlab merge request", 2, gl, map[string]any{"pipeline_source": "merge_request_event", "ref": "f", "ref_protected": "false"}, []string{plan}},
+		{"gitlab protected main", 2, gl, map[string]any{"pipeline_source": "push", "ref": "main", "ref_protected": "true", "environment_protected": "true"}, []string{plan, apply}},
+		{"gitlab main without environment", 2, gl, map[string]any{"pipeline_source": "push", "ref": "main", "ref_protected": "true"}, []string{plan}},
+		{"gitlab unprotected main", 2, gl, map[string]any{"pipeline_source": "push", "ref": "main", "ref_protected": "false", "environment_protected": "true"}, []string{plan}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ok, roles := load(t, tt.block).AuthorizeRoles(tt.issuer, "octo-org/infra", tt.claims)
+			require.Equal(t, tt.roles != nil, ok)
+			if tt.roles != nil {
+				require.ElementsMatch(t, tt.roles, roles)
+			}
+		})
+	}
+}
+
+var inlineSessionPolicy = regexp.MustCompile(`session_policy: >\n\s+(\{.*\})`)
+
+func TestDocumentedSessionPoliciesAllow(t *testing.T) {
+	files := append(docFiles(t),
+		"../../docs/examples/example-config.yaml",
+		"../../docs/examples/cross-account/config.yaml",
+		"../../docs/examples/split-config/mappings.yaml",
+		"../../docs/examples/fragments/team-data.yaml",
+	)
+	checked := 0
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		require.NoError(t, err)
+		for _, m := range inlineSessionPolicy.FindAllStringSubmatch(string(src), -1) {
+			checked++
+			require.Contains(t, strings.ReplaceAll(m[1], " ", ""), `"Effect":"Allow"`, "%s: a session policy with no Allow leaves the session no permissions", f)
+		}
+	}
+	require.GreaterOrEqual(t, checked, 6)
+}

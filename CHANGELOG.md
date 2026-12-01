@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The annotated example config renders on the docs site with syntax highlighting.
 - Docs site content is wider, still centered (68rem).
 - Config fragments guide: a base and three team fragments, common fragment patterns, fragments vs `mappings_file`, rejected fragments, validation and per-team bucket policy.
+- Security pages: pull requests vs `main` (which trigger gets which role) and session policies (intersection semantics, inline vs S3).
+- The Deny-only session policies in `example-config.yaml` and the cross-account example allowed nothing; they now `Allow *` before the `Deny`.
 
 ## [5.0.4] - 2026-11-30
 

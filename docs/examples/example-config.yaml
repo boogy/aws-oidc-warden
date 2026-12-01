@@ -190,7 +190,7 @@ role_mappings:
   - subject: "org/service-.*"
     roles: ["@readonly"]
     session_policy: >
-      {"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["iam:*"],"Resource":"*"}]}
+      {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"},{"Effect":"Deny","Action":["iam:*"],"Resource":"*"}]}
     role_session_name: "org-services" # one name for every matched repo
 
   - subject: "org/prod-repo"
