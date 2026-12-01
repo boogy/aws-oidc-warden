@@ -1,0 +1,29 @@
+# team-security.yaml: the security team's grants, across both issuers.
+# No default_issuer: every entry names its issuer, as the base defines several.
+
+role_sets:
+  scanners:
+    - "arn:aws:iam::111122223333:role/SecurityScan"
+
+role_mappings:
+  # Scheduled scans from one GitHub repository.
+  - issuer: "https://token.actions.githubusercontent.com"
+    subject: "octo-org/security-scans"
+    roles: ["@scanners", "@readonly"]
+    conditions:
+      event_name: "schedule"
+      ref: "refs/heads/main"
+
+  # The same role for a GitLab project, on its default branch.
+  - issuer: "https://gitlab.com"
+    subject: "security/scanner"
+    roles: ["@scanners"]
+    conditions:
+      ref: "main"
+
+role_groups:
+  # Audit read access for every GitLab project in the compliance group.
+  - issuer: "https://gitlab.com"
+    subjects: ["compliance/evidence", "compliance/reports"]
+    defaults:
+      roles: ["arn:aws:iam::111122223333:role/AuditReader"]

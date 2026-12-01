@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Patterns-at-scale guide: many repositories per role, org-wide grants limited to one workflow, shared role sets, team groups, per-environment roles, ABAC isolation, multi-account and tag-based self-service; mirrored in `example-config.yaml`.
 - The annotated example config renders on the docs site with syntax highlighting.
 - Docs site content is wider, still centered (68rem).
-- Config fragments example: a base and two team fragments, fragments vs `mappings_file`, rejected fragments, CI validation and per-team bucket policy.
+- Config fragments guide: a base and three team fragments, common fragment patterns, fragments vs `mappings_file`, rejected fragments, validation and per-team bucket policy.
 
 ## [5.0.4] - 2026-11-30
 

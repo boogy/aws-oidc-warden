@@ -7,20 +7,19 @@ One base config, one fragment per team:
 | [`service.yaml`](service.yaml)             | Platform team | Issuers, hardening, shared `role_sets`, platform grants, the list of fragments |
 | [`team-platform.yaml`](team-platform.yaml) | Platform team | GitHub grants for platform repositories                                        |
 | [`team-data.yaml`](team-data.yaml)         | Data team     | GitLab grants for data projects, plus one GitHub grant                         |
+| [`team-security.yaml`](team-security.yaml) | Security team | Grants across both issuers, each entry naming its issuer                       |
 
 The warden loads `service.yaml`, then reads each source in `config_fragments`, in order, and appends its grants. With `config_reload_interval` > 0 it re-reads changed fragments at most once per interval; a team changes access by uploading its own file, no redeploy. Reference: [CONFIGURATION.md § Config fragments](../../CONFIGURATION.md#config-fragments).
 
-All three files load in CI: `TestFragmentsExampleLoads` (`internal/config/docs_yaml_test.go`) asserts every outcome below.
-
 ## Fragments or a mappings file
 
-|                           | `mappings_file`                                    | `config_fragments`                                               |
-| ------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- |
-| Files                     | One                                                | Any number, one per owner                                        |
-| Inline grants in the base | Rejected                                           | Allowed; fragments append to them                                |
-| `role_sets` in the base   | Rejected                                           | Allowed; every fragment can reference them                       |
+|                           | `mappings_file`                                    | `config_fragments`                                                                                             |
+| ------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Files                     | One                                                | Any number, one per owner                                                                                      |
+| Inline grants in the base | Rejected                                           | Allowed; fragments append to them                                                                              |
+| `role_sets` in the base   | Rejected                                           | Allowed; every fragment can reference them                                                                     |
 | Staleness bound           | `mappings_max_stale` (default 3x the interval)     | None unless an `s3://` `mappings_file` is also set: a failing fragment keeps the last good config indefinitely |
-| Typical use               | Platform owns service config, workloads own grants | Several teams, each with its own file and write permission       |
+| Typical use               | Platform owns service config, workloads own grants | Several teams, each with its own file and write permission                                                     |
 
 Both can be combined: the mappings file merges first, then fragments in order. A fragment may not appear in both lists.
 
@@ -30,6 +29,7 @@ Both can be combined: the mappings file merges first, then fragments in order. A
 config_fragments:
   - "s3://octo-aow-config-111122223333/fragments/team-platform.yaml"
   - "s3://octo-aow-config-111122223333/fragments/team-data.yaml"
+  - "s3://octo-aow-config-111122223333/fragments/team-security.yaml"
 s3_config_bucket_owner: "111122223333"
 config_reload_interval: 60s
 ```
@@ -61,24 +61,168 @@ role_mappings:
       ref: "main"
 ```
 
+A fragment cannot define issuers: `issuers` is base-only. `default_issuer` and an entry's `issuer` only select an issuer the base defines, so a fragment can never trust a new identity provider.
+
 A fragment may set only these four keys:
 
 - **`default_issuer`**: must be an issuer defined in the base. It fills `issuer` on this fragment's entries that omit it, and nowhere else. An entry with an explicit `issuer` keeps it.
 - **`role_sets`**: new names only. This fragment's entries can use them alongside the base's sets.
 - **`role_mappings`**, **`role_groups`**: appended after the base's and the earlier fragments' entries. Same schema as in the base config.
 
+## Fragment patterns
+
+Each snippet is a complete fragment file. Every mapping field of the base config works in a fragment; full field reference: [CONFIGURATION.md](../../CONFIGURATION.md#authorization-role_mappings-role_groups-role_sets).
+
+### Several repositories, one grant
+
+A `subject` list, or a `role_groups` entry with shared `defaults`:
+
+```yaml
+default_issuer: "https://token.actions.githubusercontent.com"
+
+role_mappings:
+  - subject: ["octo-org/platform-api", "octo-org/platform-worker"]
+    roles: ["arn:aws:iam::111122223333:role/PlatformStaging"]
+
+role_groups:
+  - subjects: ["octo-org/tool-a", "octo-org/tool-b"]
+    defaults:
+      roles: ["@readonly"] # a role_set from the base
+```
+
+### Production deploys only
+
+Main branch, the `production` environment, one workflow file, never from a pull request:
+
+```yaml
+default_issuer: "https://token.actions.githubusercontent.com"
+
+role_mappings:
+  - subject: "octo-org/platform-api"
+    roles: ["arn:aws:iam::111122223333:role/PlatformProd"]
+    conditions:
+      ref: "refs/heads/main"
+      environment: "production"
+      workflow_ref: "octo-org/platform-api/.github/workflows/deploy.yml@refs/heads/main"
+      none_of:
+        event_name: ["pull_request", "pull_request_target"]
+```
+
+### Release tags only
+
+Conditions are anchored regexes: `v1.2.3` matches, `v1.2.3-rc1` does not.
+
+```yaml
+default_issuer: "https://token.actions.githubusercontent.com"
+
+role_mappings:
+  - subject: "octo-org/platform-cli"
+    roles: ["arn:aws:iam::111122223333:role/PlatformRelease"]
+    conditions:
+      ref: 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+'
+```
+
+GitLab carries `ref` without the `refs/tags/` prefix, plus `ref_type` and `ref_protected`:
+
+```yaml
+default_issuer: "https://gitlab.com"
+
+role_mappings:
+  - subject: "data/etl"
+    roles: ["arn:aws:iam::111122223333:role/EtlRelease"]
+    conditions:
+      ref_type: "tag"
+      ref_protected: "true"
+      ref: 'v[0-9]+\.[0-9]+\.[0-9]+'
+```
+
+### Plan on pull requests for a fleet
+
+```yaml
+default_issuer: "https://token.actions.githubusercontent.com"
+
+role_groups:
+  - subjects: ["octo-org/infra-network", "octo-org/infra-dns"]
+    defaults:
+      roles: ["arn:aws:iam::111122223333:role/TerraformPlan"]
+      conditions:
+        event_name: "pull_request"
+```
+
+### One broad role, narrowed per caller
+
+The session gets the intersection of the role's permissions and the inline policy:
+
+```yaml
+default_issuer: "https://gitlab.com"
+
+role_sets:
+  analytics: ["arn:aws:iam::111122223333:role/AnalyticsReader"]
+
+role_mappings:
+  - subject: ["data/reports", "data/notebooks"]
+    roles: ["@analytics"]
+    session_policy: >
+      {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::octo-analytics","arn:aws:s3:::octo-analytics/*"]}]}
+```
+
+`session_policy_file` also works; it reads from the base's `session_policy_bucket`.
+
+### A team on several issuers
+
+Leave out `default_issuer` and name the issuer on every entry. With several base issuers and no `default_issuer` anywhere, an entry without `issuer` is rejected.
+
+```yaml
+role_sets:
+  scanners: ["arn:aws:iam::111122223333:role/SecurityScan"]
+
+role_mappings:
+  - issuer: "https://token.actions.githubusercontent.com"
+    subject: "octo-org/security-scans"
+    roles: ["@scanners", "@readonly"]
+    conditions:
+      event_name: "schedule"
+      ref: "refs/heads/main"
+  - issuer: "https://gitlab.com"
+    subject: "security/scanner"
+    roles: ["@scanners"]
+    conditions:
+      ref: "main"
+
+role_groups:
+  - issuer: "https://gitlab.com"
+    subjects: ["compliance/evidence", "compliance/reports"]
+    defaults:
+      roles: ["arn:aws:iam::111122223333:role/AuditReader"]
+```
+
 ## What each caller gets
 
-| Caller (issuer, subject, claims)                  | Source                 | Roles                               |
-| ------------------------------------------------- | ---------------------- | ----------------------------------- |
-| GitHub `octo-org/warden-config`                   | `service.yaml`         | `ReadOnly`                          |
-| GitHub `octo-org/platform-api`, `refs/heads/main` | `team-platform.yaml`   | `PlatformDeploy`, `PlatformMigrate` |
-| GitHub `octo-org/platform-api`, other ref         | none                   | denied                              |
-| GitHub `octo-org/tool-b`, any ref                 | `team-platform.yaml`   | `ReadOnly` (base `@readonly`)       |
-| GitLab `data/etl`, `ref=main`                     | `team-data.yaml`       | `EtlExtract`, `EtlLoad`             |
-| GitHub token claiming `data/etl`                  | none (bound to GitLab) | denied                              |
-| GitHub `octo-org/dashboards`                      | `team-data.yaml`       | `ReadOnly` (explicit `issuer`)      |
-| GitLab token claiming `octo-org/platform-api`     | none (bound to GitHub) | denied                              |
+| Caller (issuer, subject, claims)                                       | Source                 | Roles                                                  |
+| ---------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------ |
+| GitHub `octo-org/warden-config`                                        | `service.yaml`         | `ReadOnly`                                             |
+| GitHub `octo-org/platform-api`, `refs/heads/main`                      | `team-platform.yaml`   | `PlatformDeploy`, `PlatformMigrate`, `PlatformStaging` |
+| GitHub `octo-org/platform-api`, main, `production`, `deploy.yml`, push | `team-platform.yaml`   | the above plus `PlatformProd`                          |
+| Same, from `pull_request_target` or another workflow                   | `team-platform.yaml`   | no `PlatformProd`                                      |
+| GitHub `octo-org/platform-api`, other ref                              | `team-platform.yaml`   | `PlatformStaging` only                                 |
+| GitHub `octo-org/platform-worker`, any ref                             | `team-platform.yaml`   | `PlatformStaging`                                      |
+| GitHub `octo-org/platform-cli`, `refs/tags/v1.2.3`                     | `team-platform.yaml`   | `PlatformRelease`                                      |
+| GitHub `octo-org/platform-cli`, `refs/tags/v1.2.3-rc1`                 | none                   | denied                                                 |
+| GitHub `octo-org/infra-dns`, `pull_request`                            | `team-platform.yaml`   | `TerraformPlan`                                        |
+| GitHub `octo-org/infra-dns`, `push`                                    | none                   | denied                                                 |
+| GitHub `octo-org/tool-b`, any ref                                      | `team-platform.yaml`   | `ReadOnly` (base `@readonly`)                          |
+| GitLab `data/etl`, `ref=main`                                          | `team-data.yaml`       | `EtlExtract`, `EtlLoad`                                |
+| GitHub token claiming `data/etl`                                       | none (bound to GitLab) | denied                                                 |
+| GitLab `data/etl`, protected tag `v2.0.1`                              | `team-data.yaml`       | `EtlRelease`                                           |
+| GitLab `data/etl`, unprotected tag                                     | none                   | denied                                                 |
+| GitLab `data/notebooks`, any ref                                       | `team-data.yaml`       | `AnalyticsReader`, scoped by the session policy        |
+| GitHub `octo-org/dashboards`                                           | `team-data.yaml`       | `ReadOnly` (explicit `issuer`)                         |
+| GitHub `octo-org/security-scans`, main, `schedule`                     | `team-security.yaml`   | `SecurityScan`, `ReadOnly`                             |
+| GitHub `octo-org/security-scans`, `push`                               | none                   | denied                                                 |
+| GitLab `security/scanner`, `ref=main`                                  | `team-security.yaml`   | `SecurityScan`                                         |
+| GitLab `compliance/reports`                                            | `team-security.yaml`   | `AuditReader`                                          |
+| GitHub token claiming `compliance/reports`                             | none (bound to GitLab) | denied                                                 |
+| GitLab token claiming `octo-org/platform-api`                          | none (bound to GitHub) | denied                                                 |
 
 ## What a fragment cannot do
 
@@ -90,7 +234,7 @@ A base-only key (`issuers`, `tag_auth`, `idp`, `cross_account`, `config_fragment
 config fragment ".../team-platform.yaml": key "tag_auth" is not allowed in a config fragment (only role_mappings, role_groups, role_sets, default_issuer may be set here; issuers/hardening knobs/tag_auth/allow_insecure_issuers are base-only)
 ```
 
-A `role_sets` name already defined by the base or an earlier fragment:
+A `role_sets` name already defined by the base or another fragment:
 
 ```text
 config fragment ".../team-platform.yaml": role_sets "readonly" collides with an already-defined role_set
@@ -128,7 +272,8 @@ With every file in one repo, override each source and run offline:
 ```sh
 validate -offline -config service.yaml \
   -override s3://octo-aow-config-111122223333/fragments/team-platform.yaml=./team-platform.yaml \
-  -override s3://octo-aow-config-111122223333/fragments/team-data.yaml=./team-data.yaml
+  -override s3://octo-aow-config-111122223333/fragments/team-data.yaml=./team-data.yaml \
+  -override s3://octo-aow-config-111122223333/fragments/team-security.yaml=./team-security.yaml
 ```
 
 See [CONFIGURATION.md § Validating a config](../../CONFIGURATION.md#validating-a-config).
@@ -145,6 +290,7 @@ printf 'sha256:%s\n' "$(shasum -a 256 team-platform.yaml | cut -d' ' -f1)"
 config_fragments:
   - "s3://octo-aow-config-111122223333/fragments/team-platform.yaml"
   - "s3://octo-aow-config-111122223333/fragments/team-data.yaml" # unpinned
+  - "s3://octo-aow-config-111122223333/fragments/team-security.yaml" # unpinned
 s3_config_bucket_owner: "111122223333"
 config_fragment_checksums:
   - uri: "s3://octo-aow-config-111122223333/fragments/team-platform.yaml" # byte-for-byte the config_fragments entry
@@ -186,7 +332,8 @@ A fragment's writer can grant any role the warden can assume to any subject of a
 Point the list at the local files with the env var, which overrides `service.yaml`:
 
 ```sh
-AOW_CONFIG_FRAGMENTS="$PWD/docs/examples/fragments/team-platform.yaml,$PWD/docs/examples/fragments/team-data.yaml" \
+F="$PWD/docs/examples/fragments"
+AOW_CONFIG_FRAGMENTS="$F/team-platform.yaml,$F/team-data.yaml,$F/team-security.yaml" \
 AOW_CACHE_TYPE=memory AOW_LOG_TO_S3=false \
   go run ./cmd/local -config docs/examples/fragments/service.yaml
 ```

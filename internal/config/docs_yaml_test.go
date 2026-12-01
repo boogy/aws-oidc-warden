@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -768,19 +769,44 @@ func TestFragmentsExampleLoads(t *testing.T) {
 	t.Run("fragments authorize through a provider", func(t *testing.T) {
 		p, err := load(t, abs)
 		require.NoError(t, err)
+		prod := map[string]any{
+			"ref": "refs/heads/main", "environment": "production", "event_name": "push",
+			"workflow_ref": "octo-org/platform-api/.github/workflows/deploy.yml@refs/heads/main",
+		}
+		with := func(m map[string]any, k string, v any) map[string]any {
+			out := maps.Clone(m)
+			out[k] = v
+			return out
+		}
 		tests := []struct {
 			name, issuer, subject string
 			claims                map[string]any
 			roles                 []string
 		}{
 			{"base grant", gh, "octo-org/warden-config", map[string]any{"ref": "refs/heads/main"}, []string{acct + "ReadOnly"}},
-			{"platform on main", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/main"}, []string{acct + "PlatformDeploy", acct + "PlatformMigrate"}},
-			{"platform off main", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/feature"}, nil},
+			{"platform on main", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/main"}, []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging"}},
+			{"platform off main gets staging only", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/feature"}, []string{acct + "PlatformStaging"}},
 			{"platform group uses base set", gh, "octo-org/tool-b", map[string]any{"ref": "refs/heads/x"}, []string{acct + "ReadOnly"}},
 			{"data etl bound to gitlab", gl, "data/etl", map[string]any{"ref": "main"}, []string{acct + "EtlExtract", acct + "EtlLoad"}},
 			{"data etl under github denied", gh, "data/etl", map[string]any{"ref": "main"}, nil},
 			{"data explicit github issuer", gh, "octo-org/dashboards", map[string]any{"ref": "refs/heads/x"}, []string{acct + "ReadOnly"}},
 			{"platform subject under gitlab denied", gl, "octo-org/platform-api", map[string]any{"ref": "refs/heads/main"}, nil},
+			{"platform worker staging any branch", gh, "octo-org/platform-worker", map[string]any{"ref": "refs/heads/x"}, []string{acct + "PlatformStaging"}},
+			{"platform prod deploy", gh, "octo-org/platform-api", prod, []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging", acct + "PlatformProd"}},
+			{"platform prod from pull_request_target denied prod", gh, "octo-org/platform-api", with(prod, "event_name", "pull_request_target"), []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging"}},
+			{"platform prod other workflow denied prod", gh, "octo-org/platform-api", with(prod, "workflow_ref", "octo-org/platform-api/.github/workflows/ci.yml@refs/heads/main"), []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging"}},
+			{"platform cli release tag", gh, "octo-org/platform-cli", map[string]any{"ref": "refs/tags/v1.2.3"}, []string{acct + "PlatformRelease"}},
+			{"platform cli prerelease tag denied", gh, "octo-org/platform-cli", map[string]any{"ref": "refs/tags/v1.2.3-rc1"}, nil},
+			{"infra plan on pull_request", gh, "octo-org/infra-dns", map[string]any{"event_name": "pull_request"}, []string{acct + "TerraformPlan"}},
+			{"infra push denied", gh, "octo-org/infra-dns", map[string]any{"event_name": "push"}, nil},
+			{"data protected release tag", gl, "data/etl", map[string]any{"ref": "v2.0.1", "ref_type": "tag", "ref_protected": "true"}, []string{acct + "EtlRelease"}},
+			{"data unprotected tag denied", gl, "data/etl", map[string]any{"ref": "v2.0.1", "ref_type": "tag", "ref_protected": "false"}, nil},
+			{"data notebooks analytics", gl, "data/notebooks", map[string]any{"ref": "feature"}, []string{acct + "AnalyticsReader"}},
+			{"security scheduled scan", gh, "octo-org/security-scans", map[string]any{"ref": "refs/heads/main", "event_name": "schedule"}, []string{acct + "SecurityScan", acct + "ReadOnly"}},
+			{"security push denied", gh, "octo-org/security-scans", map[string]any{"ref": "refs/heads/main", "event_name": "push"}, nil},
+			{"security gitlab scanner", gl, "security/scanner", map[string]any{"ref": "main"}, []string{acct + "SecurityScan"}},
+			{"compliance group gitlab", gl, "compliance/reports", map[string]any{"ref": "x"}, []string{acct + "AuditReader"}},
+			{"compliance group under github denied", gh, "compliance/reports", map[string]any{"ref": "x"}, nil},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -806,9 +832,11 @@ func TestFragmentsExampleLoads(t *testing.T) {
 	for _, tt := range rejected {
 		t.Run("rejects "+tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
-			data, err := os.ReadFile(dir + "team-data.yaml")
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(tmp, "team-data.yaml"), data, 0o600))
+			for _, f := range []string{"team-data.yaml", "team-security.yaml"} {
+				data, err := os.ReadFile(dir + f)
+				require.NoError(t, err)
+				require.NoError(t, os.WriteFile(filepath.Join(tmp, f), data, 0o600))
+			}
 			require.NoError(t, os.WriteFile(filepath.Join(tmp, "team-platform.yaml"), []byte(tt.data), 0o600))
 			_, err = load(t, tmp)
 			require.ErrorContains(t, err, tt.want)

@@ -1,4 +1,4 @@
-# team-data.yaml: the data team's grants, for GitLab projects.
+# team-data.yaml: the data team's grants, mostly for GitLab projects.
 # Allowed top-level keys: default_issuer, role_sets, role_mappings, role_groups.
 
 default_issuer: "https://gitlab.com" # binds only the entries in this file
@@ -7,12 +7,28 @@ role_sets:
   etl:
     - "arn:aws:iam::111122223333:role/EtlExtract"
     - "arn:aws:iam::111122223333:role/EtlLoad"
+  analytics:
+    - "arn:aws:iam::111122223333:role/AnalyticsReader"
 
 role_mappings:
   - subject: "data/etl" # issuer: https://gitlab.com, from this file's default_issuer
     roles: ["@etl"]
     conditions:
       ref: "main"
+
+  # Protected release tags only (GitLab claims ref_type and ref_protected).
+  - subject: "data/etl"
+    roles: ["arn:aws:iam::111122223333:role/EtlRelease"]
+    conditions:
+      ref_type: "tag"
+      ref_protected: "true"
+      ref: 'v[0-9]+\.[0-9]+\.[0-9]+'
+
+  # Several projects share one broad role, narrowed by an inline session policy.
+  - subject: ["data/reports", "data/notebooks"]
+    roles: ["@analytics"]
+    session_policy: >
+      {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::octo-analytics","arn:aws:s3:::octo-analytics/*"]}]}
 
   # An explicit issuer overrides this file's default_issuer.
   - issuer: "https://token.actions.githubusercontent.com"
