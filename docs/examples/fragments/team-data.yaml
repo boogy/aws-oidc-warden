@@ -30,6 +30,11 @@ role_mappings:
     session_policy: >
       {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::octo-analytics","arn:aws:s3:::octo-analytics/*"]}]}
 
+  # Same role, narrowed by a policy stored in S3 (base session_policy_bucket), read on each request.
+  - subject: "data/exports"
+    roles: ["@analytics"]
+    session_policy_file: "session-policies/data-exports.json"
+
   # An explicit issuer overrides this file's default_issuer.
   - issuer: "https://token.actions.githubusercontent.com"
     subject: "octo-org/dashboards"

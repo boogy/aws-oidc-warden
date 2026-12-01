@@ -802,6 +802,7 @@ func TestFragmentsExampleLoads(t *testing.T) {
 			{"data protected release tag", gl, "data/etl", map[string]any{"ref": "v2.0.1", "ref_type": "tag", "ref_protected": "true"}, []string{acct + "EtlRelease"}},
 			{"data unprotected tag denied", gl, "data/etl", map[string]any{"ref": "v2.0.1", "ref_type": "tag", "ref_protected": "false"}, nil},
 			{"data notebooks analytics", gl, "data/notebooks", map[string]any{"ref": "feature"}, []string{acct + "AnalyticsReader"}},
+			{"data exports analytics", gl, "data/exports", map[string]any{"ref": "feature"}, []string{acct + "AnalyticsReader"}},
 			{"security scheduled scan", gh, "octo-org/security-scans", map[string]any{"ref": "refs/heads/main", "event_name": "schedule"}, []string{acct + "SecurityScan", acct + "ReadOnly"}},
 			{"security push denied", gh, "octo-org/security-scans", map[string]any{"ref": "refs/heads/main", "event_name": "push"}, nil},
 			{"security gitlab scanner", gl, "security/scanner", map[string]any{"ref": "main"}, []string{acct + "SecurityScan"}},
@@ -817,6 +818,17 @@ func TestFragmentsExampleLoads(t *testing.T) {
 				}
 			})
 		}
+	})
+
+	t.Run("data exports policy comes from s3", func(t *testing.T) {
+		p, err := load(t, abs)
+		require.NoError(t, err)
+		cfg := p.Get()
+		require.Equal(t, "octo-aow-policies-111122223333", cfg.S3SessionPolicyBucket)
+		inline, file := cfg.Authorize(gl, "data/exports", acct+"AnalyticsReader", map[string]any{"ref": "main"}).SessionPolicy()
+		require.Nil(t, inline)
+		require.NotNil(t, file)
+		require.Equal(t, "session-policies/data-exports.json", *file)
 	})
 
 	platform, err := os.ReadFile(dir + "team-platform.yaml")

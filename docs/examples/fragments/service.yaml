@@ -35,3 +35,7 @@ config_fragments:
   - "s3://octo-aow-config-111122223333/fragments/team-security.yaml"
 s3_config_bucket_owner: "111122223333" # required for s3:// fragments; sent as ExpectedBucketOwner
 config_reload_interval: 60s # re-read changed fragments at most once per interval; 0 = startup only
+
+# Bucket for every session_policy_file, including those named in fragments. Base-only.
+session_policy_bucket: "octo-aow-policies-111122223333"
+session_policy_bucket_owner: "111122223333" # sent as ExpectedBucketOwner on policy reads

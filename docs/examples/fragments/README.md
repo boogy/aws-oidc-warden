@@ -32,15 +32,19 @@ config_fragments:
   - "s3://octo-aow-config-111122223333/fragments/team-security.yaml"
 s3_config_bucket_owner: "111122223333"
 config_reload_interval: 60s
+session_policy_bucket: "octo-aow-policies-111122223333"
+session_policy_bucket_owner: "111122223333"
 ```
 
-| Key                      | Meaning                                                                                                          |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `config_fragments`       | Local paths or `s3://bucket/key`, merged in list order. Each source at most once.                                |
-| `s3_config_bucket_owner` | Required for any `s3://` fragment. The read fails unless the bucket belongs to this account.                     |
-| `config_reload_interval` | Re-read fragments at most once per interval (conditional GET; unchanged object = no re-parse). 0 = startup only. |
-| `role_sets`              | Shared names (`@readonly`) every fragment can use. A fragment may not redefine them.                             |
-| `default_issuer`         | Left unset here so each fragment can pick its own. Set in both, the values must be equal.                        |
+| Key                           | Meaning                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `config_fragments`            | Local paths or `s3://bucket/key`, merged in list order. Each source at most once.                                |
+| `s3_config_bucket_owner`      | Required for any `s3://` fragment. The read fails unless the bucket belongs to this account.                     |
+| `config_reload_interval`      | Re-read fragments at most once per interval (conditional GET; unchanged object = no re-parse). 0 = startup only. |
+| `role_sets`                   | Shared names (`@readonly`) every fragment can use. A fragment may not redefine them.                             |
+| `session_policy_bucket`       | Bucket every `session_policy_file` is read from, fragments included. A fragment cannot set it.                   |
+| `session_policy_bucket_owner` | Sent as `ExpectedBucketOwner` on policy reads; unset logs a warning at startup.                                  |
+| `default_issuer`              | Left unset here so each fragment can pick its own. Set in both, the values must be equal.                        |
 
 `AOW_CONFIG_FRAGMENTS` sets the list as a comma-separated string. A local path is opened as written, relative to the process working directory (`/var/task` in Lambda), so use absolute paths.
 
@@ -166,7 +170,41 @@ role_mappings:
       {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::octo-analytics","arn:aws:s3:::octo-analytics/*"]}]}
 ```
 
-`session_policy_file` also works; it reads from the base's `session_policy_bucket`.
+### A session policy stored in S3
+
+`session_policy_file` names a key in the base's `session_policy_bucket`. The policy lives outside the fragment, so it can be long, reviewed separately, or shared by several entries:
+
+```yaml
+default_issuer: "https://gitlab.com"
+
+role_sets:
+  analytics: ["arn:aws:iam::111122223333:role/AnalyticsReader"]
+
+role_mappings:
+  - subject: "data/exports"
+    roles: ["@analytics"]
+    session_policy_file: "session-policies/data-exports.json"
+```
+
+`s3://octo-aow-policies-111122223333/session-policies/data-exports.json`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::octo-analytics/exports/*"
+    }
+  ]
+}
+```
+
+- An entry sets `session_policy` or `session_policy_file`, not both; both fails to load.
+- The key is a literal: no subject interpolation. Per-subject policies need separate entries.
+- The object is read on every request. A missing object or invalid JSON fails the request (HTTP 500) instead of issuing unscoped credentials.
+- The warden's role needs `s3:GetObject` on the policy keys. Whoever can write a key controls that entry's scope, so restrict writes like the fragments themselves.
 
 ### A team on several issuers
 
@@ -216,6 +254,7 @@ role_groups:
 | GitLab `data/etl`, protected tag `v2.0.1`                              | `team-data.yaml`       | `EtlRelease`                                           |
 | GitLab `data/etl`, unprotected tag                                     | none                   | denied                                                 |
 | GitLab `data/notebooks`, any ref                                       | `team-data.yaml`       | `AnalyticsReader`, scoped by the session policy        |
+| GitLab `data/exports`, any ref                                         | `team-data.yaml`       | `AnalyticsReader`, scoped by `data-exports.json`       |
 | GitHub `octo-org/dashboards`                                           | `team-data.yaml`       | `ReadOnly` (explicit `issuer`)                         |
 | GitHub `octo-org/security-scans`, main, `schedule`                     | `team-security.yaml`   | `SecurityScan`, `ReadOnly`                             |
 | GitHub `octo-org/security-scans`, `push`                               | none                   | denied                                                 |
