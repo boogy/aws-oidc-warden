@@ -97,7 +97,7 @@ func parseRoleRef(s string) (roleRef, bool) {
 
 // matches reports whether ref is a role this pattern grants.
 func (p *rolePattern) matches(r roleRef) bool {
-	return p.coversName(r) && p.path.match(r.path)
+	return r.partition == p.partition && p.coversName(r) && p.path.match(r.path)
 }
 
 func anyPatternMatches(patterns []*rolePattern, r roleRef) bool {
@@ -109,11 +109,8 @@ func anyPatternMatches(patterns []*rolePattern, r roleRef) bool {
 	return false
 }
 
-// coversName ignores the path: IAM names are unique per account, so the name alone identifies the role.
+// coversName ignores the path and partition: GetRole looks a role up by account and name alone.
 func (p *rolePattern) coversName(r roleRef) bool {
-	if r.partition != p.partition {
-		return false
-	}
 	if p.accounts != nil {
 		if _, ok := p.accounts[r.account]; !ok {
 			return false

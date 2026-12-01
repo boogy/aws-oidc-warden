@@ -109,6 +109,7 @@ func TestRolePatternNeverTagAuthorized(t *testing.T) {
 		{"allowed_accounts bucket case variant", "arn:aws:iam::111111111111:role/GitHub-Deploy", false},
 		{"literal-account bucket other path", "arn:aws:iam::666666666666:role/other/app-web", false},
 		{"alternation bucket pathless", "arn:aws:iam::333333333333:role/deploy-web", false},
+		{"other partition prefix", "arn:aws-cn:iam::999988887777:role/ci-build", false},
 		{"unparseable ARN", "arn:aws:iam::999988887777:role/ci-Key", false},
 		{"unlisted account is tag-eligible", "arn:aws:iam::777777777777:role/github-deploy", true},
 		{"unrelated name is tag-eligible", "arn:aws:iam::999988887777:role/tagged", true},
