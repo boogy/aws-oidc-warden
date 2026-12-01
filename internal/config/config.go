@@ -1672,11 +1672,28 @@ func warnRoleARNAliases(effective []*RoleMapping) {
 
 // warnShadowedRoleGrants warns when an earlier grant that can match the same subject hides a later grant's session_policy or per-role settings.
 func warnShadowedRoleGrants(effective []*RoleMapping) {
+	refs := make(map[string]roleRef)
+	for _, m := range effective {
+		for _, role := range m.grantedRoles {
+			if ref, ok := parseRoleRef(role); ok {
+				refs[m.Issuer+"\x00"+role] = ref
+			}
+		}
+	}
 	grants := make(map[string][]*RoleMapping)
 	for _, m := range effective {
 		for _, role := range m.grantedRoles {
 			key := m.Issuer + "\x00" + role
 			grants[key] = append(grants[key], m)
+		}
+		if len(m.rolePatterns) == 0 {
+			continue
+		}
+		for key, ref := range refs {
+			issuer, role, _ := strings.Cut(key, "\x00")
+			if issuer == m.Issuer && !slices.Contains(m.grantedRoles, role) && anyPatternMatches(m.rolePatterns, ref) {
+				grants[key] = append(grants[key], m)
+			}
 		}
 	}
 

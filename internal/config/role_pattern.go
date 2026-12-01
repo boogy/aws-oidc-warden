@@ -36,6 +36,7 @@ var partitionPattern = regexp.MustCompile(`^aws(-[a-z0-9]+)*$`)
 var rolePatternProbes = []string{
 	"a", "Z", "7", "_", "admin", "ReadOnlyAccess", "OrganizationAccountAccessRole",
 	"lambda-exec", "svc.role", strings.Repeat("q", maxRoleNameLen),
+	"web-01", "build-agent", "data_reader", "app.prod.v2", "x1", "team+ops", "user@corp", "a=b,c",
 }
 
 const maxProbeHits = 2
@@ -181,6 +182,9 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	if p.account.re == nil && !accountIDPattern.MatchString(p.account.lit) {
 		return nil, fmt.Errorf("role_pattern account %q must be a 12-digit account ID or a regex", accountRe)
 	}
+	if _, err = parsePattern(nameRe); err != nil {
+		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
+	}
 	if p.name, err = rc.anchor("(?i:" + nameRe + ")"); err != nil {
 		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
 	}
@@ -195,6 +199,9 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	}
 	p.path = &matcher{}
 	if pathRe != "" {
+		if _, err = parsePattern(pathRe); err != nil {
+			return nil, fmt.Errorf("role_pattern path %q: %w", pathRe, err)
+		}
 		if p.path, err = rc.anchor("(?i:" + pathRe + ")"); err != nil {
 			return nil, fmt.Errorf("role_pattern path %q: %w", pathRe, err)
 		}

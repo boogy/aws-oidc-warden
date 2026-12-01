@@ -490,11 +490,12 @@ The path narrows a pattern but is not a security boundary. AWS documents role na
 These fail to load:
 
 - both `role` and `role_pattern`, or `allowed_accounts` without `role_pattern`;
-- a name regex that matches every name, or several unrelated names (`.+`, `\w+`, `.{1,64}`);
+- a name regex that matches every name, or several unrelated names (`.+`, `\w+`, `.{1,64}`, `.*-.*`);
+- unbalanced parentheses in the path or name regex;
 - a pattern with no regex in any field (use `role:`);
 - a regex or non-ARN partition, a service other than `iam`, an empty path or name;
 - an `allowed_accounts` list that is empty, has a duplicate or non-12-digit entry, or lists an account the account regex cannot match;
-- the same pattern twice in one entry.
+- the same pattern twice in one entry, or a pattern covering a `role` of the same entry when either has its own settings.
 
 A role name any pattern covers in an account is never tag-authorized there, under any path ([Tag-based authorization](TAG_BASED_AUTHORIZATION.md#precedence-mappings--tags-together)). A pattern deny logs the pattern list as `rolePatterns`.
 

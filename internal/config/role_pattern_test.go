@@ -131,6 +131,16 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"name not slash", `- role_pattern: 'arn:aws:iam::\d{12}:role/[^/]+'`, "role_pattern path"},
 		{"name bounded any", `- role_pattern: 'arn:aws:iam::\d{12}:role/.{1,64}'`, "too broad"},
 		{"name word", `- role_pattern: 'arn:aws:iam::\d{12}:role/\w+'`, "too broad"},
+		{"name any hyphenated", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-.*'`, "too broad"},
+		{"name any digit suffix", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*[0-9]'`, "too broad"},
+		{"unbalanced name escapes case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-x)|(ci-[^p].*'`, "role_pattern name"},
+		{"unbalanced path escapes case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/a)|(b/ci-.+'`, "role_pattern path"},
+		{"plain pattern covers a role object", `- role_pattern: 'arn:aws:iam::\d{12}:role/Au.+'
+      - role: "` + rsAudit + `"
+        max_session_duration: 30m`, "also covered by role_pattern"},
+		{"pattern object covers a plain role", `- role: "` + rsAudit + `"
+      - role_pattern: 'arn:aws:iam::\d{12}:role/Au.+'
+        max_session_duration: 30m`, "also covered by role_pattern"},
 		{"all literal", `- role_pattern: 'arn:aws:iam::111122223333:role/Plan'`, "no regex"},
 		{"non-digit literal account", `- role_pattern: 'arn:aws:iam::acme:role/ci-.+'`, "12-digit"},
 		{"colon in account", `- role_pattern: 'arn:aws:iam::\d{12}:x:role/ci-.+'`, "contain no"},

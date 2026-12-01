@@ -223,6 +223,20 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 		}
 	}
 
+	for ri, e := range m.Roles {
+		for _, arn := range resolved[ri] {
+			ref, ok := parseRoleRef(arn)
+			if !ok {
+				continue
+			}
+			for pi, p := range patterns {
+				if p != nil && (e.hasOverride() || m.Roles[pi].hasOverride()) && p.coversName(ref) {
+					return nil, wrap(fmt.Errorf("role %q is also covered by role_pattern %q in this entry, and one of them has its own settings", arn, p.label))
+				}
+			}
+		}
+	}
+
 	var plain []string
 	var plainPatterns []*rolePattern
 	var overridden []int
