@@ -1686,6 +1686,12 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 			key := m.Issuer + "\x00" + role
 			grants[key] = append(grants[key], m)
 		}
+		for _, p := range m.rolePatterns {
+			if !slices.Contains(m.grantedRoles, p.label) {
+				key := m.Issuer + "\x00" + p.label
+				grants[key] = append(grants[key], m)
+			}
+		}
 		if len(m.rolePatterns) == 0 {
 			continue
 		}
@@ -1863,7 +1869,7 @@ func (c *Config) TagAuthOn() bool {
 	return c.TagAuth != nil && c.TagAuth.Enabled
 }
 
-// TagAuthMayGrant reports whether tag-auth is on and no mapping names role; a mapped role is explicit-only.
+// TagAuthMayGrant reports whether tag-auth is on and no mapping names or pattern-covers role; a mapped role is explicit-only.
 func (c *Config) TagAuthMayGrant(role string) bool {
 	if !c.TagAuthOn() || c.mappedRoles == nil {
 		return false
@@ -1954,7 +1960,7 @@ func (c *Config) FindRoleSessionName(issuer, subject, role string, claims map[st
 	return c.Authorize(issuer, subject, role, claims).RoleSessionName()
 }
 
-// AuthorizeRoles returns the roles of every issuer-bound mapping whose subject and conditions match; false if none does.
+// AuthorizeRoles returns the literal roles of every issuer-bound mapping whose subject and conditions match; false if none does.
 func (c *Config) AuthorizeRoles(issuer, subject string, claims map[string]any) (bool, []string) {
 	d := c.Authorize(issuer, subject, "", claims)
 	return d.Matched, d.Roles
@@ -1965,7 +1971,7 @@ func (c *Config) AuthorizeRoles(issuer, subject string, claims map[string]any) (
 // role.
 type Decision struct {
 	Matched      bool     // some mapping matched subject AND its conditions
-	Roles        []string // union of roles granted by every matched mapping
+	Roles        []string // union of literal roles granted by every matched mapping; patterns are in RolePatterns
 	RolePatterns []string // union of role_pattern grants of every matched mapping
 	// Lowest-order matched mapping granting the requested role; nil when no
 	// role was requested or none granted it.

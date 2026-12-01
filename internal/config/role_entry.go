@@ -236,6 +236,13 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 			}
 		}
 	}
+	for pi, p := range patterns {
+		for pj := pi + 1; p != nil && pj < len(patterns); pj++ {
+			if q := patterns[pj]; q != nil && (m.Roles[pi].hasOverride() || m.Roles[pj].hasOverride()) && !p.disjoint(q) {
+				return nil, wrap(fmt.Errorf("role_pattern %q and role_pattern %q may cover the same role in this entry, and one of them has its own settings", p.label, q.label))
+			}
+		}
+	}
 
 	var plain []string
 	var plainPatterns []*rolePattern

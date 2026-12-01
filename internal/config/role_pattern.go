@@ -6,6 +6,7 @@ import (
 	"math"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strings"
 
 	"github.com/boogy/aws-oidc-warden/internal/utils"
@@ -19,6 +20,8 @@ type rolePattern struct {
 	account   *matcher
 	path      *matcher // request path without its outer slashes; "" literal when the pattern has none
 	name      *matcher
+	// namePrefix and nameSuffix are literal text every name match starts and ends with, case-folded.
+	namePrefix, nameSuffix []rune
 }
 
 // roleRef is a requested role ARN split into the fields a rolePattern matches.
@@ -154,6 +157,60 @@ func literalEdge(re *syntax.Regexp, suffix bool) (int, bool) {
 	return 0, false
 }
 
+// literalAffix returns the literal text every match of re starts (or ends) with, and whether that is all of re.
+func literalAffix(re *syntax.Regexp, suffix bool) ([]rune, bool) {
+	switch re.Op {
+	case syntax.OpLiteral:
+		return re.Rune, true
+	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText:
+		return nil, true
+	case syntax.OpCapture:
+		return literalAffix(re.Sub[0], suffix)
+	case syntax.OpConcat:
+		var out []rune
+		for i := range re.Sub {
+			sub := re.Sub[i]
+			if suffix {
+				sub = re.Sub[len(re.Sub)-1-i]
+			}
+			a, whole := literalAffix(sub, suffix)
+			if suffix {
+				out = append(slices.Clone(a), out...)
+			} else {
+				out = append(out, a...)
+			}
+			if !whole {
+				return out, false
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// foldCompatible reports whether a and b agree, case-folded, over their shorter length at the given end.
+func foldCompatible(a, b []rune, suffix bool) bool {
+	n := min(len(a), len(b))
+	if suffix {
+		a, b = a[len(a)-n:], b[len(b)-n:]
+	} else {
+		a, b = a[:n], b[:n]
+	}
+	return strings.EqualFold(string(a), string(b))
+}
+
+// disjoint reports whether no role can match both p and q.
+func (p *rolePattern) disjoint(q *rolePattern) bool {
+	if p.partition != q.partition {
+		return true
+	}
+	if pk, qk := p.accountKeys(), q.accountKeys(); pk != nil && qk != nil &&
+		!slices.ContainsFunc(pk, func(a string) bool { return slices.Contains(qk, a) }) {
+		return true
+	}
+	return !foldCompatible(p.namePrefix, q.namePrefix, false) || !foldCompatible(p.nameSuffix, q.nameSuffix, true)
+}
+
 // accountKeys returns the accounts this pattern is limited to, or nil when it can match any account.
 func (p *rolePattern) accountKeys() []string {
 	if p.accounts != nil {
@@ -219,6 +276,8 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	if err != nil {
 		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
 	}
+	p.namePrefix, _ = literalAffix(nameTree, false)
+	p.nameSuffix, _ = literalAffix(nameTree, true)
 	if p.name, err = rc.anchor("(?i:" + nameRe + ")"); err != nil {
 		return nil, fmt.Errorf("role_pattern name %q: %w", nameRe, err)
 	}

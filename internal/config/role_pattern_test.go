@@ -140,6 +140,14 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"plain pattern covers a role object", `- role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
       - role: "` + rsAudit + `"
         max_session_duration: 30m`, "also covered by role_pattern"},
+		{"pattern object overlaps a plain pattern", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-deployer'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/app-.+'
+        max_session_duration: 30m`, "may cover the same role"},
+		{"same pattern on overlapping accounts with settings", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: ["111111111111"]
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: ["111111111111", "222222222222"]
+        max_session_duration: 30m`, "may cover the same role"},
 		{"pattern object covers a plain role", `- role: "` + rsAudit + `"
       - role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
         max_session_duration: 30m`, "also covered by role_pattern"},
@@ -176,6 +184,28 @@ func TestRolePatternNameAcceptsLiteralEdge(t *testing.T) {
 	for _, name := range []string{"ci-.+", ".*-deployer", "(build|deploy)-.+", "ci-[^p].*", "app-[0-9]+-runner", "(?:svc-)+.+"} {
 		t.Run(name, func(t *testing.T) {
 			_, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: 'arn:aws:iam::\\d{12}:role/"+name+"'\n"), false)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestRolePatternObjectBesideDisjointPatternLoads(t *testing.T) {
+	tests := []struct{ name, roles string }{
+		{"different prefixes", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/app-.+'
+        max_session_duration: 30m`},
+		{"different suffixes", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-deployer'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/.*-reader'
+        max_session_duration: 30m`},
+		{"disjoint accounts", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: ["111111111111"]
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: ["222222222222"]
+        max_session_duration: 30m`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := rsLoad(t, rsMapping("    roles:\n      "+tc.roles+"\n"), false)
 			require.NoError(t, err)
 		})
 	}

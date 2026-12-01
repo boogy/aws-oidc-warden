@@ -98,6 +98,29 @@ func FuzzLiteralEdgeComesFromLiterals(f *testing.F) {
 	})
 }
 
+func FuzzLiteralAffixIsShared(f *testing.F) {
+	for _, s := range [][2]string{{"ci-.+", "CI-ab"}, {".*-deployer", "x-Deployer"}, {"(ab|ac)d", "acd"}, {"x(?:yz)?w", "xw"}, {"a(b)c.*", "abcz"}, {"a.*bc", "azbc"}} {
+		f.Add(s[0], s[1])
+	}
+	f.Fuzz(func(t *testing.T, pattern, s string) {
+		tree, err := parsePattern(pattern)
+		if err != nil {
+			return
+		}
+		re, err := regexp.Compile("^(?i:" + pattern + ")$")
+		if err != nil || !re.MatchString(s) {
+			return
+		}
+		rs := []rune(s)
+		for _, suffix := range []bool{false, true} {
+			a, _ := literalAffix(tree, suffix)
+			if len(a) > len(rs) || !foldCompatible(a, rs, suffix) {
+				t.Fatalf("literalAffix(%q, %v) = %q, but match %q does not carry it", pattern, suffix, string(a), s)
+			}
+		}
+	})
+}
+
 func FuzzAuthorizeRolesMatchesLinearScan(f *testing.F) {
 	for _, seed := range [][2]string{
 		{"owner0/.*", "owner0/repo"},
