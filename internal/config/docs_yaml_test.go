@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -735,4 +736,192 @@ func TestMultiRegionExampleLoads(t *testing.T) {
 			require.Equal(t, "aow-jwks-cache", cfg.Cache.DynamoDBTable)
 		})
 	}
+}
+
+func TestFragmentsExampleLoads(t *testing.T) {
+	const (
+		dir    = "../../docs/examples/fragments/"
+		prefix = "s3://octo-aow-config-111122223333/fragments/"
+		gh     = "https://token.actions.githubusercontent.com"
+		gl     = "https://gitlab.com"
+		acct   = "arn:aws:iam::111122223333:role/"
+	)
+	service, err := os.ReadFile(dir + "service.yaml")
+	require.NoError(t, err)
+	abs, err := filepath.Abs(dir)
+	require.NoError(t, err)
+
+	load := func(t *testing.T, fragDir string) (*config.Provider, error) {
+		t.Helper()
+		require.Contains(t, string(service), prefix)
+		local := strings.ReplaceAll(string(service), prefix, fragDir+"/")
+		local = strings.Replace(local, "config_reload_interval: 60s", "config_reload_interval: 0s", 1)
+		cfg := &config.Config{}
+		require.NoError(t, cfg.MergeBytes([]byte(local), "yaml"))
+		p := config.NewProvider(cfg, 0, "yaml", nil)
+		return p, p.Refresh(t.Context())
+	}
+
+	t.Run("service.yaml loads as written", func(t *testing.T) {
+		require.NoError(t, (&config.Config{}).MergeBytes(service, "yaml"))
+	})
+
+	t.Run("fragments authorize through a provider", func(t *testing.T) {
+		p, err := load(t, abs)
+		require.NoError(t, err)
+		prod := map[string]any{
+			"ref": "refs/heads/main", "environment": "production", "event_name": "push",
+			"workflow_ref": "octo-org/platform-api/.github/workflows/deploy.yml@refs/heads/main",
+		}
+		with := func(m map[string]any, k string, v any) map[string]any {
+			out := maps.Clone(m)
+			out[k] = v
+			return out
+		}
+		tests := []struct {
+			name, issuer, subject string
+			claims                map[string]any
+			roles                 []string
+		}{
+			{"base grant", gh, "octo-org/warden-config", map[string]any{"ref": "refs/heads/main"}, []string{acct + "ReadOnly"}},
+			{"platform on main", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/main"}, []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging"}},
+			{"platform off main gets staging only", gh, "octo-org/platform-api", map[string]any{"ref": "refs/heads/feature"}, []string{acct + "PlatformStaging"}},
+			{"platform group uses base set", gh, "octo-org/tool-b", map[string]any{"ref": "refs/heads/x"}, []string{acct + "ReadOnly"}},
+			{"data etl bound to gitlab", gl, "data/etl", map[string]any{"ref": "main"}, []string{acct + "EtlExtract", acct + "EtlLoad"}},
+			{"data etl under github denied", gh, "data/etl", map[string]any{"ref": "main"}, nil},
+			{"data explicit github issuer", gh, "octo-org/dashboards", map[string]any{"ref": "refs/heads/x"}, []string{acct + "ReadOnly"}},
+			{"platform subject under gitlab denied", gl, "octo-org/platform-api", map[string]any{"ref": "refs/heads/main"}, nil},
+			{"platform worker staging any branch", gh, "octo-org/platform-worker", map[string]any{"ref": "refs/heads/x"}, []string{acct + "PlatformStaging"}},
+			{"platform prod deploy", gh, "octo-org/platform-api", prod, []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging", acct + "PlatformProd"}},
+			{"platform prod from pull_request_target denied prod", gh, "octo-org/platform-api", with(prod, "event_name", "pull_request_target"), []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging"}},
+			{"platform prod other workflow denied prod", gh, "octo-org/platform-api", with(prod, "workflow_ref", "octo-org/platform-api/.github/workflows/ci.yml@refs/heads/main"), []string{acct + "PlatformDeploy", acct + "PlatformMigrate", acct + "PlatformStaging"}},
+			{"platform cli release tag", gh, "octo-org/platform-cli", map[string]any{"ref": "refs/tags/v1.2.3"}, []string{acct + "PlatformRelease"}},
+			{"platform cli prerelease tag denied", gh, "octo-org/platform-cli", map[string]any{"ref": "refs/tags/v1.2.3-rc1"}, nil},
+			{"infra plan on pull_request", gh, "octo-org/infra-dns", map[string]any{"event_name": "pull_request"}, []string{acct + "TerraformPlan"}},
+			{"infra push denied", gh, "octo-org/infra-dns", map[string]any{"event_name": "push"}, nil},
+			{"data protected release tag", gl, "data/etl", map[string]any{"ref": "v2.0.1", "ref_type": "tag", "ref_protected": "true"}, []string{acct + "EtlRelease"}},
+			{"data unprotected tag denied", gl, "data/etl", map[string]any{"ref": "v2.0.1", "ref_type": "tag", "ref_protected": "false"}, nil},
+			{"data notebooks analytics", gl, "data/notebooks", map[string]any{"ref": "feature"}, []string{acct + "AnalyticsReader"}},
+			{"data exports analytics", gl, "data/exports", map[string]any{"ref": "feature"}, []string{acct + "AnalyticsReader"}},
+			{"security scheduled scan", gh, "octo-org/security-scans", map[string]any{"ref": "refs/heads/main", "event_name": "schedule"}, []string{acct + "SecurityScan", acct + "ReadOnly"}},
+			{"security push denied", gh, "octo-org/security-scans", map[string]any{"ref": "refs/heads/main", "event_name": "push"}, nil},
+			{"security gitlab scanner", gl, "security/scanner", map[string]any{"ref": "main"}, []string{acct + "SecurityScan"}},
+			{"compliance group gitlab", gl, "compliance/reports", map[string]any{"ref": "x"}, []string{acct + "AuditReader"}},
+			{"compliance group under github denied", gh, "compliance/reports", map[string]any{"ref": "x"}, nil},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				ok, roles := p.Get().AuthorizeRoles(tt.issuer, tt.subject, tt.claims)
+				require.Equal(t, tt.roles != nil, ok)
+				if tt.roles != nil {
+					require.ElementsMatch(t, tt.roles, roles)
+				}
+			})
+		}
+	})
+
+	t.Run("data exports policy comes from s3", func(t *testing.T) {
+		p, err := load(t, abs)
+		require.NoError(t, err)
+		cfg := p.Get()
+		require.Equal(t, "octo-aow-policies-111122223333", cfg.S3SessionPolicyBucket)
+		inline, file := cfg.Authorize(gl, "data/exports", acct+"AnalyticsReader", map[string]any{"ref": "main"}).SessionPolicy()
+		require.Nil(t, inline)
+		require.NotNil(t, file)
+		require.Equal(t, "session-policies/data-exports.json", *file)
+	})
+
+	platform, err := os.ReadFile(dir + "team-platform.yaml")
+	require.NoError(t, err)
+	rejected := []struct {
+		name, data, want string
+	}{
+		{"base-only key", string(platform) + "tag_auth:\n  enabled: true\n", `key "tag_auth" is not allowed in a config fragment`},
+		{"role_sets collision", strings.Replace(string(platform), "platform-deployers:", "readonly:", 1), `role_sets "readonly" collides with an already-defined role_set`},
+		{"issuer-less entry without default_issuer", strings.Replace(string(platform), `default_issuer: "https://token.actions.githubusercontent.com"`, "", 1), "issuer must be set explicitly (or via default_issuer) when multiple issuers are configured"},
+		{"unknown default_issuer", strings.Replace(string(platform), `default_issuer: "https://token.actions.githubusercontent.com"`, `default_issuer: "https://example.com"`, 1), `default_issuer "https://example.com" is not a base-defined issuer`},
+	}
+	for _, tt := range rejected {
+		t.Run("rejects "+tt.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			for _, f := range []string{"team-data.yaml", "team-security.yaml"} {
+				data, err := os.ReadFile(dir + f)
+				require.NoError(t, err)
+				require.NoError(t, os.WriteFile(filepath.Join(tmp, f), data, 0o600))
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(tmp, "team-platform.yaml"), []byte(tt.data), 0o600))
+			_, err = load(t, tmp)
+			require.ErrorContains(t, err, tt.want)
+		})
+	}
+}
+
+func TestPullRequestsExampleTable(t *testing.T) {
+	src, err := os.ReadFile("../../docs/PULL_REQUESTS.md")
+	require.NoError(t, err)
+	blocks := yamlBlocks(string(src))
+	require.Len(t, blocks, 3)
+	load := func(t *testing.T, i int) *config.Config {
+		t.Helper()
+		cfg := baseConfig(t)
+		require.NoError(t, cfg.MergeBytes([]byte(blocks[i].body), "yaml"))
+		return cfg
+	}
+	const (
+		gh    = "https://token.actions.githubusercontent.com"
+		gl    = "https://gitlab.com"
+		plan  = "arn:aws:iam::123456789012:role/InfraPlan"
+		apply = "arn:aws:iam::123456789012:role/InfraApply"
+		mainW = "octo-org/infra/.github/workflows/apply.yml@refs/heads/main"
+	)
+	tests := []struct {
+		name   string
+		block  int
+		issuer string
+		claims map[string]any
+		roles  []string
+	}{
+		{"pull_request", 0, gh, map[string]any{"event_name": "pull_request", "ref": "refs/pull/7/merge", "workflow_ref": "octo-org/infra/.github/workflows/apply.yml@refs/pull/7/merge"}, []string{plan}},
+		{"push main production", 0, gh, map[string]any{"event_name": "push", "ref": "refs/heads/main", "environment": "production", "workflow_ref": mainW}, []string{plan, apply}},
+		{"pull_request_target on main", 0, gh, map[string]any{"event_name": "pull_request_target", "ref": "refs/heads/main", "environment": "production", "workflow_ref": mainW}, nil},
+		{"dispatch on feature branch", 0, gh, map[string]any{"event_name": "workflow_dispatch", "ref": "refs/heads/f", "environment": "production", "workflow_ref": "octo-org/infra/.github/workflows/apply.yml@refs/heads/f"}, nil},
+		{"push feature branch production", 0, gh, map[string]any{"event_name": "push", "ref": "refs/heads/f", "environment": "production", "workflow_ref": "octo-org/infra/.github/workflows/apply.yml@refs/heads/f"}, []string{plan}},
+		{"any_of pull_request", 1, gh, map[string]any{"event_name": "pull_request", "ref": "refs/pull/7/merge"}, []string{plan}},
+		{"any_of push main", 1, gh, map[string]any{"event_name": "push", "ref": "refs/heads/main"}, []string{plan}},
+		{"any_of push feature denied", 1, gh, map[string]any{"event_name": "push", "ref": "refs/heads/f"}, nil},
+		{"gitlab merge request", 2, gl, map[string]any{"pipeline_source": "merge_request_event", "ref": "f", "ref_protected": "false"}, []string{plan}},
+		{"gitlab protected main", 2, gl, map[string]any{"pipeline_source": "push", "ref": "main", "ref_protected": "true", "environment_protected": "true"}, []string{plan, apply}},
+		{"gitlab main without environment", 2, gl, map[string]any{"pipeline_source": "push", "ref": "main", "ref_protected": "true"}, []string{plan}},
+		{"gitlab unprotected main", 2, gl, map[string]any{"pipeline_source": "push", "ref": "main", "ref_protected": "false", "environment_protected": "true"}, []string{plan}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ok, roles := load(t, tt.block).AuthorizeRoles(tt.issuer, "octo-org/infra", tt.claims)
+			require.Equal(t, tt.roles != nil, ok)
+			if tt.roles != nil {
+				require.ElementsMatch(t, tt.roles, roles)
+			}
+		})
+	}
+}
+
+var inlineSessionPolicy = regexp.MustCompile(`session_policy: >\n\s+(\{.*\})`)
+
+func TestDocumentedSessionPoliciesAllow(t *testing.T) {
+	files := append(docFiles(t),
+		"../../docs/examples/example-config.yaml",
+		"../../docs/examples/cross-account/config.yaml",
+		"../../docs/examples/split-config/mappings.yaml",
+		"../../docs/examples/fragments/team-data.yaml",
+	)
+	checked := 0
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		require.NoError(t, err)
+		for _, m := range inlineSessionPolicy.FindAllStringSubmatch(string(src), -1) {
+			checked++
+			require.Contains(t, strings.ReplaceAll(m[1], " ", ""), `"Effect":"Allow"`, "%s: a session policy with no Allow leaves the session no permissions", f)
+		}
+	}
+	require.GreaterOrEqual(t, checked, 6)
 }

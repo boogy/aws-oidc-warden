@@ -464,6 +464,8 @@ These fail to load:
 
 This is the question a multi-subject entry usually raises: the entry's session policy, inline `session_policy` or S3 `session_policy_file`, applies to **every** subject the entry lists. An entry sets one or the other; setting both fails to load. The S3 key is a literal string with no subject interpolation, so one entry cannot vary the policy per subject. If you need per-subject policies, declare separate entries.
 
+A session policy only narrows: it must contain an `Allow`, and a Deny-only policy leaves the session with no permissions. See [SESSION_POLICIES.md](SESSION_POLICIES.md).
+
 ### Owner-bucketed index
 
 Internally, `Validate()` builds a per-issuer index (`exact` subject / `byOwner` prefix / `any` fallback bucket) so a request only re-checks the mappings that could plausibly match its subject, instead of scanning the whole list. This is a pure performance optimization, and it stays that way because of **two** properties working together: every candidate is re-verified against its compiled pattern (so the index can never authorize something a linear scan wouldn't), and a mapping is only filed in a narrower bucket when every subject it could possibly match provably hashes to that same bucket (so the index can never _miss_ something a linear scan would find). The second half is the subtle one — a mapping filed in a bucket the lookup never consults is simply never seen, and re-verification cannot rescue it.
@@ -708,7 +710,9 @@ Whoever writes the mappings can grant roles and route them through the IdP (`idp
 
 ## Config fragments
 
-`config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`.
+`config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`. Worked example with a base and three team fragments, each caller's outcome, rejected fragments, CI validation and a per-team bucket policy: [`docs/examples/fragments/README.md`](examples/fragments/README.md).
+
+Use fragments when several teams each own their grants; use [`mappings_file`](#split-configuration) when one file holds all of them. Unlike `mappings_file`, fragments allow inline `role_mappings`/`role_sets` in the base, and they have no `mappings_max_stale` bound.
 
 `s3://` fragments are fetched with the same conditional, owner-pinned read as the mappings file (`max_config_bytes` cap, `s3_config_bucket_owner` required; see [Split configuration](#split-configuration)).
 
@@ -727,6 +731,22 @@ config_fragment_checksums:
   - uri: "/etc/aws-oidc-warden/fragments/team-platform.yaml"
     checksum: "sha256:a1b2c3d4e5f6..."
 ```
+
+A fragment file holds only grants:
+
+```yaml
+# team-data.yaml
+default_issuer: "https://gitlab.com" # must be a base issuer; binds only this file's entries
+role_sets:
+  etl: ["arn:aws:iam::111122223333:role/EtlExtract"]
+role_mappings:
+  - subject: "data/etl"
+    roles: ["@etl", "@readonly"] # its own sets and the base's
+    conditions:
+      ref: "main"
+```
+
+Merge order: base config, S3 overlay, `mappings_file`, then `config_fragments` in list order. `AOW_CONFIG_FRAGMENTS` sets the list comma-separated. A local path is opened relative to the process working directory (`/var/task` in Lambda); use absolute paths.
 
 Rules enforced on every merge:
 

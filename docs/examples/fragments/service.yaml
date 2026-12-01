@@ -1,0 +1,41 @@
+# service.yaml: the warden's own config, owned by the platform team.
+# It keeps shared role_sets inline and lists one fragment per team.
+# Docs: docs/CONFIGURATION.md#config-fragments.
+# Every key, with its options and defaults: ../example-config.yaml.
+
+issuers:
+  - issuer: "https://token.actions.githubusercontent.com"
+    provider: "github" # canonical subject = the repository, e.g. octo-org/api
+    audiences: ["sts.amazonaws.com"]
+    required_claims: ["repository", "ref"]
+  - issuer: "https://gitlab.com"
+    provider: "generic"
+    audiences: ["https://gitlab.com"]
+    claim_mappings:
+      subject: "project_path" # canonical subject = the project path, e.g. data/etl
+    required_claims: ["project_path", "ref"]
+# No default_issuer here: each fragment sets its own, which binds only that fragment's entries.
+role_session_name: "aws-oidc-warden"
+
+# Shared by every fragment as "@readonly". A fragment may not redefine this name.
+role_sets:
+  readonly:
+    - "arn:aws:iam::111122223333:role/ReadOnly"
+
+# Platform-owned grant, inline. Fragments append to this list.
+role_mappings:
+  - issuer: "https://token.actions.githubusercontent.com"
+    subject: "octo-org/warden-config"
+    roles: ["@readonly"]
+
+# Merged in order. One object per team; a bucket policy scopes who writes each key.
+config_fragments:
+  - "s3://octo-aow-config-111122223333/fragments/team-platform.yaml"
+  - "s3://octo-aow-config-111122223333/fragments/team-data.yaml"
+  - "s3://octo-aow-config-111122223333/fragments/team-security.yaml"
+s3_config_bucket_owner: "111122223333" # required for s3:// fragments; sent as ExpectedBucketOwner
+config_reload_interval: 60s # re-read changed fragments at most once per interval; 0 = startup only
+
+# Bucket for every session_policy_file, including those named in fragments. Base-only.
+session_policy_bucket: "octo-aow-policies-111122223333"
+session_policy_bucket_owner: "111122223333" # sent as ExpectedBucketOwner on policy reads

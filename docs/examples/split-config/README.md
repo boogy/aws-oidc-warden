@@ -9,8 +9,6 @@ Two files, two owners:
 
 The warden loads `service.yaml` at startup, then reads `mappings.yaml` from the location in `mappings_file` and re-reads it every `config_reload_interval`. Workload teams change access by uploading a new `mappings.yaml`; no redeploy. Reference: [CONFIGURATION.md § Split configuration](../../CONFIGURATION.md#split-configuration).
 
-Both files load in CI: `TestSplitConfigExamplesLoad` (`internal/config/docs_yaml_test.go`) asserts every outcome in the table below.
-
 ## service.yaml
 
 | Key                           | Meaning                                                                                                           |

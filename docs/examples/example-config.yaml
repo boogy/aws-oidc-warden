@@ -119,6 +119,7 @@ session_policy_bucket: "aws-oidc-warden-session-policies" # for session_policy_f
 
 ####################################################################################
 # CONFIG FRAGMENTS — docs/CONFIGURATION.md#config-fragments
+# Worked example (base + three team fragments): docs/examples/fragments/README.md
 # May set only role_mappings, role_groups, role_sets, default_issuer.
 ####################################################################################
 # config_fragments:
@@ -189,7 +190,7 @@ role_mappings:
   - subject: "org/service-.*"
     roles: ["@readonly"]
     session_policy: >
-      {"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":["iam:*"],"Resource":"*"}]}
+      {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"},{"Effect":"Deny","Action":["iam:*"],"Resource":"*"}]}
     role_session_name: "org-services" # one name for every matched repo
 
   - subject: "org/prod-repo"

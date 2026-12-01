@@ -43,5 +43,3 @@ Clients list both endpoints and fail over on unreachable or transient errors onl
 2. If the IdP is enabled: add the region to `idp.kms_allowed_regions` in `config.yaml`, deploy every region, then `ReplicateKey` into the new region.
 3. Deploy the Lambda with the new region's `.env`.
 4. Add the endpoint to callers' failover lists.
-
-Both files load in CI: `TestMultiRegionExampleLoads` (`internal/config/docs_yaml_test.go`) loads `config.yaml` under each region's environment.

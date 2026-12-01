@@ -1,0 +1,51 @@
+# team-platform.yaml: the platform team's grants, for GitHub repositories.
+# Allowed top-level keys: default_issuer, role_sets, role_mappings, role_groups.
+
+default_issuer: "https://token.actions.githubusercontent.com" # binds only the entries in this file
+
+role_sets:
+  platform-deployers: # new name; colliding with "readonly" or another fragment's set is an error
+    - "arn:aws:iam::111122223333:role/PlatformDeploy"
+    - "arn:aws:iam::111122223333:role/PlatformMigrate"
+  platform-staging:
+    - "arn:aws:iam::111122223333:role/PlatformStaging"
+
+role_mappings:
+  # Deploy from main only.
+  - subject: "octo-org/platform-api" # issuer: default_issuer of this file
+    roles: ["@platform-deployers"]
+    conditions:
+      ref: "refs/heads/main"
+
+  # Two repositories, one grant, any branch.
+  - subject: ["octo-org/platform-api", "octo-org/platform-worker"]
+    roles: ["@platform-staging"]
+
+  # Production: main, the production environment, the apply workflow, never from a pull request.
+  - subject: "octo-org/platform-api"
+    roles: ["arn:aws:iam::111122223333:role/PlatformProd"]
+    conditions:
+      ref: "refs/heads/main"
+      environment: "production"
+      workflow_ref: "octo-org/platform-api/.github/workflows/deploy.yml@refs/heads/main"
+      none_of:
+        event_name: ["pull_request", "pull_request_target"]
+
+  # Release tags only (v1.2.3).
+  - subject: "octo-org/platform-cli"
+    roles: ["arn:aws:iam::111122223333:role/PlatformRelease"]
+    conditions:
+      ref: 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+'
+
+role_groups:
+  # Many repositories, one shared grant.
+  - subjects: ["octo-org/tool-a", "octo-org/tool-b"]
+    defaults:
+      roles: ["@readonly"] # role_sets from service.yaml resolve here
+
+  # Terraform plan on pull requests for every infra repository.
+  - subjects: ["octo-org/infra-network", "octo-org/infra-dns"]
+    defaults:
+      roles: ["arn:aws:iam::111122223333:role/TerraformPlan"]
+      conditions:
+        event_name: "pull_request"
