@@ -710,7 +710,7 @@ Whoever writes the mappings can grant roles and route them through the IdP (`idp
 
 ## Config fragments
 
-`config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`. Worked example with a base and two team fragments, each caller's outcome, rejected fragments, CI validation and a per-team bucket policy: [`docs/examples/fragments/README.md`](examples/fragments/README.md).
+`config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`. Worked example with a base and three team fragments, each caller's outcome, rejected fragments, CI validation and a per-team bucket policy: [`docs/examples/fragments/README.md`](examples/fragments/README.md).
 
 Use fragments when several teams each own their grants; use [`mappings_file`](#split-configuration) when one file holds all of them. Unlike `mappings_file`, fragments allow inline `role_mappings`/`role_sets` in the base, and they have no `mappings_max_stale` bound.
 

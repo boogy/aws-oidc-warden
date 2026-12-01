@@ -119,7 +119,7 @@ session_policy_bucket: "aws-oidc-warden-session-policies" # for session_policy_f
 
 ####################################################################################
 # CONFIG FRAGMENTS — docs/CONFIGURATION.md#config-fragments
-# Worked example (base + two team fragments): docs/examples/fragments/README.md
+# Worked example (base + three team fragments): docs/examples/fragments/README.md
 # May set only role_mappings, role_groups, role_sets, default_issuer.
 ####################################################################################
 # config_fragments:
