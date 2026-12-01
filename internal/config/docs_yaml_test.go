@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -390,6 +391,49 @@ func TestExampleConfigLoadsAndValidates(t *testing.T) {
 			if tc.want {
 				require.NotEmpty(t, roles)
 			}
+		})
+	}
+}
+
+func TestExampleConfigScalePatterns(t *testing.T) {
+	data, err := os.ReadFile(exampleConfigPath)
+	require.NoError(t, err)
+	cfg := &config.Config{}
+	require.NoError(t, cfg.MergeBytes(data, "yaml"))
+
+	const (
+		gh       = "https://token.actions.githubusercontent.com"
+		arn      = "arn:aws:iam::123456789012:role/"
+		ownerID  = "987654"
+		deployWF = "org/payments-ui/.github/workflows/deploy.yml@refs/heads/main"
+	)
+	cases := []struct {
+		name    string
+		subject string
+		claims  map[string]any
+		role    string
+		want    bool
+	}{
+		{"alternation matches a member", "org/invoicing-service", map[string]any{"ref": "refs/heads/main"}, "github-actions-payments-deploy", true},
+		{"alternation is anchored", "org/shipping-service", map[string]any{"ref": "refs/heads/main"}, "github-actions-payments-deploy", false},
+		{"org workflow from main", "org/payments-ui", map[string]any{"repository_owner_id": ownerID, "workflow_ref": deployWF}, "github-actions-ecr-push", true},
+		{"org workflow other file", "org/payments-ui", map[string]any{"repository_owner_id": ownerID, "workflow_ref": "org/payments-ui/.github/workflows/ci.yml@refs/heads/main"}, "github-actions-ecr-push", false},
+		{"org workflow other branch", "org/payments-ui", map[string]any{"repository_owner_id": ownerID, "workflow_ref": "org/payments-ui/.github/workflows/deploy.yml@refs/heads/dev"}, "github-actions-ecr-push", false},
+		{"org workflow other owner id", "org/payments-ui", map[string]any{"repository_owner_id": "1", "workflow_ref": deployWF}, "github-actions-ecr-push", false},
+		{"staging env gets staging", "org/web", map[string]any{"environment": "staging"}, "github-actions-deploy-staging", true},
+		{"staging env not production", "org/web", map[string]any{"environment": "staging", "ref": "refs/heads/main"}, "github-actions-deploy-production", false},
+		{"production env on main", "org/web", map[string]any{"environment": "production", "ref": "refs/heads/main"}, "github-actions-deploy-production", true},
+		{"production env off main", "org/web", map[string]any{"environment": "production", "ref": "refs/heads/feature"}, "github-actions-deploy-production", false},
+		{"org baseline", "org/anything", map[string]any{"repository_owner_id": ownerID, "event_name": "push"}, "github-actions-org-readonly", true},
+		{"org baseline vetoes pull_request_target", "org/anything", map[string]any{"repository_owner_id": ownerID, "event_name": "pull_request_target"}, "github-actions-org-readonly", false},
+		{"org baseline vetoes self-hosted", "org/anything", map[string]any{"repository_owner_id": ownerID, "runner_environment": "self-hosted"}, "github-actions-org-readonly", false},
+		{"team group member", "org/data-ml", map[string]any{"ref": "refs/heads/main"}, "data-warehouse-load", true},
+		{"team group non-member", "org/web", map[string]any{"ref": "refs/heads/main"}, "data-warehouse-load", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, roles := cfg.AuthorizeRoles(gh, tc.subject, tc.claims)
+			require.Equal(t, tc.want, slices.Contains(roles, arn+tc.role), "roles: %v", roles)
 		})
 	}
 }

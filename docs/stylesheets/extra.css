@@ -302,3 +302,8 @@
   object-fit: contain;
   background: transparent !important;
 }
+
+/* Wider centered layout */
+.md-grid {
+  max-width: 68rem;
+}

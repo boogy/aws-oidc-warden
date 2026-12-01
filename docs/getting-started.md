@@ -24,7 +24,7 @@ role_mappings:
       ref: "refs/heads/main"
 ```
 
-Every key is documented in the [configuration reference](CONFIGURATION.md). A fully annotated config is in [`examples/example-config.yaml`](examples/example-config.yaml).
+Every key is documented in the [configuration reference](CONFIGURATION.md). A fully annotated config is in [`examples/example-config.yaml`](examples/example-config.md).
 
 <!-- prettier-ignore -->
 > [!CAUTION]
