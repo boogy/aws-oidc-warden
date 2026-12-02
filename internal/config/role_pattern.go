@@ -210,6 +210,14 @@ func (p *rolePattern) disjoint(q *rolePattern) bool {
 	return !foldCompatible(p.namePrefix, q.namePrefix, false) || !foldCompatible(p.nameSuffix, q.nameSuffix, true)
 }
 
+// logLabel is the pattern text plus its allowed_accounts, if any.
+func (p *rolePattern) logLabel() string {
+	if p.accounts == nil {
+		return p.label
+	}
+	return p.label + " allowed_accounts=" + strings.Join(utils.SortedKeys(p.accounts), ",")
+}
+
 // accountKeys returns the accounts this pattern is limited to, or nil when it can match any account.
 func (p *rolePattern) accountKeys() []string {
 	if p.accounts != nil {

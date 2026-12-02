@@ -96,6 +96,26 @@ func TestRolePatternDecisionListsEachPatternOnce(t *testing.T) {
 	assert.Equal(t, []string{`arn:aws:iam::\d{12}:role/ci-.+`}, d.RolePatterns)
 }
 
+func TestRolePatternDecisionKeepsAllowedAccountsApart(t *testing.T) {
+	cfg, err := rsLoad(t, `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: ["222222222222", "111111111111"]
+  - subject: "acme/.+"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: ["333333333333"]
+`, false)
+	require.NoError(t, err)
+	d := cfg.Authorize(vIss, "acme/app", "arn:aws:iam::444444444444:role/ci-build", nil)
+	require.False(t, d.Allows())
+	assert.ElementsMatch(t, []string{
+		`arn:aws:iam::\d{12}:role/ci-.+ allowed_accounts=111111111111,222222222222`,
+		`arn:aws:iam::\d{12}:role/ci-.+ allowed_accounts=333333333333`,
+	}, d.RolePatterns)
+}
+
 func TestRolePatternWarningsUseRolePatternAttr(t *testing.T) {
 	const re = `arn:aws:iam::\d{12}:role/ci-.+`
 	logs := captureWarnings(t, func() {

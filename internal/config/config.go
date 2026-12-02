@@ -1672,11 +1672,14 @@ func warnRoleARNAliases(effective []*RoleMapping) {
 
 // warnShadowedRoleGrants warns when an earlier grant that can match the same subject hides a later grant's session_policy or per-role settings.
 func warnShadowedRoleGrants(effective []*RoleMapping) {
-	refs := make(map[string]roleRef)
+	refs := make(map[string]map[string]roleRef)
 	for _, m := range effective {
 		for _, role := range m.grantedRoles {
 			if ref, ok := parseRoleRef(role); ok {
-				refs[m.Issuer+"\x00"+role] = ref
+				if refs[m.Issuer] == nil {
+					refs[m.Issuer] = make(map[string]roleRef)
+				}
+				refs[m.Issuer][role] = ref
 			}
 		}
 	}
@@ -1686,18 +1689,22 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 			key := m.Issuer + "\x00" + role
 			grants[key] = append(grants[key], m)
 		}
+		if len(m.rolePatterns) == 0 {
+			continue
+		}
+		own := make(map[string]struct{}, len(m.grantedRoles))
+		for _, role := range m.grantedRoles {
+			own[role] = struct{}{}
+		}
 		for _, p := range m.rolePatterns {
-			if !slices.Contains(m.grantedRoles, p.label) {
+			if _, dup := own[p.label]; !dup {
 				key := m.Issuer + "\x00" + p.label + "\x00" + strings.Join(p.accountKeys(), ",")
 				grants[key] = append(grants[key], m)
 			}
 		}
-		if len(m.rolePatterns) == 0 {
-			continue
-		}
-		for key, ref := range refs {
-			issuer, role, _ := strings.Cut(key, "\x00")
-			if issuer == m.Issuer && !slices.Contains(m.grantedRoles, role) && !slices.Contains(grants[key], m) && anyPatternMatches(m.rolePatterns, ref) {
+		for role, ref := range refs[m.Issuer] {
+			if _, dup := own[role]; !dup && anyPatternMatches(m.rolePatterns, ref) {
+				key := m.Issuer + "\x00" + role
 				grants[key] = append(grants[key], m)
 			}
 		}
@@ -2057,8 +2064,8 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		d.Matched = true
 		d.Roles = append(d.Roles, mapping.grantedRoles...)
 		for _, p := range mapping.rolePatterns {
-			if !slices.Contains(d.RolePatterns, p.label) {
-				d.RolePatterns = append(d.RolePatterns, p.label)
+			if l := p.logLabel(); !slices.Contains(d.RolePatterns, l) {
+				d.RolePatterns = append(d.RolePatterns, l)
 			}
 		}
 

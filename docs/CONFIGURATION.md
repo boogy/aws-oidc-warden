@@ -491,6 +491,7 @@ These fail to load:
 
 - both `role` and `role_pattern`, or `allowed_accounts` without `role_pattern`;
 - a name regex whose matches do not all start or end with at least 3 characters taken from its literals (`.+`, `\w+`, `.*-.*`, `qa.+`); `ci-.+`, `(build|deploy)-.+` and `.*-deployer` load;
+- a path regex that matches every path (`.*`, `.+`); narrow it (`ci/.*`);
 - unbalanced parentheses in the path or name regex;
 - a path or name regex that turns case folding off (`(?-i)`, `(?-i:…)`);
 - a `/` inside a regex (`deploy-[^/]+`): the last `/` always ends the path;
@@ -501,7 +502,7 @@ These fail to load:
 
 Shadowed-grant warnings compare a pattern with literal roles and with the same pattern in other mappings, not with different overlapping patterns.
 
-A role name any pattern covers in an account is never tag-authorized there, under any path ([Tag-based authorization](TAG_BASED_AUTHORIZATION.md#precedence-mappings--tags-together)). A pattern deny logs the pattern list as `rolePatterns`.
+A role name any pattern covers in an account is never tag-authorized there, under any path ([Tag-based authorization](TAG_BASED_AUTHORIZATION.md#precedence-mappings--tags-together)). A pattern deny logs the pattern list as `rolePatterns`, each with its `allowed_accounts` when set.
 
 #### Multi-subject entries share one policy
 
