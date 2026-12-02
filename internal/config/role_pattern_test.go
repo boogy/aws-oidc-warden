@@ -225,6 +225,9 @@ func TestRolePatternLoadErrors(t *testing.T) {
       - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
         allowed_accounts: ["111111111111", "222222222222"]
         max_session_duration: 30m`, "may cover the same role"},
+		{"literal account inside the other's account regex", `- role_pattern: 'arn:aws:iam::222222222222:role/ci-.+'
+        max_session_duration: 30m
+      - role_pattern: 'arn:aws:iam::(222222222222|333333333333):role/ci-.+'`, "may cover the same role"},
 		{"pattern object covers a plain role", `- role: "` + rsAudit + `"
       - role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
         max_session_duration: 30m`, "also covered by role_pattern"},
@@ -282,6 +285,13 @@ func TestRolePatternObjectBesideDisjointPatternLoads(t *testing.T) {
         allowed_accounts: ["111111111111"]
       - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
         allowed_accounts: ["222222222222"]
+        max_session_duration: 30m`},
+		{"literal account outside the other's account regex", `- role_pattern: 'arn:aws:iam::111111111111:role/ci-.+'
+        max_session_duration: 30m
+      - role_pattern: 'arn:aws:iam::(222222222222|333333333333):role/ci-.+'`},
+		{"allowed_accounts outside the other's account regex", `- role_pattern: 'arn:aws:iam::(222222222222|333333333333):role/ci-.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: ["111111111111"]
         max_session_duration: 30m`},
 	}
 	for _, tc := range tests {

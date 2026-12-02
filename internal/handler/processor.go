@@ -220,7 +220,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		rec.Stage = "authorize"
 		rec.Reason = "role not allowed for this subject or its conditions are not met"
 		if cfg.TagAuthOn() && !mayTagAuth {
-			rec.Reason = "role is named or covered by a mapping, or is not a valid IAM role ARN, so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
+			rec.Reason = "role is named or covered by a mapping (or, with role patterns configured, is not a valid IAM role ARN), so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
 		}
 		if lookupFailed {
 			rec.Reason = "tag-auth role tag lookup failed"

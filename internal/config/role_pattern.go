@@ -111,12 +111,17 @@ func anyPatternMatches(patterns []*rolePattern, r roleRef) bool {
 
 // coversName ignores the path and partition: GetRole looks a role up by account and name alone.
 func (p *rolePattern) coversName(r roleRef) bool {
+	return p.coversAccount(r.account) && p.name.match(r.name)
+}
+
+// coversAccount reports whether p can grant a role in account.
+func (p *rolePattern) coversAccount(account string) bool {
 	if p.accounts != nil {
-		if _, ok := p.accounts[r.account]; !ok {
+		if _, ok := p.accounts[account]; !ok {
 			return false
 		}
 	}
-	return p.account.match(r.account) && p.name.match(r.name)
+	return p.account.match(account)
 }
 
 // literalEdge returns how many leading (or trailing) characters re fixes in every match, and whether it fixes all of them.
@@ -203,11 +208,19 @@ func (p *rolePattern) disjoint(q *rolePattern) bool {
 	if p.partition != q.partition {
 		return true
 	}
-	if pk, qk := p.accountKeys(), q.accountKeys(); pk != nil && qk != nil &&
-		!slices.ContainsFunc(pk, func(a string) bool { return slices.Contains(qk, a) }) {
+	if p.accountsDisjoint(q) || q.accountsDisjoint(p) {
 		return true
 	}
 	return !foldCompatible(p.namePrefix, q.namePrefix, false) || !foldCompatible(p.nameSuffix, q.nameSuffix, true)
+}
+
+// accountsDisjoint reports whether p is limited to accounts q cannot match.
+func (p *rolePattern) accountsDisjoint(q *rolePattern) bool {
+	pk := p.accountKeys()
+	if pk == nil {
+		return false
+	}
+	return !slices.ContainsFunc(pk, func(a string) bool { return q.coversAccount(a) })
 }
 
 // logLabel is the pattern text plus its allowed_accounts, if any.
