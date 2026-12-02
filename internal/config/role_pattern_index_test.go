@@ -11,6 +11,12 @@ import (
 
 // rpScaleCfg has nRoles literal-role mappings and nPatterns role_pattern mappings, every pattern matching some role.
 func rpScaleCfg(tb testing.TB, nRoles, nPatterns int) *Config {
+	cfg := &Config{}
+	require.NoError(tb, cfg.MergeBytes([]byte(rpScaleYAML(nRoles, nPatterns)), "yaml"))
+	return cfg
+}
+
+func rpScaleYAML(nRoles, nPatterns int) string {
 	var sb strings.Builder
 	sb.WriteString(`
 role_session_name: "aow"
@@ -29,9 +35,7 @@ role_mappings:
 	for i := range nPatterns {
 		fmt.Fprintf(&sb, "  - subject: \"acme/team%d\"\n    roles: [{role_pattern: \"arn:aws:iam::[0-9]{12}:role/team%d-.*\"}]\n    session_policy: \"{}\"\n", i, i)
 	}
-	cfg := &Config{}
-	require.NoError(tb, cfg.MergeBytes([]byte(sb.String()), "yaml"))
-	return cfg
+	return sb.String()
 }
 
 // rpIndexFillers surround the fuzzed pattern so every index bucket holds other patterns.

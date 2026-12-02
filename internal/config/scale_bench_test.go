@@ -18,6 +18,12 @@ func buildCfg(b *testing.B, nLiteral, nWild int) *Config {
 
 // buildCfgShape is buildCfg with distinct giving each mapping its own ref and actor regexes (literals skip compilation).
 func buildCfgShape(b *testing.B, nLiteral, nWild int, distinct bool) *Config {
+	cfg := &Config{}
+	require.NoError(b, cfg.MergeBytes([]byte(scaleYAML(nLiteral, nWild, distinct)), "yaml"))
+	return cfg
+}
+
+func scaleYAML(nLiteral, nWild int, distinct bool) string {
 	var sb strings.Builder
 	sb.WriteString(`
 role_session_name: "aow"
@@ -50,9 +56,7 @@ role_mappings:
 	for i := range nWild {
 		fmt.Fprintf(&sb, "  - subject: \"acme/team%d-.*\"\n    roles: [\"arn:aws:iam::123456789012:role/w%d\"]\n%s", i, i, cond(nLiteral+i))
 	}
-	cfg := &Config{}
-	require.NoError(b, cfg.MergeBytes([]byte(sb.String()), "yaml"))
-	return cfg
+	return sb.String()
 }
 
 func claimsFor(subject string) map[string]any {
@@ -158,26 +162,53 @@ func BenchmarkValidateLarge(b *testing.B) {
 	}
 }
 
+type loadShape struct {
+	name string
+	yaml func() string
+}
+
+var loadShapes = []loadShape{
+	{"shared/repos=5000", func() string { return scaleYAML(5000, 0, false) }},
+	{"shared/repos=10000", func() string { return scaleYAML(10000, 0, false) }},
+	{"distinct/repos=5000", func() string { return scaleYAML(5000, 0, true) }},
+	{"distinct/repos=10000", func() string { return scaleYAML(10000, 0, true) }},
+	{"role_pattern/roles=10000,patterns=250", func() string { return rpScaleYAML(10000, 250) }},
+	{"role_pattern/roles=40000,patterns=1000", func() string { return rpScaleYAML(40000, 1000) }},
+	{"role_pattern/roles=100000,patterns=2500", func() string { return rpScaleYAML(100000, 2500) }},
+}
+
+// Full load from YAML bytes: parse, decode and Validate, as at cold start.
+func BenchmarkLoad(b *testing.B) {
+	for _, s := range loadShapes {
+		b.Run(s.name, func(b *testing.B) {
+			data := []byte(s.yaml())
+			b.ReportAllocs()
+			for b.Loop() {
+				require.NoError(b, (&Config{}).MergeBytes(data, "yaml"))
+			}
+		})
+	}
+}
+
 // Resident heap of a loaded, validated config, reported as heap-MiB.
 func BenchmarkLoadFootprint(b *testing.B) {
-	for _, shape := range []string{"shared", "distinct"} {
-		for _, n := range []int{5000, 10000} {
-			b.Run(fmt.Sprintf("%s/repos=%d", shape, n), func(b *testing.B) {
-				var mib float64
-				for i := 0; i < b.N; i++ {
-					var before, after runtime.MemStats
-					runtime.GC()
-					runtime.ReadMemStats(&before)
-					cfg := buildCfgShape(b, n, 0, shape == "distinct")
-					require.NoError(b, cfg.Validate())
-					runtime.GC()
-					runtime.ReadMemStats(&after)
-					runtime.KeepAlive(cfg)
-					mib = float64(after.HeapAlloc-before.HeapAlloc) / (1 << 20)
-				}
-				b.ReportMetric(mib, "heap-MiB")
-			})
-		}
+	for _, s := range loadShapes {
+		b.Run(s.name, func(b *testing.B) {
+			data := []byte(s.yaml())
+			var mib float64
+			for b.Loop() {
+				var before, after runtime.MemStats
+				runtime.GC()
+				runtime.ReadMemStats(&before)
+				cfg := &Config{}
+				require.NoError(b, cfg.MergeBytes(data, "yaml"))
+				runtime.GC()
+				runtime.ReadMemStats(&after)
+				runtime.KeepAlive(cfg)
+				mib = float64(after.HeapAlloc-before.HeapAlloc) / (1 << 20)
+			}
+			b.ReportMetric(mib, "heap-MiB")
+		})
 	}
 }
 
