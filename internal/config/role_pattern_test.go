@@ -289,6 +289,9 @@ func TestRolePatternObjectBesideDisjointPatternLoads(t *testing.T) {
 		{"literal account outside the other's account regex", `- role_pattern: 'arn:aws:iam::111111111111:role/ci-.+'
         max_session_duration: 30m
       - role_pattern: 'arn:aws:iam::(222222222222|333333333333):role/ci-.+'`},
+		{"role in another partition", `- role_pattern: 'arn:aws:iam::\d{12}:role/deploy-.+'
+        max_session_duration: 30m
+      - role: "arn:aws-us-gov:iam::111111111111:role/deploy-x"`},
 		{"allowed_accounts outside the other's account regex", `- role_pattern: 'arn:aws:iam::(222222222222|333333333333):role/ci-.+'
       - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
         allowed_accounts: ["111111111111"]

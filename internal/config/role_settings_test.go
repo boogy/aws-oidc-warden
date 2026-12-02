@@ -570,6 +570,8 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 		{"same-settings literal first hides a broad plain grant's role-object outranker", grant("acme/app", max30) + grant("acme/.*", "") + grant("acme/.*", max30), []string{shadowed}},
 		{"unconditional same-subject grant covers a later differing grant", grant("acme/.*", max30) + grant("acme/.*", "") + grant("acme/.*", max30), nil},
 		{"unscoped grant outranks scoped", grant("acme/.*", "") + grant("acme/app", policy), []string{shadowed, unscoped}},
+		{"unscoped grant outranks scoped on each shared role", "  - subject: \"acme/.*\"\n    roles: [\"" + rsAudit + "\", \"" + rsPlan + "\"]\n" +
+			"  - subject: \"acme/app\"\n    " + policy + "\n    roles: [\"" + rsAudit + "\", \"" + rsPlan + "\"]\n", []string{unscoped, unscoped}},
 		{"unscoped distinct literal", grant("acme/api", "") + grant("acme/app", policy), nil},
 		{"unscoped pattern grant outranks scoped literal", pattern("acme/.*", "") + grant("acme/app", policy), []string{shadowed, unscoped}},
 		{"literal grant outranks a later pattern role object", grant("acme/app", "") + pattern("acme/.*", max30), []string{shadowed}},
@@ -599,7 +601,8 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 				require.NoError(t, c.Validate())
 			})
 			for _, code := range []string{shadowed, unscoped} {
-				assert.Equal(t, slices.Contains(tc.want, code), hasWarningCode(t, logs, code), code)
+				want := len(slices.DeleteFunc(slices.Clone(tc.want), func(c string) bool { return c != code }))
+				assert.Equal(t, want, countWarningCode(t, logs, code), code)
 			}
 		})
 	}

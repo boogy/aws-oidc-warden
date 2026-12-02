@@ -1733,6 +1733,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 
 	type warning struct {
 		scoped        bool
+		grant         string
 		winner, loser *RoleMapping
 	}
 	warned := make(map[warning]bool)
@@ -1761,7 +1762,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 				shadowed, shadowing = m, w
 			}
 		}
-		if w := (warning{false, shadowing, shadowed}); shadowed != nil && !warned[w] {
+		if w := (warning{false, issuer + "\x00" + role, shadowing, shadowed}); shadowed != nil && !warned[w] {
 			warned[w] = true
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 				"role is granted by an earlier mapping that outranks a later role object; "+
@@ -1772,7 +1773,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 				slog.String("winningSubject", shadowing.resolvedSubject),
 				slog.String("ignoredOverrideSubject", shadowed.resolvedSubject))
 		}
-		if w := (warning{true, unscoped, scoped}); scoped != nil && !warned[w] {
+		if w := (warning{true, issuer + "\x00" + role, unscoped, scoped}); scoped != nil && !warned[w] {
 			warned[w] = true
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 				"role is granted by an unscoped mapping that outranks a scoped one; "+

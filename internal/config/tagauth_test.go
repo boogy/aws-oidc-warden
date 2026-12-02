@@ -391,12 +391,18 @@ func parseWarnLines(t *testing.T, out string) []warnLine {
 // hasWarningCode reports whether logs contains a config.warning line with code.
 func hasWarningCode(t *testing.T, logs, code string) bool {
 	t.Helper()
+	return countWarningCode(t, logs, code) > 0
+}
+
+func countWarningCode(t *testing.T, logs, code string) int {
+	t.Helper()
+	n := 0
 	for _, w := range parseWarnLines(t, logs) {
 		if w.EventType == "config.warning" && w.Warning == code {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // The issuer-agnostic `<prefix>claim.<name>` tag-auth dimension.

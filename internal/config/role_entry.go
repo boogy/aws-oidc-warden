@@ -230,7 +230,7 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 				continue
 			}
 			for pi, p := range patterns {
-				if p != nil && (e.hasOverride() || m.Roles[pi].hasOverride()) && p.coversName(ref) {
+				if p != nil && (e.hasOverride() || m.Roles[pi].hasOverride()) && ref.partition == p.partition && p.coversName(ref) {
 					return nil, wrap(fmt.Errorf("role %q is also covered by role_pattern %q in this entry, and one of them has its own settings", arn, p.label))
 				}
 			}
