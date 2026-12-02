@@ -17,6 +17,7 @@ import (
 // rolePattern is a compiled role_pattern: literal partition, optional account allow-list, then account/path/name matchers.
 type rolePattern struct {
 	label     string
+	logName   string // label plus allowed_accounts, for decisions and logs
 	partition string
 	accounts  map[string]struct{} // nil = no allow-list
 	account   *matcher
@@ -301,12 +302,7 @@ func (p *rolePattern) accountsDisjoint(q *rolePattern) bool {
 }
 
 // logLabel is the pattern text plus its allowed_accounts, if any.
-func (p *rolePattern) logLabel() string {
-	if p.accounts == nil {
-		return p.label
-	}
-	return p.label + " allowed_accounts=" + strings.Join(utils.SortedKeys(p.accounts), ",")
-}
+func (p *rolePattern) logLabel() string { return p.logName }
 
 // accountKeys returns the accounts this pattern is limited to, or nil when it can match any account.
 func (p *rolePattern) accountKeys() []string {
@@ -478,6 +474,10 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 			}
 			p.accounts[acct] = struct{}{}
 		}
+	}
+	p.logName = p.label
+	if p.accounts != nil {
+		p.logName += " allowed_accounts=" + strings.Join(utils.SortedKeys(p.accounts), ",")
 	}
 	return p, nil
 }

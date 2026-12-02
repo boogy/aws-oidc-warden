@@ -319,8 +319,7 @@ type Config struct {
 	effective                []*RoleMapping             `mapstructure:"-" json:"-"` // fully resolved: issuer bound, role_sets expanded, patterns compiled
 	index                    authzIndex                 `mapstructure:"-" json:"-"` // per-issuer owner-bucketed index over effective (see index.go)
 	mappedRoles              map[string]struct{}        `mapstructure:"-" json:"-"` // mappedRoleKey of every role a mapping names; tag-auth never grants these
-	patternsByAccount        map[string][]*rolePattern  `mapstructure:"-" json:"-"` // role patterns limited to one or more accounts, by account
-	anyAccountPatterns       []*rolePattern             `mapstructure:"-" json:"-"` // role patterns whose account is a regex with no allow-list
+	tagPatterns              *patternIndex              `mapstructure:"-" json:"-"` // every role pattern, for tag-auth exclusion; nil when none
 	auditable                map[string]map[string]bool `mapstructure:"-" json:"-"` // per-issuer claim names the config references (see auditable.go)
 }
 
@@ -1316,7 +1315,7 @@ func (c *Config) Validate() error {
 	warnShadowedRoleGrants(c.effective, covered)
 	warnRoleARNAliases(c.effective, covered)
 	c.mappedRoles = make(map[string]struct{})
-	c.patternsByAccount, c.anyAccountPatterns = nil, nil
+	c.tagPatterns = nil
 	seenPatterns := make(map[*rolePattern]bool)
 	totalRoles := 0
 	for _, m := range c.effective {
@@ -1331,17 +1330,10 @@ func (c *Config) Validate() error {
 				continue
 			}
 			seenPatterns[p] = true
-			accounts := p.accountKeys()
-			if accounts == nil {
-				c.anyAccountPatterns = append(c.anyAccountPatterns, p)
-				continue
+			if c.tagPatterns == nil {
+				c.tagPatterns = &patternIndex{}
 			}
-			if c.patternsByAccount == nil {
-				c.patternsByAccount = make(map[string][]*rolePattern)
-			}
-			for _, acct := range accounts {
-				c.patternsByAccount[acct] = append(c.patternsByAccount[acct], p)
-			}
+			c.tagPatterns.add(p)
 		}
 	}
 
@@ -1940,15 +1932,14 @@ func (c *Config) TagAuthMayGrant(role string) bool {
 	if _, mapped := c.mappedRoles[mappedRoleKey(role)]; mapped {
 		return false
 	}
-	if c.patternsByAccount == nil && c.anyAccountPatterns == nil {
+	if c.tagPatterns == nil {
 		return true
 	}
 	ref, ok := parseRoleRef(role)
 	if !ok {
 		return false
 	}
-	covers := func(p *rolePattern) bool { return p.coversName(ref) }
-	return !slices.ContainsFunc(c.patternsByAccount[ref.account], covers) && !slices.ContainsFunc(c.anyAccountPatterns, covers)
+	return !c.tagPatterns.find(ref, func(p *rolePattern) bool { return p.coversName(ref) })
 }
 
 // mappedRoleKey ignores the ARN path: IAM resolves a role by account and case-insensitive name alone.

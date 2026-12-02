@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
 - `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
-- `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list checked first. A regex that turns case folding off fails to load.
+- `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list checked first. A regex that turns case folding off fails to load. Patterns are indexed by account and literal name edge, so load and tag-auth cost stay flat at thousands of patterns.
 
 ### Changed
 
