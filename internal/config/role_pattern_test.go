@@ -116,6 +116,43 @@ func TestRolePatternDecisionKeepsAllowedAccountsApart(t *testing.T) {
 	}, d.RolePatterns)
 }
 
+func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
+	const literal = `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - role: "arn:aws:iam::111111111111:role/deploy-prod"
+        session_policy: '{"Version":"2012-10-17"}'
+`
+	tests := []struct {
+		name       string
+		yaml       string
+		role       string
+		wantAllow  bool
+		wantPolicy bool
+	}{
+		{"exact spelling", literal + rsPatternTail, "arn:aws:iam::111111111111:role/deploy-prod", true, true},
+		{"case variant via later pattern", literal + rsPatternTail, "arn:aws:iam::111111111111:role/DEPLOY-prod", true, true},
+		{"path variant via later pattern", literal + rsPatternTail, "arn:aws:iam::111111111111:role/x/deploy-prod", false, false},
+		{"other role via later pattern", literal + rsPatternTail, "arn:aws:iam::111111111111:role/deploy-dev", true, false},
+		{"case variant without patterns", literal, "arn:aws:iam::111111111111:role/DEPLOY-prod", false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := rsLoad(t, tc.yaml, false)
+			require.NoError(t, err)
+			d := cfg.Authorize(vIss, "acme/app", tc.role, nil)
+			assert.Equal(t, tc.wantAllow, d.Allows())
+			policy, _ := d.SessionPolicy()
+			assert.Equal(t, tc.wantPolicy, policy != nil)
+		})
+	}
+}
+
+const rsPatternTail = `  - subject: "acme/.+"
+    roles:
+      - role_pattern: 'arn:aws:iam::111111111111:role/deploy-.+'
+`
+
 func TestRolePatternWarningsUseRolePatternAttr(t *testing.T) {
 	const re = `arn:aws:iam::\d{12}:role/ci-.+`
 	logs := captureWarnings(t, func() {

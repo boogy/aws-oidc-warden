@@ -110,7 +110,8 @@ type RoleMapping struct {
 	roleConditions bool     `mapstructure:"-" json:"-"` // conditions come from a role object, not the entry
 	roleLabel      string   `mapstructure:"-" json:"-"` // the role object's role, set only on its override piece
 
-	rolePatterns []*rolePattern `mapstructure:"-" json:"-"` // compiled role_pattern grants; set on effective mappings only
+	rolePatterns []*rolePattern      `mapstructure:"-" json:"-"` // compiled role_pattern grants; set on effective mappings only
+	grantedKeys  map[string]struct{} `mapstructure:"-" json:"-"` // mappedRoleKey of each granted role
 }
 
 // RoleGroupDefaults are the fields a role_group applies uniformly to every
@@ -1319,8 +1320,10 @@ func (c *Config) Validate() error {
 	totalRoles := 0
 	for _, m := range c.effective {
 		totalRoles += len(m.grantedRoles)
+		m.grantedKeys = make(map[string]struct{}, len(m.grantedRoles))
 		for _, role := range m.grantedRoles {
 			c.mappedRoles[mappedRoleKey(role)] = struct{}{}
+			m.grantedKeys[mappedRoleKey(role)] = struct{}{}
 		}
 		for _, p := range m.rolePatterns {
 			if seenPatterns[p] {
@@ -2085,6 +2088,9 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 	}
 
 	ref, refOK := parseRoleRef(role)
+	roleKey := mappedRoleKey(role)
+	var exact, folded *RoleMapping
+	byPattern := false
 	res := newClaimResolver(claims)
 	take := func(mapping *RoleMapping) {
 		if !res.satisfies(mapping.Conditions) {
@@ -2098,11 +2104,16 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 			}
 		}
 
-		if role == "" || (d.authorizing != nil && d.authorizing.order < mapping.order) {
+		if role == "" {
 			return
 		}
-		if slices.Contains(mapping.grantedRoles, role) || refOK && anyPatternMatches(mapping.rolePatterns, ref) {
-			d.authorizing = mapping
+		pat := refOK && anyPatternMatches(mapping.rolePatterns, ref)
+		byPattern = byPattern || pat
+		if (pat || slices.Contains(mapping.grantedRoles, role)) && (exact == nil || mapping.order < exact.order) {
+			exact = mapping
+		}
+		if _, ok := mapping.grantedKeys[roleKey]; (pat || ok) && (folded == nil || mapping.order < folded.order) {
+			folded = mapping
 		}
 	}
 
@@ -2120,6 +2131,11 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		}
 	}
 
+	// a pattern grants every case spelling, so an earlier literal for the same IAM role keeps its scoping
+	d.authorizing = exact
+	if byPattern {
+		d.authorizing = folded
+	}
 	return d
 }
 
