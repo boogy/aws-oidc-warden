@@ -1660,6 +1660,20 @@ func warnRoleARNAliases(effective []*RoleMapping) {
 			spellings[key][role] = struct{}{}
 		}
 	}
+	for _, m := range effective {
+		for _, p := range m.rolePatterns {
+			for _, lm := range effective {
+				if lm.Issuer != m.Issuer {
+					continue
+				}
+				for _, role := range lm.grantedRoles {
+					if ref, ok := parseRoleRef(role); ok && ref.partition == p.partition && p.coversName(ref) && !p.matches(ref) {
+						spellings[m.Issuer+"\x00"+mappedRoleKey(role)][p.label] = struct{}{}
+					}
+				}
+			}
+		}
+	}
 	for _, key := range utils.SortedKeys(spellings) {
 		if len(spellings[key]) < 2 {
 			continue
@@ -2133,7 +2147,7 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 
 	// a pattern grants every case spelling, so an earlier literal for the same IAM role keeps its scoping
 	d.authorizing = exact
-	if byPattern {
+	if byPattern && (exact == nil || !slices.Contains(exact.grantedRoles, role)) {
 		d.authorizing = folded
 	}
 	return d

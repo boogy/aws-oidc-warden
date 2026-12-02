@@ -500,7 +500,7 @@ These fail to load:
 - an `allowed_accounts` list that is empty, has a duplicate or non-12-digit entry, or lists an account the account regex cannot match;
 - the same pattern twice in one entry, or, when either has its own settings, a pattern covering a `role` of the same entry or a second pattern that may cover the same roles (patterns count as separate only with different partitions, disjoint accounts, or conflicting literal name prefixes or suffixes).
 
-When a pattern grants a request, a literal `role` in an earlier mapping with the same ARN, compared case-insensitively, still decides the request's settings.
+When a pattern grants a request that no mapping lists in that exact spelling, a literal `role` in an earlier mapping with the same ARN, compared case-insensitively, still decides the request's settings. A pattern covering a literal role's name under another path warns `role_arn_alias`.
 
 Shadowed-grant warnings compare a pattern with literal roles and with the same pattern in other mappings, not with different overlapping patterns.
 

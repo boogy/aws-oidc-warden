@@ -622,6 +622,9 @@ default_issuer:`, 1)
 		}
 		return out
 	}
+	patternGrant := func(subject, pattern string) string {
+		return "  - subject: \"" + subject + "\"\n    roles:\n      - role_pattern: '" + pattern + "'\n"
+	}
 	tests := []struct {
 		name     string
 		mappings string
@@ -632,6 +635,8 @@ default_issuer:`, 1)
 		{"case variant", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::111122223333:role/audit", ""), true},
 		{"same name in another account", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::444455556666:role/Audit", ""), false},
 		{"path variant under another issuer", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::111122223333:role/ci/Audit", issB), false},
+		{"pattern covering the name under another path", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/ci/Aud.+`), true},
+		{"pattern matching the literal", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/Aud.+`), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
