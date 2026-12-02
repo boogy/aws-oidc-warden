@@ -111,7 +111,7 @@ type RoleMapping struct {
 	roleLabel      string   `mapstructure:"-" json:"-"` // the role object's role, set only on its override piece
 
 	rolePatterns []*rolePattern      `mapstructure:"-" json:"-"` // compiled role_pattern grants; set on effective mappings only
-	grantedKeys  map[string]struct{} `mapstructure:"-" json:"-"` // mappedRoleKey of each granted role
+	grantedKeys  map[string]struct{} `mapstructure:"-" json:"-"` // case-folded ARN of each granted role
 }
 
 // RoleGroupDefaults are the fields a role_group applies uniformly to every
@@ -1323,7 +1323,7 @@ func (c *Config) Validate() error {
 		m.grantedKeys = make(map[string]struct{}, len(m.grantedRoles))
 		for _, role := range m.grantedRoles {
 			c.mappedRoles[mappedRoleKey(role)] = struct{}{}
-			m.grantedKeys[mappedRoleKey(role)] = struct{}{}
+			m.grantedKeys[strings.ToLower(role)] = struct{}{}
 		}
 		for _, p := range m.rolePatterns {
 			if seenPatterns[p] {
@@ -2088,7 +2088,7 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 	}
 
 	ref, refOK := parseRoleRef(role)
-	roleKey := mappedRoleKey(role)
+	roleKey := strings.ToLower(role)
 	var exact, folded *RoleMapping
 	byPattern := false
 	res := newClaimResolver(claims)

@@ -135,6 +135,16 @@ func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
 		{"path variant via later pattern", literal + rsPatternTail, "arn:aws:iam::111111111111:role/x/deploy-prod", false, false},
 		{"other role via later pattern", literal + rsPatternTail, "arn:aws:iam::111111111111:role/deploy-dev", true, false},
 		{"case variant without patterns", literal, "arn:aws:iam::111111111111:role/DEPLOY-prod", false, false},
+		{"earlier literal in another partition", `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - "arn:aws-cn:iam::111111111111:role/deploy-web"
+` + rsPolicyPatternTail, "arn:aws:iam::111111111111:role/deploy-web", true, true},
+		{"earlier literal under another path", `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - "arn:aws:iam::111111111111:role/x/deploy-web"
+` + rsPolicyPatternTail, "arn:aws:iam::111111111111:role/deploy-web", true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,6 +157,12 @@ func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
 		})
 	}
 }
+
+const rsPolicyPatternTail = `  - subject: "acme/.+"
+    roles:
+      - role_pattern: 'arn:aws:iam::111111111111:role/deploy-.+'
+        session_policy: '{"Version":"2012-10-17"}'
+`
 
 const rsPatternTail = `  - subject: "acme/.+"
     roles:
@@ -233,6 +249,8 @@ func TestRolePatternLoadErrors(t *testing.T) {
         role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'`, "exactly one of"},
 		{"allowed_accounts on role", `- role: "` + rsPlan + `"
         allowed_accounts: ["111111111111"]`, "allowed_accounts requires role_pattern"},
+		{"empty role_pattern", `- role_pattern: ""
+        allowed_accounts: ["111111111111"]`, "role_pattern must not be empty"},
 		{"name .+", `- role_pattern: 'arn:aws:iam::\d{12}:role/.+'`, "matches every value"},
 		{"name .+ under a path", `- role_pattern: 'arn:aws:iam::\d{12}:role/team-a/.+'`, "matches every value"},
 		{"name charset class", `- role_pattern: 'arn:aws:iam::\d{12}:role/[\w+=,.@-]+'`, "too broad"},

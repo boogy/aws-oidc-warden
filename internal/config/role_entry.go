@@ -60,6 +60,9 @@ func roleEntryHookFunc() mapstructure.DecodeHookFuncType {
 			if hasRole == hasPattern {
 				return nil, errors.New("role object needs exactly one of `role` or `role_pattern`")
 			}
+			if s, ok := v["role_pattern"].(string); ok && strings.TrimSpace(s) == "" {
+				return nil, errors.New("role_pattern must not be empty")
+			}
 			for _, key := range utils.SortedKeys(v) {
 				if v[key] == nil {
 					return nil, fmt.Errorf("role setting %q is present but empty", key)
