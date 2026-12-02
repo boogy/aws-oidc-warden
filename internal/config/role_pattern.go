@@ -132,12 +132,12 @@ func literalEdge(re *syntax.Regexp, suffix bool) (int, bool) {
 		n, _ := literalEdge(re.Sub[0], suffix)
 		return n, false
 	case syntax.OpAlternate:
-		n, whole := math.MaxInt, true
+		n := math.MaxInt
 		for _, sub := range re.Sub {
-			sn, sw := literalEdge(sub, suffix)
-			n, whole = min(n, sn), whole && sw
+			sn, _ := literalEdge(sub, suffix)
+			n = min(n, sn)
 		}
-		return n, whole
+		return n, false // stacked alternations fix no characters in common
 	case syntax.OpConcat:
 		n := 0
 		for i := range re.Sub {
@@ -367,7 +367,7 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 			return nil, fmt.Errorf("role_pattern name %q is too broad: it needs a literal prefix or suffix of at least %d characters", nameRe, minNameLiteral)
 		}
 	}
-	if p.account.re == nil && isLiteralPattern(nameRe) && (pathRe == "" || isLiteralPattern(pathRe)) {
+	if isLiteralPattern(accountRe) && isLiteralPattern(nameRe) && (pathRe == "" || isLiteralPattern(pathRe)) {
 		return nil, errors.New("role_pattern has no regex; use role: for a single ARN")
 	}
 

@@ -231,6 +231,8 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"all literal", `- role_pattern: 'arn:aws:iam::111122223333:role/Plan'`, "no regex"},
 		{"all literal in groups", `- role_pattern: 'arn:aws:iam::111122223333:role/(deploy)-(prod)'`, "no regex"},
 		{"all literal case-folded", `- role_pattern: 'arn:aws:iam::111122223333:role/(?i)deploy'`, "no regex"},
+		{"all literal with a grouped account", `- role_pattern: 'arn:aws:iam::(111122223333):role/deploy'`, "no regex"},
+		{"stacked single-character alternations", `- role_pattern: 'arn:aws:iam::\d{12}:role/(?:a|zz|b|zz)(?:a|zz|b|zz)(?:a|zz|b|zz).*'`, "too broad"},
 		{"non-digit literal account", `- role_pattern: 'arn:aws:iam::acme:role/ci-.+'`, "12-digit"},
 		{"colon in account", `- role_pattern: 'arn:aws:iam::\d{12}:x:role/ci-.+'`, "contain no"},
 		{"slash in account", `- role_pattern: 'arn:aws:iam::\d/{12}:role/ci-.+'`, "contain no"},

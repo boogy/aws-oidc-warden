@@ -1683,6 +1683,17 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 			}
 		}
 	}
+	patternAccounts := make(map[string][]string)
+	for _, m := range effective {
+		for _, p := range m.rolePatterns {
+			key := m.Issuer + "\x00" + p.label
+			for _, acct := range p.accountKeys() {
+				if !slices.Contains(patternAccounts[key], acct) {
+					patternAccounts[key] = append(patternAccounts[key], acct)
+				}
+			}
+		}
+	}
 	grants := make(map[string][]*RoleMapping)
 	for _, m := range effective {
 		for _, role := range m.grantedRoles {
@@ -1697,9 +1708,19 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 			own[role] = struct{}{}
 		}
 		for _, p := range m.rolePatterns {
-			if _, dup := own[p.label]; !dup {
-				key := m.Issuer + "\x00" + p.label + "\x00" + strings.Join(p.accountKeys(), ",")
-				grants[key] = append(grants[key], m)
+			if _, dup := own[p.label]; dup {
+				continue
+			}
+			base := m.Issuer + "\x00" + p.label
+			accts := p.accountKeys()
+			if accts == nil {
+				accts = append(slices.Clone(patternAccounts[base]), "*")
+			}
+			for _, acct := range accts {
+				key := base + "\x00" + acct
+				if !slices.Contains(grants[key], m) {
+					grants[key] = append(grants[key], m)
+				}
 			}
 		}
 		for role, ref := range refs[m.Issuer] {
@@ -1710,6 +1731,11 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 		}
 	}
 
+	type warning struct {
+		scoped        bool
+		winner, loser *RoleMapping
+	}
+	warned := make(map[warning]bool)
 	for _, key := range utils.SortedKeys(grants) {
 		pieces := grants[key]
 		if len(pieces) < 2 {
@@ -1735,7 +1761,8 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 				shadowed, shadowing = m, w
 			}
 		}
-		if shadowed != nil {
+		if w := (warning{false, shadowing, shadowed}); shadowed != nil && !warned[w] {
+			warned[w] = true
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 				"role is granted by an earlier mapping that outranks a later role object; "+
 					"the role object's settings will NOT be applied when both match",
@@ -1745,7 +1772,8 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 				slog.String("winningSubject", shadowing.resolvedSubject),
 				slog.String("ignoredOverrideSubject", shadowed.resolvedSubject))
 		}
-		if scoped != nil {
+		if w := (warning{true, unscoped, scoped}); scoped != nil && !warned[w] {
+			warned[w] = true
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 				"role is granted by an unscoped mapping that outranks a scoped one; "+
 					"the session policy will NOT be applied when both match",
