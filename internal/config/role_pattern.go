@@ -236,9 +236,12 @@ func foldsCase(re *syntax.Regexp) bool {
 	return !slices.ContainsFunc(re.Sub, func(sub *syntax.Regexp) bool { return !foldsCase(sub) })
 }
 
+// maxFoldingRune is the highest rune with a case fold; TestMaxFoldingRune checks it.
+const maxFoldingRune = 0x1E943
+
 var foldingRunes = sync.OnceValue(func() []rune {
 	var rs []rune
-	for r := rune(0); r <= unicode.MaxRune; r++ {
+	for r := rune(0); r <= maxFoldingRune; r++ {
 		if unicode.SimpleFold(r) != r {
 			rs = append(rs, r)
 		}

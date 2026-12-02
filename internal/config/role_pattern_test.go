@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -93,6 +94,40 @@ func TestRolePatternDecisionListsEachPatternOnce(t *testing.T) {
 	require.NoError(t, err)
 	d := cfg.Authorize(vIss, "acme/app", "arn:aws:iam::111122223333:role/other", nil)
 	assert.Equal(t, []string{`arn:aws:iam::\d{12}:role/ci-.+`}, d.RolePatterns)
+}
+
+func TestRolePatternWarningsUseRolePatternAttr(t *testing.T) {
+	const re = `arn:aws:iam::\d{12}:role/ci-.+`
+	logs := captureWarnings(t, func() {
+		_, err := rsLoad(t, `role_mappings:
+  - subject: "acme/.+"
+    roles:
+      - role_pattern: '`+re+`'
+      - role: "arn:aws:iam::111122223333:role/Audit"
+        conditions: {ref: "main"}
+  - subject: "acme/app"
+    roles:
+      - role_pattern: '`+re+`'
+        max_session_duration: 30m
+`, false)
+		require.NoError(t, err)
+	})
+	var codes []string
+	for _, w := range parseWarnLines(t, logs) {
+		if w.Warning == "unconditional_role_beside_conditioned" || w.Warning == "role_override_shadowed" {
+			assert.Empty(t, w.Role, w.Warning)
+			assert.Equal(t, re, w.Pattern, w.Warning)
+			codes = append(codes, w.Warning)
+		}
+	}
+	assert.ElementsMatch(t, []string{"unconditional_role_beside_conditioned", "role_override_shadowed"}, codes)
+}
+
+func TestMaxFoldingRune(t *testing.T) {
+	for r := rune(maxFoldingRune + 1); r <= unicode.MaxRune; r++ {
+		require.Equal(t, r, unicode.SimpleFold(r), "rune %U folds; raise maxFoldingRune", r)
+	}
+	assert.NotEqual(t, rune(maxFoldingRune), unicode.SimpleFold(maxFoldingRune))
 }
 
 func TestRolePatternNeverTagAuthorized(t *testing.T) {

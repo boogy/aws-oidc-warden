@@ -549,6 +549,9 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 		}
 		return out
 	}
+	inAccount := func(subject, account, settings string) string {
+		return pattern(subject, "allowed_accounts: [\""+account+"\"]\n        "+settings)
+	}
 	const shadowed, unscoped = "role_override_shadowed", "unscoped_mapping_outranks_scoped"
 	tests := []struct {
 		name     string
@@ -571,6 +574,8 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 		{"unscoped pattern grant outranks scoped literal", pattern("acme/.*", "") + grant("acme/app", policy), []string{shadowed, unscoped}},
 		{"literal grant outranks a later pattern role object", grant("acme/app", "") + pattern("acme/.*", max30), []string{shadowed}},
 		{"same pattern unscoped first", pattern("acme/.*", "") + pattern("acme/app", policy), []string{shadowed, unscoped}},
+		{"same pattern with disjoint allowed_accounts", inAccount("acme/.*", "111111111111", "") + inAccount("acme/.*", "222222222222", policy), nil},
+		{"same pattern with the same allowed_accounts", inAccount("acme/.*", "111111111111", "") + inAccount("acme/.*", "111111111111", policy), []string{shadowed, unscoped}},
 		{"pattern grant on a disjoint subject", pattern("other/.*", "") + grant("acme/app", policy), nil},
 		{"literal outside an earlier pattern", grant("other/.*", "") + grant("acme/app", max30), nil},
 		{"unconditional matching pattern covers later literal grants", grant("acme/.*", max30) + grant("acme/app", "") + grant("acme/app", max30), nil},

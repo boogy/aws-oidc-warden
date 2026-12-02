@@ -1688,7 +1688,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 		}
 		for _, p := range m.rolePatterns {
 			if !slices.Contains(m.grantedRoles, p.label) {
-				key := m.Issuer + "\x00" + p.label
+				key := m.Issuer + "\x00" + p.label + "\x00" + strings.Join(p.accountKeys(), ",")
 				grants[key] = append(grants[key], m)
 			}
 		}
@@ -1697,7 +1697,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 		}
 		for key, ref := range refs {
 			issuer, role, _ := strings.Cut(key, "\x00")
-			if issuer == m.Issuer && !slices.Contains(m.grantedRoles, role) && anyPatternMatches(m.rolePatterns, ref) {
+			if issuer == m.Issuer && !slices.Contains(m.grantedRoles, role) && !slices.Contains(grants[key], m) && anyPatternMatches(m.rolePatterns, ref) {
 				grants[key] = append(grants[key], m)
 			}
 		}
@@ -1709,6 +1709,10 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 			continue
 		}
 		issuer, role, _ := strings.Cut(key, "\x00")
+		roleAttr := "roleArn"
+		if r, _, isPattern := strings.Cut(role, "\x00"); isPattern {
+			role, roleAttr = r, "rolePattern"
+		}
 		idx := newGrantIndex(pieces)
 		var shadowed, shadowing, scoped, unscoped *RoleMapping
 		for _, m := range pieces {
@@ -1730,7 +1734,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 					"the role object's settings will NOT be applied when both match",
 				slog.String("warning", "role_override_shadowed"),
 				slog.String("issuer", issuer),
-				slog.String("roleArn", role),
+				slog.String(roleAttr, role),
 				slog.String("winningSubject", shadowing.resolvedSubject),
 				slog.String("ignoredOverrideSubject", shadowed.resolvedSubject))
 		}
@@ -1740,7 +1744,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 					"the session policy will NOT be applied when both match",
 				slog.String("warning", "unscoped_mapping_outranks_scoped"),
 				slog.String("issuer", issuer),
-				slog.String("roleArn", role),
+				slog.String(roleAttr, role),
 				slog.String("winningSubject", unscoped.resolvedSubject),
 				slog.String("ignoredPolicySubject", scoped.resolvedSubject))
 		}

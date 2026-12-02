@@ -302,16 +302,16 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 			if e.Conditions != nil {
 				continue
 			}
-			roles := resolved[ri]
+			roles, roleAttr := resolved[ri], "roleArn"
 			if patterns[ri] != nil {
-				roles = []string{e.RolePattern}
+				roles, roleAttr = []string{e.RolePattern}, "rolePattern"
 			}
 			for _, arn := range roles {
 				logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 					"role has no conditions while other roles in the same entry do; any matching subject can assume it",
 					slog.String("warning", "unconditional_role_beside_conditioned"),
 					slog.String("source", fmt.Sprintf("%s[%d]", source, i)),
-					slog.String("roleArn", arn))
+					slog.String(roleAttr, arn))
 			}
 		}
 	}

@@ -367,6 +367,7 @@ type warnLine struct {
 	Warning   string `json:"warning"`
 	Key       string `json:"key"`
 	Role      string `json:"roleArn"`
+	Pattern   string `json:"rolePattern"`
 	Subject   string `json:"subject"`
 	Winning   string `json:"winningSubject"`
 	Count     int    `json:"mappingCount"`
