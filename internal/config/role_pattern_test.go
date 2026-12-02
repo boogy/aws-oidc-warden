@@ -168,6 +168,7 @@ func TestRolePatternNeverTagAuthorized(t *testing.T) {
 		{"unparseable ARN", "arn:aws:iam::999988887777:role/ci-Key", false},
 		{"unlisted account is tag-eligible", "arn:aws:iam::777777777777:role/github-deploy", true},
 		{"unrelated name is tag-eligible", "arn:aws:iam::999988887777:role/tagged", true},
+		{"unrelated name under a DEL path is tag-eligible", "arn:aws:iam::999988887777:role/a\x7f/tagged", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -229,6 +230,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
         max_session_duration: 30m`, "also covered by role_pattern"},
 		{"all literal", `- role_pattern: 'arn:aws:iam::111122223333:role/Plan'`, "no regex"},
 		{"all literal in groups", `- role_pattern: 'arn:aws:iam::111122223333:role/(deploy)-(prod)'`, "no regex"},
+		{"all literal case-folded", `- role_pattern: 'arn:aws:iam::111122223333:role/(?i)deploy'`, "no regex"},
 		{"non-digit literal account", `- role_pattern: 'arn:aws:iam::acme:role/ci-.+'`, "12-digit"},
 		{"colon in account", `- role_pattern: 'arn:aws:iam::\d{12}:x:role/ci-.+'`, "contain no"},
 		{"slash in account", `- role_pattern: 'arn:aws:iam::\d/{12}:role/ci-.+'`, "contain no"},

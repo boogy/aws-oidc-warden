@@ -485,7 +485,7 @@ Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`
 
 A request is checked in this order: the global [`cross_account`](#cross-account-settings) allow-list, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
 
-The path narrows a pattern but is not a security boundary. AWS documents role names as unique per account, independent of path, so the name regex must be specific on its own. A request whose name is outside IAM's documented charset (`[A-Za-z0-9_+=,.@-]`, at most 64 characters) or whose path is not printable ASCII is denied before any regex runs. Role trust policies stay the last gate.
+The path narrows a pattern but is not a security boundary. AWS documents role names as unique per account, independent of path, so the name regex must be specific on its own. A request whose name is outside IAM's documented charset (`[A-Za-z0-9_+=,.@-]`, at most 64 characters) or whose path has a character outside `!` to DEL (U+0021–U+007F) is denied before any regex runs. Role trust policies stay the last gate.
 
 These fail to load:
 

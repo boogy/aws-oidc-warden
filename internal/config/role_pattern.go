@@ -79,7 +79,7 @@ func parseRoleRef(s string) (roleRef, bool) {
 			return r, false
 		}
 		for i := 0; i < len(r.path); i++ {
-			if r.path[i] < '!' || r.path[i] > '~' {
+			if r.path[i] < '!' || r.path[i] > 0x7f {
 				return r, false
 			}
 		}
@@ -289,7 +289,7 @@ func compileFolded(field, re, resource string, rc regexCache) (*matcher, error) 
 	return m, nil
 }
 
-// isLiteralPattern reports whether s, parsed as a regex, matches exactly one string.
+// isLiteralPattern reports whether s, parsed as a regex, matches exactly one string up to case.
 func isLiteralPattern(s string) bool {
 	tree, err := parsePattern(s)
 	if err != nil {
@@ -304,11 +304,10 @@ func literalTree(re *syntax.Regexp) bool {
 		return literalTree(re.Sub[0])
 	case syntax.OpConcat:
 		return !slices.ContainsFunc(re.Sub, func(sub *syntax.Regexp) bool { return !literalTree(sub) })
-	case syntax.OpEmptyMatch:
+	case syntax.OpEmptyMatch, syntax.OpLiteral:
 		return true
 	}
-	_, ok := literalOf(re)
-	return ok
+	return false
 }
 
 // parseRolePattern compiles a role_pattern and its optional allowed_accounts.
