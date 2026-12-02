@@ -483,3 +483,44 @@ func FuzzRolePatternAuthorize(f *testing.F) {
 		}
 	})
 }
+
+func TestNamesCoveredMatchesFullScan(t *testing.T) {
+	roles := []string{
+		"arn:aws:iam::111111111111:role/deploy-web",
+		"arn:aws:iam::111111111111:role/ci/DEPLOY-api",
+		"arn:aws:iam::111111111111:role/Kit-runner",
+		"arn:aws:iam::111111111111:role/kit-runner2",
+		"arn:aws:iam::111111111111:role/ssh-deployer",
+		"arn:aws:iam::111111111111:role/build-x",
+		"arn:aws:iam::222222222222:role/deploy-db",
+		"arn:aws-cn:iam::111111111111:role/deploy-cn",
+		"arn:aws:iam::111111111111:role/dep",
+	}
+	mappings := []*RoleMapping{{Issuer: vIss, grantedRoles: roles}}
+	idx := literalsByIssuer(mappings)[vIss]
+	for _, pattern := range []string{
+		`arn:aws:iam::111111111111:role/deploy-.+`,
+		`arn:aws:iam::\d{12}:role/DEPLOY-.+`,
+		`arn:aws:iam::\d{12}:role/\x{212A}it-.+`,
+		`arn:aws:iam::111111111111:role/.*-deployer`,
+		`arn:aws:iam::111111111111:role/(build|deploy)-.+`,
+		`arn:aws-cn:iam::111111111111:role/deploy-.+`,
+	} {
+		t.Run(pattern, func(t *testing.T) {
+			p, err := parseRolePattern(pattern, nil, regexCache{})
+			require.NoError(t, err)
+			var want []string
+			for _, role := range roles {
+				if ref, ok := parseRoleRef(role); ok && ref.partition == p.partition && p.coversName(ref) {
+					want = append(want, role)
+				}
+			}
+			var got []string
+			for _, l := range p.namesCovered(idx) {
+				got = append(got, l.role)
+			}
+			assert.ElementsMatch(t, want, got)
+			assert.NotEmpty(t, want)
+		})
+	}
+}

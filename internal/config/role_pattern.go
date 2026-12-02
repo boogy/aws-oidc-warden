@@ -203,6 +203,83 @@ func foldCompatible(a, b []rune, suffix bool) bool {
 	return strings.EqualFold(string(a), string(b))
 }
 
+// literalGrant is a literal role grant parsed once for pattern coverage checks.
+type literalGrant struct {
+	role string
+	ref  roleRef
+	key  string // case-folded name, reversed in literalIndex.bySuffix
+}
+
+// literalIndex holds one issuer's distinct literal role grants sorted by folded name and by its reverse.
+type literalIndex struct {
+	byPrefix, bySuffix []literalGrant
+}
+
+// literalsByIssuer indexes each issuer's distinct literal role grants by name.
+func literalsByIssuer(effective []*RoleMapping) map[string]*literalIndex {
+	out := make(map[string]*literalIndex)
+	seen := make(map[string]bool)
+	for _, m := range effective {
+		for _, role := range m.grantedRoles {
+			if k := m.Issuer + "\x00" + role; !seen[k] {
+				seen[k] = true
+				if ref, ok := parseRoleRef(role); ok {
+					if out[m.Issuer] == nil {
+						out[m.Issuer] = &literalIndex{}
+					}
+					idx, key := out[m.Issuer], foldKey([]rune(ref.name))
+					idx.byPrefix = append(idx.byPrefix, literalGrant{role, ref, key})
+					idx.bySuffix = append(idx.bySuffix, literalGrant{role, ref, reverse(key)})
+				}
+			}
+		}
+	}
+	for _, idx := range out {
+		for _, s := range [][]literalGrant{idx.byPrefix, idx.bySuffix} {
+			slices.SortFunc(s, func(a, b literalGrant) int { return strings.Compare(a.key, b.key) })
+		}
+	}
+	return out
+}
+
+// namesCovered returns the literal grants whose partition, account and name p covers, at any path.
+func (p *rolePattern) namesCovered(idx *literalIndex) []literalGrant {
+	if idx == nil {
+		return nil
+	}
+	list, affix := idx.byPrefix, foldKey(p.namePrefix)
+	if len(p.nameSuffix) > len(p.namePrefix) {
+		list, affix = idx.bySuffix, reverse(foldKey(p.nameSuffix))
+	}
+	i, _ := slices.BinarySearchFunc(list, affix, func(l literalGrant, t string) int { return strings.Compare(l.key, t) })
+	var out []literalGrant
+	for ; i < len(list) && strings.HasPrefix(list[i].key, affix); i++ {
+		if l := list[i]; l.ref.partition == p.partition && p.coversName(l.ref) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// foldKey maps each rune to the smallest rune of its case-folding orbit.
+func foldKey(rs []rune) string {
+	out := make([]rune, len(rs))
+	for i, r := range rs {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			m = min(m, f)
+		}
+		out[i] = m
+	}
+	return string(out)
+}
+
+func reverse(s string) string {
+	rs := []rune(s)
+	slices.Reverse(rs)
+	return string(rs)
+}
+
 // disjoint reports whether no role can match both p and q.
 func (p *rolePattern) disjoint(q *rolePattern) bool {
 	if p.partition != q.partition {

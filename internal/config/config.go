@@ -1312,8 +1312,9 @@ func (c *Config) Validate() error {
 		iss := c.Issuers[i].Issuer
 		c.auditable[iss] = auditableClaimsFor(iss, &c.Issuers[i], c.effective)
 	}
-	warnShadowedRoleGrants(c.effective)
-	warnRoleARNAliases(c.effective)
+	covered := patternCoverage(c.effective)
+	warnShadowedRoleGrants(c.effective, covered)
+	warnRoleARNAliases(c.effective, covered)
 	c.mappedRoles = make(map[string]struct{})
 	c.patternsByAccount, c.anyAccountPatterns = nil, nil
 	seenPatterns := make(map[*rolePattern]bool)
@@ -1648,8 +1649,27 @@ func validateRoleSessionName(name string) error {
 	return nil
 }
 
+type issuerPattern struct {
+	issuer string
+	p      *rolePattern
+}
+
+// patternCoverage maps each issuer's role patterns to the literal grants whose name they cover.
+func patternCoverage(effective []*RoleMapping) map[issuerPattern][]literalGrant {
+	literals := literalsByIssuer(effective)
+	out := make(map[issuerPattern][]literalGrant)
+	for _, m := range effective {
+		for _, p := range m.rolePatterns {
+			if k := (issuerPattern{m.Issuer, p}); out[k] == nil {
+				out[k] = p.namesCovered(literals[m.Issuer])
+			}
+		}
+	}
+	return out
+}
+
 // warnRoleARNAliases warns when one issuer grants the same IAM role under differently spelled ARNs (path or case).
-func warnRoleARNAliases(effective []*RoleMapping) {
+func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]literalGrant) {
 	spellings := make(map[string]map[string]struct{})
 	for _, m := range effective {
 		for _, role := range m.grantedRoles {
@@ -1660,17 +1680,10 @@ func warnRoleARNAliases(effective []*RoleMapping) {
 			spellings[key][role] = struct{}{}
 		}
 	}
-	for _, m := range effective {
-		for _, p := range m.rolePatterns {
-			for _, lm := range effective {
-				if lm.Issuer != m.Issuer {
-					continue
-				}
-				for _, role := range lm.grantedRoles {
-					if ref, ok := parseRoleRef(role); ok && ref.partition == p.partition && p.coversName(ref) && !p.matches(ref) {
-						spellings[m.Issuer+"\x00"+mappedRoleKey(role)][p.label] = struct{}{}
-					}
-				}
+	for k, lits := range covered {
+		for _, l := range lits {
+			if !k.p.path.match(l.ref.path) {
+				spellings[k.issuer+"\x00"+mappedRoleKey(l.role)][k.p.label] = struct{}{}
 			}
 		}
 	}
@@ -1688,18 +1701,7 @@ func warnRoleARNAliases(effective []*RoleMapping) {
 }
 
 // warnShadowedRoleGrants warns when an earlier grant that can match the same subject hides a later grant's session_policy or per-role settings.
-func warnShadowedRoleGrants(effective []*RoleMapping) {
-	refs := make(map[string]map[string]roleRef)
-	for _, m := range effective {
-		for _, role := range m.grantedRoles {
-			if ref, ok := parseRoleRef(role); ok {
-				if refs[m.Issuer] == nil {
-					refs[m.Issuer] = make(map[string]roleRef)
-				}
-				refs[m.Issuer][role] = ref
-			}
-		}
-	}
+func warnShadowedRoleGrants(effective []*RoleMapping, covered map[issuerPattern][]literalGrant) {
 	patternAccounts := make(map[string][]string)
 	for _, m := range effective {
 		for _, p := range m.rolePatterns {
@@ -1740,10 +1742,14 @@ func warnShadowedRoleGrants(effective []*RoleMapping) {
 				}
 			}
 		}
-		for role, ref := range refs[m.Issuer] {
-			if _, dup := own[role]; !dup && anyPatternMatches(m.rolePatterns, ref) {
-				key := m.Issuer + "\x00" + role
-				grants[key] = append(grants[key], m)
+		added := make(map[string]bool)
+		for _, p := range m.rolePatterns {
+			for _, l := range covered[issuerPattern{m.Issuer, p}] {
+				if _, dup := own[l.role]; !dup && !added[l.role] && p.path.match(l.ref.path) {
+					added[l.role] = true
+					key := m.Issuer + "\x00" + l.role
+					grants[key] = append(grants[key], m)
+				}
 			}
 		}
 	}
@@ -2145,7 +2151,7 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		}
 	}
 
-	// a pattern grants every case spelling, so an earlier literal for the same IAM role keeps its scoping
+	// a pattern grants every case spelling, so an earlier literal for the same ARN, case-folded, keeps its scoping
 	d.authorizing = exact
 	if byPattern && (exact == nil || !slices.Contains(exact.grantedRoles, role)) {
 		d.authorizing = folded
