@@ -28,7 +28,7 @@ Three sources, in **increasing** precedence:
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
-> The service config file and S3 overlay **ignore unknown top-level keys** with only a `config.warning` (`warning=unknown_config_key`); unknown nested keys are rejected, except the removed `tag_auth.transitive_session_tags: false` (ignored, `warning=removed_config_key`) and the user-chosen keys of map-valued fields (`role_sets` names, claim names under `conditions:`, `session_tags`, `claim_mappings`); `config_fragments`/`mappings_file` reject any top-level key other than `default_issuer`, `role_sets`, `role_mappings`, `role_groups`. A typo'd or renamed top-level key configures nothing while appearing to work, and [`cmd/validate`](#validating-a-config) still exits 0 on it — check its output for that warning before deploying.
+> The service config file and S3 overlay **ignore unknown top-level keys** with only a `config.warning` (`warning=unknown_config_key`); unknown nested keys are rejected, except the removed `tag_auth.transitive_session_tags: false` (ignored, `warning=removed_config_key`) and the user-chosen keys of map-valued fields (`role_sets` names, claim names under `conditions:`, `session_tags`, `claim_mappings`); `config_fragments`/`mappings_file` reject any top-level key other than `default_issuer`, `role_sets`, `role_mappings`, `role_groups`. A typo'd or renamed top-level key configures nothing while appearing to work, and [`cmd/validate`](#validating-a-config) exits 0 on it unless run with `-strict`.
 
 ## The issuer model
 
@@ -760,15 +760,74 @@ Rules enforced on every merge:
 
 ## Validating a config
 
-`cmd/validate` (`make build-validate`) builds the config exactly as the service does at cold start (service config, then S3 overlay, mappings file and fragments merged) and exits 1 on any error. It starts no server. Run it in CI on every change to the service config, the mappings file or a fragment, before deploying or uploading.
+`cmd/validate` (`make build-validate`) runs the service's own cold start (service config, then S3 overlay, mappings file and fragments merged, then cache, claims extractor, audit logger and IdP wiring) and exits 1 on any error. Only the network warm-ups are skipped (JWKS prefetch, STS caller identity, IdP key load); they log and never reject a config. A check added to the service's startup therefore runs in `validate` with no change to it. It starts no server. Run it in CI on every change to the service config, the mappings file or a fragment, before deploying or uploading.
 
 | Flag                 | Meaning                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-config PATH`       | Service config file. Required; a missing file is an error, never a silent fallback to defaults                                                                                                                                                                  |
 | `-override URI=PATH` | Serve a local file wherever the service reads the `s3://` URI (S3 overlay, `mappings_file` or a fragment, including ones the overlay adds), parsed by the URI's extension. Repeatable; checksum pins still apply; an override the build never reads is an error |
+| `-sources DIR`       | Read every `s3://BUCKET/KEY` source from `DIR/KEY` instead of S3, whatever the bucket, so a config repo laid out like the bucket validates with no AWS access. A missing file is an error; `-override` still wins                                                   |
 | `-offline`           | Fail, naming each one, if any remote source has no `-override`, instead of fetching it. Needs no AWS credentials                                                                                                                                                |
+| `-strict`            | Exit 1 if loading logs any warning (`config.warning` and other warn-level events): an ignored unknown or removed key, a shadowed role grant, an inactive audit trail, an unpinned bucket owner. The `apigw`/`alb` delegation notice is not counted. Use it in CI                                                    |
 
-The check covers the merged result, not each file alone: a `role_sets` name defined in two layers, or a fragment `default_issuer` that is not a base issuer, only fails once every layer is loaded. A source without an override is fetched from S3, which needs read access; with every source in git, use `-offline`.
+The check covers the merged result, not each file alone: a `role_sets` name defined in two layers, or a fragment `default_issuer` that is not a base issuer, only fails once every layer is loaded. A source without an override is fetched from S3, which needs read access; with every source in git, use `-sources` or `-offline`.
+
+### In CI
+
+Gate every change to the config repo on `validate -strict`, so a config that fails or warns never reaches S3 or a deploy. Build `validate` at the warden version you run in production; a newer validator may accept keys the deployed service rejects.
+
+```yaml
+# .github/workflows/validate-config.yml in the config repo
+name: validate-config
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: boogy/aws-oidc-warden
+          ref: v5.0.4 # the deployed version
+          path: .warden
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .warden/go.mod
+      - run: cd .warden && go build -o "$RUNNER_TEMP/validate" ./cmd/validate
+      - run: $RUNNER_TEMP/validate -strict -sources . -config service.yaml
+```
+
+Make this job a required status check, and let only the deploy or upload job that `needs: validate` write to the config bucket. `-sources .` reads each `s3://` source from the repo path equal to its key, so the repo mirrors the bucket's layout.
+
+#### Multi-region
+
+`validate` applies `AOW_*` env vars as the service does, so settings a deployment sets in the Lambda environment (per-region bucket or table names) must be set here too, or the checked config is not the deployed one. Run one job per region with that region's env:
+
+```yaml
+jobs:
+  validate:
+    strategy:
+      matrix:
+        include:
+          - region: us-east-1
+            config_bucket: acme-warden-config-us-east-1
+            cache_table: warden-jwks-us-east-1
+          - region: eu-west-1
+            config_bucket: acme-warden-config-eu-west-1
+            cache_table: warden-jwks-eu-west-1
+    env:
+      AWS_REGION: ${{ matrix.region }}
+      AOW_S3_CONFIG_BUCKET: ${{ matrix.config_bucket }}
+      AOW_CACHE_DYNAMODB_TABLE: ${{ matrix.cache_table }}
+    # steps as above
+```
+
+Copy the env from the deployment's IaC, not by hand, so CI and the Lambda cannot drift.
 
 ### Single config file
 

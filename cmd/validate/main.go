@@ -11,8 +11,10 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/config"
@@ -51,7 +53,10 @@ func main() {
 	ov := overrides{}
 	flag.Var(ov, "override", "s3://URI=PATH: read a local file in place of an S3 source (overlay, mappings_file or config_fragments entry), parsed as the URI's format; write \"=\" in a key as %3D; repeatable")
 	offline := flag.Bool("offline", false, "Fail instead of fetching any remote source that has no -override")
+	sources := flag.String("sources", "", "Directory holding every S3 source by its key: s3://BUCKET/KEY is read from DIR/KEY, never fetched; -override still wins")
+	strict := flag.Bool("strict", false, "Exit 1 if loading logs any warning, such as an ignored unknown key or a shadowed role grant")
 	flag.Parse()
+	warnings := countWarnings()
 
 	fail := func(component string, err error) {
 		logevent.Error(ctx, logger, logevent.AppInitFailure, "config validation failed",
@@ -72,12 +77,15 @@ func main() {
 	}
 
 	var consumer aws.AwsConsumerInterface
-	if !*offline {
+	if !*offline && *sources == "" {
 		consumer = aws.NewAwsConsumer(c)
 	}
-	cfg, err := run(c, ov, *offline, consumer)
+	cfg, err := run(c, ov, *sources, *offline, consumer)
 	if err != nil {
 		fail("config", err)
+	}
+	if n := warnings.Load(); *strict && n > 0 {
+		fail("config", fmt.Errorf("-strict: %d warning(s) logged above", n))
 	}
 	logevent.Info(ctx, logger, logevent.ConfigValidated, "configuration is valid",
 		slog.Int("issuerCount", len(cfg.Issuers)),
@@ -86,9 +94,11 @@ func main() {
 		slog.Int("totalGroups", len(cfg.RoleGroups)))
 }
 
-// run builds the merged config exactly as the service does at cold start, reading overridden S3 objects from local files.
-func run(c *config.Config, ov overrides, offline bool, consumer aws.AwsConsumerInterface) (*config.Config, error) {
-	if offline {
+// run runs the service's cold start on the config, reading S3 objects from local files where given.
+func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.AwsConsumerInterface) (*config.Config, error) {
+	if dir != "" {
+		consumer = nil
+	} else if offline {
 		var missing []string
 		for _, uri := range remoteSources(c) {
 			if _, ok := ov[uri]; !ok {
@@ -101,8 +111,8 @@ func run(c *config.Config, ov overrides, offline bool, consumer aws.AwsConsumerI
 		consumer = nil
 	}
 
-	local := &localSources{AwsConsumerInterface: consumer, files: ov, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}}
-	provider, err := handler.BuildConfigProvider(c, local)
+	local := &localSources{AwsConsumerInterface: consumer, files: ov, dir: dir, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}}
+	cfg, err := handler.CheckConfig(c, local)
 	if err != nil {
 		return nil, err
 	}
@@ -117,13 +127,14 @@ func run(c *config.Config, ov overrides, offline bool, consumer aws.AwsConsumerI
 		slices.Sort(unused)
 		return nil, fmt.Errorf("override matches no configured source: %s", strings.Join(unused, ", "))
 	}
-	return provider.Get(), nil
+	return cfg, nil
 }
 
 // localSources is the S3 reader the provider fetches through, serving overridden objects from local files.
 type localSources struct {
 	aws.AwsConsumerInterface // nil when offline
 	files                    overrides
+	dir                      string // read s3://BUCKET/KEY from dir/KEY when set
 	limit                    int
 	used                     map[string]bool
 }
@@ -131,6 +142,16 @@ type localSources struct {
 func (l *localSources) read(bucket, key string) (data []byte, ok bool, err error) {
 	uri := s3URI(bucket, key)
 	path, ok := l.files[uri]
+	if !ok && l.dir != "" {
+		if !filepath.IsLocal(key) {
+			return nil, false, fmt.Errorf("source %s: key does not name a file under -sources", uri)
+		}
+		data, err := readCapped(filepath.Join(l.dir, filepath.FromSlash(key)), l.limit)
+		if err != nil {
+			return nil, false, fmt.Errorf("source %s: %w", uri, err)
+		}
+		return data, true, nil
+	}
 	if !ok {
 		if l.AwsConsumerInterface == nil {
 			return nil, false, fmt.Errorf("offline: no -override for remote source: %s", uri)
@@ -206,4 +227,41 @@ func readCapped(path string, limit int) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 	return utils.ReadAllCapped(f, int64(limit), path)
+}
+
+// warnCounter passes records through and counts those at Warn or above, except the delegated-mode notice every apigw/alb config logs.
+type warnCounter struct {
+	slog.Handler
+	n *atomic.Int64
+}
+
+func (w warnCounter) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn && !isEvent(r, logevent.ConfigJWTValidationDelegated) {
+		w.n.Add(1)
+	}
+	return w.Handler.Handle(ctx, r)
+}
+
+func (w warnCounter) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return warnCounter{w.Handler.WithAttrs(attrs), w.n}
+}
+
+func (w warnCounter) WithGroup(name string) slog.Handler {
+	return warnCounter{w.Handler.WithGroup(name), w.n}
+}
+
+func isEvent(r slog.Record, e logevent.Event) bool {
+	found := false
+	r.Attrs(func(a slog.Attr) bool {
+		found = a.Key == "eventType" && a.Value.String() == e.String()
+		return !found
+	})
+	return found
+}
+
+// countWarnings wraps the default logger so every later warning is counted.
+func countWarnings() *atomic.Int64 {
+	n := &atomic.Int64{}
+	slog.SetDefault(slog.New(warnCounter{slog.Default().Handler(), n}))
+	return n
 }

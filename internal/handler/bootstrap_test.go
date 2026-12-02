@@ -288,7 +288,7 @@ func TestBootstrapIdPUsesOverlay(t *testing.T) {
 
 	var buf bytes.Buffer
 	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(&buf, nil)))
-	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil })
+	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, true)
 	require.NoError(t, err)
 	require.NotNil(t, b.IdP)
 	require.Equal(t, "https://b.example.com", b.IdP.Config().Issuer)
@@ -312,7 +312,7 @@ func TestBootstrapFreezesJWTMode(t *testing.T) {
 	consumer := &overlayConsumer{overlay: []byte("{}")}
 
 	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
-	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil })
+	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, true)
 	require.NoError(t, err)
 
 	consumer.overlay = []byte("jwt_validation:\n  mode: self\n")
@@ -339,7 +339,7 @@ func TestBootstrapWarmCallerIdentityNeverFailsBootstrap(t *testing.T) {
 
 			var buf bytes.Buffer
 			logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(&buf, nil)))
-			b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil })
+			b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, true)
 			require.NoError(t, err)
 			require.NotNil(t, b)
 			assert.Equal(t, 1, consumer.warmCalls)
@@ -386,7 +386,7 @@ func TestBootstrapWarmUpsRunConcurrently(t *testing.T) {
 		warmJWKS = func(string, jwksWarmer) bool { return warmJWKSCache("self", &fakeWarmer{block: time.Minute}) }
 
 		start := time.Now()
-		b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return stalledKMS{} })
+		b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return stalledKMS{} }, true)
 		require.NoError(t, err)
 		require.NotNil(t, b.IdP)
 		assert.LessOrEqual(t, time.Since(start), max(callerWarmTimeout, jwksWarmPrefetchTimeout))

@@ -90,7 +90,7 @@ func NewBootstrap(adapter string) (*Bootstrap, error) {
 	}
 
 	consumer := aws.NewAwsConsumer(cfg)
-	return newBootstrap(adapter, logger, cfg, consumer, DefaultIdPKMS)
+	return newBootstrap(adapter, logger, cfg, consumer, DefaultIdPKMS, true)
 }
 
 // bootstrapConsumer is the AWS consumer newBootstrap wires into the provider and handlers.
@@ -99,8 +99,24 @@ type bootstrapConsumer interface {
 	SetConfigSource(func() *config.Config)
 }
 
-// newBootstrap wires every component from the already-loaded base config and AWS consumer.
-func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consumer bootstrapConsumer, kms func() idp.KMSAPI) (*Bootstrap, error) {
+// CheckConfig runs the cold start on cfg without its network warm-ups, which never reject a config, and returns the merged config.
+func CheckConfig(cfg *config.Config, consumer aws.AwsConsumerInterface) (*config.Config, error) {
+	b, err := newBootstrap("validate", slog.Default(), cfg, sourceless{consumer}, func() idp.KMSAPI { return nil }, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.S3Logger.Close(); err != nil {
+		return nil, err
+	}
+	return b.Provider.Get(), nil
+}
+
+type sourceless struct{ aws.AwsConsumerInterface }
+
+func (sourceless) SetConfigSource(func() *config.Config) {}
+
+// newBootstrap wires every component from the already-loaded base config and AWS consumer; warm runs the network warm-ups.
+func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consumer bootstrapConsumer, kms func() idp.KMSAPI, warm bool) (*Bootstrap, error) {
 	ctx := context.Background()
 
 	jwksCache, err := cache.NewCache(cfg)
@@ -140,9 +156,11 @@ func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consu
 	}
 	// Warm-ups run concurrently so their timeouts don't add up against the INIT budget.
 	var wg sync.WaitGroup
-	wg.Go(func() { warmJWKS(mode, tokenValidator) })
-	wg.Go(func() { warmCallerIdentity(logger, consumer) })
-	idpSvc := NewIdPService(provider, kms, logger)
+	if warm {
+		wg.Go(func() { warmJWKS(mode, tokenValidator) })
+		wg.Go(func() { warmCallerIdentity(logger, consumer) })
+	}
+	idpSvc := newIdPService(provider, kms, logger, warm)
 	wg.Wait()
 
 	return &Bootstrap{
@@ -161,6 +179,10 @@ func DefaultIdPKMS() idp.KMSAPI { return aws.NewAwsServiceWrapper().KMS() }
 
 // NewIdPService builds the frozen IdP service from the provider's post-Refresh config and warms it.
 func NewIdPService(provider *config.Provider, kms func() idp.KMSAPI, log *slog.Logger) *idp.Service {
+	return newIdPService(provider, kms, log, true)
+}
+
+func newIdPService(provider *config.Provider, kms func() idp.KMSAPI, log *slog.Logger, warm bool) *idp.Service {
 	cfg := provider.Get().IdP
 	if cfg == nil {
 		provider.FreezeIdP(nil)
@@ -169,7 +191,7 @@ func NewIdPService(provider *config.Provider, kms func() idp.KMSAPI, log *slog.L
 	svc := idp.NewService(*cfg, idp.NewLoader(*cfg, kms, log))
 	frozen := svc.Config()
 	provider.FreezeIdP(&frozen)
-	if frozen.Enabled {
+	if frozen.Enabled && warm {
 		ctx := context.Background()
 		if err := svc.Warm(ctx); err != nil {
 			logevent.Error(ctx, log, logevent.IdPKeyLoadFailure, "idp keys not loaded at startup; retrying lazily",

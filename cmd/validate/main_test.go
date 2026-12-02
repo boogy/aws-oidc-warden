@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,7 +86,7 @@ func TestRunOverrideFragment(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := loadBase(t, baseYAML)
 			frag := writeFile(t, t.TempDir(), "team-data.yaml", tt.fragment)
-			cfg, err := run(c, tt.override(frag), true, nil)
+			cfg, err := run(c, tt.override(frag), "", true, nil)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
@@ -111,7 +113,7 @@ func TestRunOverrideKeepsChecksumPin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := loadBase(t, baseYAML+"config_fragment_checksums:\n  - uri: \"s3://cfg/fragments/team-data.yaml\"\n    checksum: \""+pin+"\"\n")
 			frag := writeFile(t, t.TempDir(), "team-data.yaml", tt.body)
-			_, err := run(c, overrides{"s3://cfg/fragments/team-data.yaml": frag}, true, nil)
+			_, err := run(c, overrides{"s3://cfg/fragments/team-data.yaml": frag}, "", true, nil)
 			if tt.wantErr {
 				require.Error(t, err)
 				return
@@ -130,7 +132,7 @@ func TestRunOverrideOverlay(t *testing.T) {
 	cfg, err := run(c, overrides{
 		"s3://cfg/overlay.yaml":             overlay,
 		"s3://cfg/fragments/team-data.yaml": frag,
-	}, true, nil)
+	}, "", true, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "from-overlay", cfg.RoleSessionName)
 	assert.Len(t, cfg.RoleMappings, 1)
@@ -184,7 +186,7 @@ func TestRunOffline(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := loadBase(t, tt.base)
-			cfg, err := run(c, tt.ov(t.TempDir()), true, nil)
+			cfg, err := run(c, tt.ov(t.TempDir()), "", true, nil)
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 				return
@@ -213,7 +215,7 @@ func TestRunOverrideKeepsMappingsFilePin(t *testing.T) {
 			_, err := run(c, overrides{
 				"s3://cfg/mappings.yaml":            writeFile(t, dir, "mappings.yaml", tt.body),
 				"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", "role_sets: {}\n"),
-			}, true, nil)
+			}, "", true, nil)
 			if tt.wantErr {
 				require.ErrorContains(t, err, "failed integrity check")
 				return
@@ -229,7 +231,7 @@ func TestRunOverlayOverCapRejected(t *testing.T) {
 	_, err := run(c, overrides{
 		"s3://cfg/overlay.yaml":             writeFile(t, dir, "overlay.yaml", "role_session_name: \""+strings.Repeat("a", 60)+"\"\n"),
 		"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", "role_sets: {}\n"),
-	}, true, nil)
+	}, "", true, nil)
 	require.ErrorContains(t, err, "override s3://cfg/overlay.yaml")
 }
 
@@ -240,7 +242,7 @@ func TestRunOverlayCannotSetBaseOnlyKeys(t *testing.T) {
 	cfg, err := run(c, overrides{
 		"s3://cfg/overlay.yaml":             overlay,
 		"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", goodFragment),
-	}, true, nil)
+	}, "", true, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "111122223333", cfg.S3ConfigBucketOwner)
 	assert.Empty(t, cfg.SessionPolicyBucketOwner)
@@ -250,7 +252,7 @@ func TestRunOverlayCannotSetBaseOnlyKeys(t *testing.T) {
 func TestRunOverrideParsedAsURIFormat(t *testing.T) {
 	c := loadBase(t, baseYAML)
 	frag := writeFile(t, t.TempDir(), "team-data", goodFragment)
-	cfg, err := run(c, overrides{"s3://cfg/fragments/team-data.yaml": frag}, true, nil)
+	cfg, err := run(c, overrides{"s3://cfg/fragments/team-data.yaml": frag}, "", true, nil)
 	require.NoError(t, err)
 	assert.Len(t, cfg.RoleMappings, 1)
 }
@@ -297,7 +299,7 @@ func TestRunOverrideWithRemoteOverlay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := loadBase(t, baseYAML+"s3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n")
 			frag := writeFile(t, t.TempDir(), "f.yaml", goodFragment)
-			cfg, err := run(c, overrides{tt.ov: frag}, false, overlayConsumer{body: tt.overlay})
+			cfg, err := run(c, overrides{tt.ov: frag}, "", false, overlayConsumer{body: tt.overlay})
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
@@ -313,7 +315,7 @@ func TestRunOverrideDroppedByRemoteOverlayRejected(t *testing.T) {
 	dir := t.TempDir()
 	other := writeFile(t, dir, "other.yaml", goodFragment)
 	consumer := overlayConsumer{body: "config_fragments: [\"" + other + "\"]\n"}
-	_, err := run(c, overrides{"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", goodFragment)}, false, consumer)
+	_, err := run(c, overrides{"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", goodFragment)}, "", false, consumer)
 	require.ErrorContains(t, err, "override matches no configured source: s3://cfg/fragments/team-data.yaml")
 }
 
@@ -339,7 +341,7 @@ func TestRunOverrideMatchesFetchedObjectNotURISpelling(t *testing.T) {
 			c := loadBase(t, strings.Replace(baseYAML, "s3://cfg/fragments/team-data.yaml", tt.configured, 1))
 			ov := overrides{}
 			require.NoError(t, ov.Set(tt.flag+"="+writeFile(t, t.TempDir(), "f.yaml", goodFragment)))
-			cfg, err := run(c, ov, true, nil)
+			cfg, err := run(c, ov, "", true, nil)
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 				return
@@ -373,7 +375,7 @@ func TestRunOverrideOverlayKeySpelling(t *testing.T) {
 			ov := overrides{}
 			require.NoError(t, ov.Set(tt.flag+"="+writeFile(t, dir, "overlay.yaml", "role_session_name: \"from-overlay\"\n")))
 			require.NoError(t, ov.Set("s3://cfg/fragments/team-data.yaml="+writeFile(t, dir, "f.yaml", goodFragment)))
-			cfg, err := run(c, ov, true, nil)
+			cfg, err := run(c, ov, "", true, nil)
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 				return
@@ -386,6 +388,101 @@ func TestRunOverrideOverlayKeySpelling(t *testing.T) {
 
 func TestRunOfflineReportsUnparseableURI(t *testing.T) {
 	c := loadBase(t, strings.Replace(baseYAML, "s3://cfg/fragments/team-data.yaml", "s3://cfg/f.yaml?v=1", 1))
-	_, err := run(c, overrides{}, true, nil)
+	_, err := run(c, overrides{}, "", true, nil)
 	require.ErrorContains(t, err, "query and fragment not allowed")
+}
+
+func TestValidateRejectsUnknownCacheType(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	dir := t.TempDir()
+	writeFile(t, dir, "service.yaml", baseYAML+"cache:\n  type: redis\n")
+	t.Setenv("CONFIG_PATH", dir)
+	t.Setenv("CONFIG_NAME", "service")
+	c := &config.Config{}
+	err := c.LoadConfig()
+	if err == nil {
+		_, err = run(c, overrides{
+			"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", goodFragment),
+		}, "", true, nil)
+	}
+	require.ErrorContains(t, err, "redis")
+}
+
+func TestCountWarnings(t *testing.T) {
+	tests := []struct {
+		name, base, overlay string
+		warns               bool
+	}{
+		{"clean config", baseYAML, "role_session_name: \"xy\"\n", false},
+		{"unknown key in base", baseYAML + "role_mapings: []\n", "role_session_name: \"xy\"\n", true},
+		{"unknown key in overlay", baseYAML, "role_mapings: []\n", true},
+		{"delegated jwt mode", baseYAML + "jwt_validation:\n  mode: apigw\n", "role_session_name: \"xy\"\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prev := slog.Default()
+			t.Cleanup(func() { slog.SetDefault(prev) })
+			slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			n := countWarnings()
+
+			c := loadBase(t, tt.base+"audit_required: false\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n")
+			dir := t.TempDir()
+			_, err := run(c, overrides{
+				"s3://cfg/overlay.yaml":             writeFile(t, dir, "overlay.yaml", tt.overlay),
+				"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", goodFragment),
+			}, "", true, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.warns, n.Load() > 0)
+		})
+	}
+}
+
+type noFetch struct{ aws.AwsConsumerInterface }
+
+func TestRunSourcesDir(t *testing.T) {
+	const overlayBase = baseYAML + "s3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n"
+	tests := []struct {
+		name, base string
+		files      map[string]string
+		ov         func(dir string) overrides
+		wantErr    string
+		wantName   string
+	}{
+		{name: "overlay and fragment read by key", base: overlayBase,
+			files:    map[string]string{"overlay.yaml": "role_session_name: \"from-dir\"\n", "fragments/team-data.yaml": goodFragment},
+			wantName: "from-dir"},
+		{name: "missing file names the source", base: baseYAML,
+			wantErr: "source s3://cfg/fragments/team-data.yaml"},
+		{name: "override wins over the directory", base: overlayBase,
+			files: map[string]string{"overlay.yaml": "role_session_name: \"from-dir\"\n", "fragments/team-data.yaml": goodFragment},
+			ov: func(dir string) overrides {
+				return overrides{"s3://cfg/overlay.yaml": writeFile(t, dir, "ov.yaml", "role_session_name: \"from-override\"\n")}
+			},
+			wantName: "from-override"},
+		{name: "key outside the directory", base: strings.Replace(baseYAML, "fragments/team-data.yaml", "../team-data.yaml", 1),
+			wantErr: "key does not name a file under -sources"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := loadBase(t, tt.base)
+			dir := t.TempDir()
+			for k, body := range tt.files {
+				require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, k)), 0o700))
+				writeFile(t, dir, k, body)
+			}
+			ov := overrides{}
+			if tt.ov != nil {
+				ov = tt.ov(t.TempDir())
+			}
+			cfg, err := run(c, ov, dir, false, noFetch{})
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantName, cfg.RoleSessionName)
+			assert.Len(t, cfg.RoleMappings, 1)
+		})
+	}
 }
