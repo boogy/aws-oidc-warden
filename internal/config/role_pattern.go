@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"regexp/syntax"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -22,6 +23,7 @@ type rolePattern struct {
 	accounts  map[string]struct{} // nil = no allow-list
 	account   *matcher
 	path      *matcher // request path without its outer slashes; "" literal when the pattern has none
+	pathFixed bool     // path matches one string up to case
 	name      *matcher
 	// namePrefix and nameSuffix are literal text every name match starts and ends with.
 	namePrefix, nameSuffix []rune
@@ -344,12 +346,9 @@ var foldingRunes = sync.OnceValue(func() []rune {
 })
 
 func inClass(ranges []rune, r rune) bool {
-	for i := 0; i+1 < len(ranges); i += 2 {
-		if ranges[i] <= r && r <= ranges[i+1] {
-			return true
-		}
-	}
-	return false
+	n := len(ranges) / 2
+	i := sort.Search(n, func(i int) bool { return ranges[2*i+1] >= r })
+	return i < n && ranges[2*i] <= r
 }
 
 // compileFolded compiles field as a case-insensitive anchored matcher, rejecting a regex that turns folding off.
@@ -443,6 +442,7 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	p.namePrefix, _ = literalAffix(nameTree, false)
 	p.nameSuffix, _ = literalAffix(nameTree, true)
 	p.path = &matcher{}
+	p.pathFixed = pathRe == "" || isLiteralPattern(pathRe)
 	if pathRe != "" {
 		if p.path, err = compileFolded("path", pathRe, resource, rc); err != nil {
 			return nil, err

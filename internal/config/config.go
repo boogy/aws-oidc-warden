@@ -1652,7 +1652,8 @@ func patternCoverage(effective []*RoleMapping) map[issuerPattern][]literalGrant 
 	out := make(map[issuerPattern][]literalGrant)
 	for _, m := range effective {
 		for _, p := range m.rolePatterns {
-			if k := (issuerPattern{m.Issuer, p}); out[k] == nil {
+			k := issuerPattern{m.Issuer, p}
+			if _, ok := out[k]; !ok {
 				out[k] = p.namesCovered(literals[m.Issuer])
 			}
 		}
@@ -1674,7 +1675,7 @@ func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]li
 	}
 	for k, lits := range covered {
 		for _, l := range lits {
-			if !k.p.path.match(l.ref.path) {
+			if !k.p.pathFixed || !k.p.path.match(l.ref.path) {
 				spellings[k.issuer+"\x00"+mappedRoleKey(l.role)][k.p.label] = struct{}{}
 			}
 		}
@@ -2103,6 +2104,7 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 	var exact, folded *RoleMapping
 	byPattern := false
 	res := newClaimResolver(claims)
+	var seenPatterns map[string]struct{}
 	take := func(mapping *RoleMapping) {
 		if !res.satisfies(mapping.Conditions) {
 			return
@@ -2110,7 +2112,12 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		d.Matched = true
 		d.Roles = append(d.Roles, mapping.grantedRoles...)
 		for _, p := range mapping.rolePatterns {
-			if l := p.logLabel(); !slices.Contains(d.RolePatterns, l) {
+			if seenPatterns == nil {
+				seenPatterns = make(map[string]struct{})
+			}
+			l := p.logLabel()
+			if _, dup := seenPatterns[l]; !dup {
+				seenPatterns[l] = struct{}{}
 				d.RolePatterns = append(d.RolePatterns, l)
 			}
 		}
