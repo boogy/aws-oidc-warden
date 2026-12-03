@@ -498,6 +498,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		service  string
 		mappings string
 		override bool
+		listed   bool
 		wantErr  string
 	}{
 		{name: "s3 mappings_file", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n", mappings: goodFragment},
@@ -506,6 +507,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		{name: "local mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment},
 		{name: "local pin follows the path", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: goodFragment},
 		{name: "local pin still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
+		{name: "local path also a fragment", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listed: true, wantErr: "-mappings: "},
 		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
 	}
 	for _, tt := range tests {
@@ -516,7 +518,11 @@ func TestRunMappingsFlag(t *testing.T) {
 			if tt.override {
 				ov["s3://cfg/mappings.yaml"] = writeFile(t, dir, "other.yaml", goodFragment)
 			}
-			err := useMappings(c, ov, writeFile(t, dir, "mappings.yaml", tt.mappings))
+			path := writeFile(t, dir, "mappings.yaml", tt.mappings)
+			if tt.listed {
+				c.ConfigFragments = append(c.ConfigFragments, path)
+			}
+			err := useMappings(c, ov, path)
 			if err == nil {
 				var cfg *config.Config
 				cfg, err = run(c, ov, "", true, nil)
