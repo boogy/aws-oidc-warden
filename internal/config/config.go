@@ -2102,8 +2102,13 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		return d
 	}
 
-	ref, refOK := parseRoleRef(role)
-	roleKey := strings.ToLower(role)
+	var ref roleRef
+	var refOK bool
+	var roleKey string
+	if c.tagPatterns != nil {
+		ref, refOK = parseRoleRef(role)
+		roleKey = strings.ToLower(role)
+	}
 	var exact, folded *RoleMapping
 	byPattern := false
 	res := newClaimResolver(claims)
