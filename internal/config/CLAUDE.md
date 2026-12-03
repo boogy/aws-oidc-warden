@@ -7,7 +7,7 @@ This file is a map plus the rules code cannot state. Read the source and the nam
 ## Where things are
 
 - `config.go` — `Config`, `IssuerConfig`, `RoleMapping`, `Validate()`, `Authorize`/`AuthorizeRoles`/`FindSessionPolicy`/`EffectiveSessionTags`, `TagAuthMayGrant`.
-- `condition.go` — condition tree (`all_of`/`any_of`/`none_of`), compile and match. `patterns.go` — `Patterns`, anchoring, `isUniversal`, decode hooks.
+- `condition.go` — condition tree (`all_of`/`any_of`/`none_of`), compile and match, anchoring, `isUniversal`. `patterns.go` — `Patterns`, decode hooks.
 - `role_entry.go` — per-role settings (`expandRoles`, `overlay`). `index.go` — owner-bucketed subject index.
 - `tagauth.go` — tag-based authorization. `idp.go`, `idp_template.go` — `idp` block.
 - `provider.go` — hot-reload `Provider`. `fragments.go` — `config_fragments` / `mappings_file`. `auditable.go` — claims an audit record may carry.
