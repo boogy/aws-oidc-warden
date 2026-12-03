@@ -382,7 +382,7 @@ func foldsCase(re *syntax.Regexp) bool {
 			return false
 		}
 	case syntax.OpCharClass:
-		if slices.ContainsFunc(foldingRunes(), func(r rune) bool { return inClass(re.Rune, r) != inClass(re.Rune, unicode.SimpleFold(r)) }) {
+		if !classFoldClosed(re.Rune) {
 			return false
 		}
 	}
@@ -401,6 +401,20 @@ var foldingRunes = sync.OnceValue(func() []rune {
 	}
 	return rs
 })
+
+// classFoldClosed reports whether the class holds the case fold of every rune it holds; checking each in-class rune's next fold suffices since fold orbits are cycles.
+func classFoldClosed(ranges []rune) bool {
+	fr := foldingRunes()
+	for i := 0; i+1 < len(ranges); i += 2 {
+		j, _ := slices.BinarySearch(fr, ranges[i])
+		for ; j < len(fr) && fr[j] <= ranges[i+1]; j++ {
+			if !inClass(ranges, unicode.SimpleFold(fr[j])) {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 func inClass(ranges []rune, r rune) bool {
 	n := len(ranges) / 2

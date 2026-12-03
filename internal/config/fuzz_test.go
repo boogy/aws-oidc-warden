@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"regexp/syntax"
 	"slices"
@@ -249,6 +250,22 @@ func FuzzFoldsCaseIsCaseInsensitive(f *testing.F) {
 		lower := asciiLower(s)
 		if re.MatchString(s) != re.MatchString(lower) || re.MatchString(s) != re.MatchString(upper) {
 			t.Fatalf("%q passes foldsCase but matches %q, %q, %q differently", pattern, s, lower, upper)
+		}
+	})
+}
+
+func FuzzClassFoldClosedMatchesFullScan(f *testing.F) {
+	for _, s := range [][4]rune{{'a', 'z', '0', '9'}, {'A', 'Z', 0, 0}, {'k', 'k', 0x212A, 0x212A}, {'s', 's', 0x17F, 0x17F}, {0xB5, 0xB5, 0x3BC, 0x3BC}, {0, '.', '0', 0x10FFFF}} {
+		f.Add(s[0], s[1], s[2], s[3])
+	}
+	f.Fuzz(func(t *testing.T, a, b, c, d rune) {
+		re, err := syntax.Parse(fmt.Sprintf(`[\x{%x}-\x{%x}\x{%x}-\x{%x}]`, min(a, b)&0x1FFFFF, max(a, b)&0x1FFFFF, min(c, d)&0x1FFFFF, max(c, d)&0x1FFFFF), syntax.Perl)
+		if err != nil || re.Op != syntax.OpCharClass {
+			return
+		}
+		want := !slices.ContainsFunc(foldingRunes(), func(r rune) bool { return inClass(re.Rune, r) != inClass(re.Rune, unicode.SimpleFold(r)) })
+		if got := classFoldClosed(re.Rune); got != want {
+			t.Fatalf("classFoldClosed(%v) = %v, full scan says %v", re.Rune, got, want)
 		}
 	})
 }
