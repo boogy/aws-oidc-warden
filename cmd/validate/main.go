@@ -54,6 +54,7 @@ func main() {
 	flag.Var(ov, "override", "s3://URI=PATH: read a local file in place of an S3 source (overlay, mappings_file or config_fragments entry), parsed as the URI's format; write \"=\" in a key as %3D; repeatable")
 	offline := flag.Bool("offline", false, "Fail instead of fetching any remote source that has no -override")
 	sources := flag.String("sources", "", "Directory holding every S3 source by its key: s3://BUCKET/KEY is read from DIR/KEY, never fetched; -override still wins")
+	mappings := flag.String("mappings", "", "Local copy of the service config's mappings_file to validate in its place; an s3:// mappings_file keeps its URI, owner and pin checks")
 	strict := flag.Bool("strict", false, "Exit 1 if loading logs any warning, such as an ignored unknown key or a shadowed role grant")
 	flag.Parse()
 	warnings := countWarnings()
@@ -74,6 +75,12 @@ func main() {
 	c := &config.Config{}
 	if err := c.LoadConfig(); err != nil {
 		fail("config", err)
+	}
+
+	if *mappings != "" {
+		if err := useMappings(c, ov, *mappings); err != nil {
+			fail("flags", err)
+		}
 	}
 
 	var consumer aws.AwsConsumerInterface
@@ -186,6 +193,33 @@ func (l *localSources) GetS3Object(ctx context.Context, bucket, key string) (io.
 		return l.AwsConsumerInterface.GetS3Object(ctx, bucket, key)
 	}
 	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+// useMappings validates path in place of c's mappings_file: an s3:// source gets an override, a local one is repointed with its pin.
+func useMappings(c *config.Config, ov overrides, path string) error {
+	uri := c.MappingsFile
+	if uri == "" {
+		return errors.New("-mappings: the service config sets no mappings_file")
+	}
+	if !strings.Contains(uri, "://") {
+		c.MappingsFile = path
+		for i := range c.ConfigFragmentChecksums {
+			if c.ConfigFragmentChecksums[i].URI == uri {
+				c.ConfigFragmentChecksums[i].URI = path
+			}
+		}
+		return nil
+	}
+	bucket, key, err := handler.ParseS3URI(uri)
+	if err != nil {
+		return fmt.Errorf("-mappings: mappings_file: %w", err)
+	}
+	uri = s3URI(bucket, key)
+	if _, dup := ov[uri]; dup {
+		return fmt.Errorf("-mappings: %s is also given with -override", uri)
+	}
+	ov[uri] = path
+	return nil
 }
 
 func overlayURI(c *config.Config) string {

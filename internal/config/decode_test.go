@@ -1,0 +1,214 @@
+package config
+
+import (
+	"bytes"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/go-viper/mapstructure/v2"
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/require"
+)
+
+const decodeEveryField = `
+role_mappings:
+  - subject: ["repo:o/a:ref:refs/heads/main", "repo:o/b:.*"]
+    issuer: https://token.actions.githubusercontent.com
+    session_policy: '{"Version":"2012-10-17"}'
+    session_policy_file: policy.json
+    roles:
+      - arn:aws:iam::111122223333:role/plain
+      - role: arn:aws:iam::111122223333:role/obj
+        conditions: {ref: refs/heads/main}
+        session_policy: p
+        session_policy_file: f.json
+        role_session_name: n
+        allow_session_name: false
+        idp_token: true
+        max_session_duration: 2h
+        session_duration: 30m
+        session_tags: {Team: x}
+      - role_pattern: "arn:aws:iam::111122223333:role/deploy-.*"
+        allowed_accounts: ["111122223333"]
+    conditions:
+      ref: refs/heads/main
+      ref_type: [branch]
+      event_name: push
+      workflow_ref: o/a/.github/workflows/ci.yml@.*
+      actor: octocat
+      runner_environment: github-hosted
+      environment: prod
+      repository_owner: o
+      claims: {job_workflow_ref: x, "custom.claim": [a, b]}
+      all_of: [{ref: a}]
+      any_of: [{actor: b}, {event_name: c}]
+      none_of: [{environment: dev}]
+    role_session_name: rsn
+    allow_session_name: true
+    idp_token: true
+    max_session_duration: 1h
+    session_duration: 15m
+    session_tags: {CostCenter: "42", team.name: core}
+role_groups:
+  - issuer: https://token.actions.githubusercontent.com
+    subjects: ["repo:o/c:.*", "repo:o/d:.*"]
+    defaults:
+      roles: [arn:aws:iam::111122223333:role/g]
+      conditions: {ref: refs/heads/main}
+      session_policy: p
+      session_policy_file: f.json
+      role_session_name: g
+      allow_session_name: true
+      session_tags: {a: b}
+      idp_token: true
+      max_session_duration: 3h
+      session_duration: 10m
+`
+
+// slowUnmarshal is the decode every load ran before the fast path.
+func slowUnmarshal(v *viper.Viper, out any, md *mapstructure.Metadata) error {
+	return v.Unmarshal(out, decoderOptions(md)...)
+}
+
+func readViper(t testing.TB, doc string) *viper.Viper {
+	t.Helper()
+	v := viper.New()
+	v.SetConfigType("yaml")
+	require.NoError(t, v.ReadConfig(bytes.NewReader([]byte(doc))))
+	return v
+}
+
+// requireDecodeParity asserts unmarshal and slowUnmarshal agree on doc and reports whether the fast path decoded it.
+func requireDecodeParity(t testing.TB, v *viper.Viper) bool {
+	t.Helper()
+	var slow, fast Config
+	var smd, fmd mapstructure.Metadata
+	serr := slowUnmarshal(v, &slow, &smd)
+	ferr := unmarshal(v, &fast, &fast.RoleMappings, &fast.RoleGroups, &fmd)
+	require.ElementsMatch(t, strings.Split(fmt.Sprint(serr), "\n"), strings.Split(fmt.Sprint(ferr), "\n"))
+	require.ElementsMatch(t, smd.Unused, fmd.Unused)
+	if serr == nil {
+		require.True(t, reflect.DeepEqual(slow, fast), "fast decode differs:\nslow %#v\nfast %#v", slow, fast)
+	}
+	_, _, ok := fastRoles(v.AllSettings())
+	return ok
+}
+
+func TestDecodeParity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		doc  string
+		fast bool
+	}{
+		{"every field", decodeEveryField, true},
+		{"empty lists and maps", "role_mappings:\n  - subject: []\n    roles: []\n    session_tags: {}\n    conditions: {claims: {}}\nrole_groups: []\n", true},
+		{"scalar subject", "role_mappings:\n  - subject: repo:o/a:.*\n    roles: [arn:aws:iam::1:role/r]\n", true},
+		{"mixed-case keys", "role_mappings:\n  - Subject: repo:o/a:.*\n    Roles: [r]\n    Conditions: {Ref: main, CustomClaim: x}\n", true},
+		{"no role keys", "issuers: [{url: https://i.example}]\n", true},
+		{"quoted bool", "role_mappings:\n  - subject: s\n    allow_session_name: \"true\"\n", false},
+		{"int bool", "role_mappings:\n  - subject: s\n    idp_token: 1\n", false},
+		{"int duration", "role_mappings:\n  - subject: s\n    session_duration: 900\n", false},
+		{"bad duration", "role_mappings:\n  - subject: s\n    session_duration: 9 parsecs\n", false},
+		{"int pattern", "role_mappings:\n  - subject: 42\n", false},
+		{"scalar roles", "role_mappings:\n  - subject: s\n    roles: \"a,b\"\n", false},
+		{"scalar subjects", "role_groups:\n  - subjects: \"a,b\"\n", false},
+		{"null subject", "role_mappings:\n  - subject:\n", false},
+		{"null conditions", "role_mappings:\n  - subject: s\n    conditions:\n", false},
+		{"null role setting", "role_mappings:\n  - subject: s\n    roles: [{role: r, session_policy: }]\n", false},
+		{"role object without role", "role_mappings:\n  - subject: s\n    roles: [{session_policy: p}]\n", false},
+		{"int tag value", "role_mappings:\n  - subject: s\n    session_tags: {n: 1}\n", false},
+		{"unknown mapping key", "role_mappings:\n  - subject: s\n    sujbect: t\n", false},
+		{"unknown group key", "role_groups:\n  - subjects: [s]\n    default: {}\n", false},
+		{"mapping not a map", "role_mappings: [s]\n", false},
+		{"null mappings", "role_mappings:\n", true},
+		{"role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: \"arn:aws:iam::1:role/x-.*\", allowed_accounts: []}]\n", true},
+		{"role and role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role: r, role_pattern: p}]\n", false},
+		{"blank role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: \" \"}]\n", false},
+		{"null role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: }]\n", false},
+		{"int role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: 7}]\n", false},
+		{"bare-number account", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: p, allowed_accounts: [111122223333]}]\n", false},
+		{"scalar allowed_accounts", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: p, allowed_accounts: \"1,2\"}]\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.fast, requireDecodeParity(t, readViper(t, tc.doc)))
+		})
+	}
+}
+
+// TestDecodeEveryFieldIsFast fails when a role field is added without a fast-path case or a row in decodeEveryField.
+func TestDecodeEveryFieldIsFast(t *testing.T) {
+	var c Config
+	require.NoError(t, slowUnmarshal(readViper(t, decodeEveryField), &c, nil))
+	m, g := c.RoleMappings[0], c.RoleGroups[0]
+	for _, set := range [][]any{{m}, {m.Roles[1], m.Roles[2]}, {*m.Conditions}, {g}, {g.Defaults}} {
+		typ := reflect.TypeOf(set[0])
+		for i := range typ.NumField() {
+			if f := typ.Field(i); !f.IsExported() || f.Tag.Get("mapstructure") == "-" {
+				continue
+			}
+			require.True(t, slices.ContainsFunc(set, func(s any) bool { return !reflect.ValueOf(s).Field(i).IsZero() }),
+				"%s.%s is not set by decodeEveryField", typ.Name(), typ.Field(i).Name)
+		}
+	}
+	require.True(t, requireDecodeParity(t, readViper(t, decodeEveryField)))
+}
+
+func FuzzDecodeParity(f *testing.F) {
+	f.Add(decodeEveryField)
+	f.Add("role_mappings:\n  - subject: s\n    roles: [{role_pattern: \"arn:aws:iam::(1|2):role/x\", allowed_accounts: [\"1\", 2]}]\n")
+	f.Add("role_mappings:\n  - subject: s\n    roles: [{role: r, idp_token: \"yes\"}]\n")
+	f.Add("role_groups:\n  - subjects: [s]\n    defaults: {conditions: {any_of: [{ref: x}]}}\n")
+	f.Fuzz(func(t *testing.T, doc string) {
+		v := viper.New()
+		v.SetConfigType("yaml")
+		if v.ReadConfig(bytes.NewReader([]byte(doc))) != nil {
+			return
+		}
+		requireDecodeParity(t, v)
+	})
+}
+
+func BenchmarkDecodeMappings(b *testing.B) {
+	for _, n := range []int{1_000, 10_000} {
+		v := readViper(b, decodeBenchDoc(n))
+		for _, d := range []struct {
+			name string
+			fn   func(*Config) error
+		}{
+			{"mapstructure", func(c *Config) error { return slowUnmarshal(v, c, nil) }},
+			{"fast", func(c *Config) error { return unmarshal(v, c, &c.RoleMappings, &c.RoleGroups, nil) }},
+		} {
+			b.Run(fmt.Sprintf("%s/mappings=%d", d.name, n), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					var c Config
+					require.NoError(b, d.fn(&c))
+				}
+			})
+		}
+	}
+}
+
+func decodeBenchDoc(n int) string {
+	var sb strings.Builder
+	sb.WriteString("role_mappings:\n")
+	for i := range n {
+		fmt.Fprintf(&sb, `  - subject: "acme/repo%d"
+    roles: ["arn:aws:iam::123456789012:role/r%d", {role: "arn:aws:iam::123456789012:role/o%d", session_duration: 30m}]
+    session_policy: "{}"
+    conditions:
+      ref: "refs/heads/main"
+      event_name: ["push", "workflow_dispatch"]
+      any_of: [{actor: "release-bot"}, {repository: "acme/.*"}]
+`, i, i, i)
+	}
+	return sb.String()
+}
+
+func TestFastRolesRejectsUnfoldedKey(t *testing.T) {
+	_, _, ok := fastRoles(map[string]any{"role_mappings": []any{map[string]any{"subject": "s", "conditions": map[string]any{"Ref": "main"}}}})
+	require.False(t, ok)
+}

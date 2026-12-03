@@ -664,7 +664,7 @@ func (c *Config) LoadConfig() error {
 	}
 
 	var md mapstructure.Metadata
-	if err := viper.Unmarshal(c, decoderOptions(&md)...); err != nil {
+	if err := unmarshal(viper.GetViper(), c, &c.RoleMappings, &c.RoleGroups, &md); err != nil {
 		return fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 	if len(md.Unused) > 0 {
@@ -757,7 +757,7 @@ func mergeOverlay(c, next *Config, data []byte, format string, keepBaseOnly bool
 	}
 
 	var md mapstructure.Metadata
-	if err := v.Unmarshal(next, decoderOptions(&md)...); err != nil {
+	if err := unmarshal(v, next, &next.RoleMappings, &next.RoleGroups, &md); err != nil {
 		return "", fmt.Errorf("failed to unmarshal configuration: %w", err)
 	}
 	if err := rejectUnusedKeys(v, md.Unused, "overlay"); err != nil {

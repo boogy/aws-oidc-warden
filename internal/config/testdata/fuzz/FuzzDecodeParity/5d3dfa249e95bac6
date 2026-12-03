@@ -1,0 +1,2 @@
+go test fuzz v1
+string("role_mAppings: \n !9 conditions: \n      0: [{},{0}]\n      2: {002: 0}#700")
