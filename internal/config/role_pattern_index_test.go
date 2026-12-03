@@ -139,3 +139,29 @@ func TestAlternationPatternsAreIndexed(t *testing.T) {
 		})
 	}
 }
+
+func TestRolePatternNameMustBeSatisfiable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ok   bool
+	}{
+		{`$abc.*`, false},
+		{`abc$x.*`, false},
+		{`.*x^abc`, false},
+		{`abc\zdef`, false},
+		{`^deploy-.+$`, true},
+		{`\Adeploy-.*\z`, true},
+		{`deploy(?:$|-.+)`, true},
+		{`(?:^abc|xyz)def.*`, true},
+		{`deploy-.+\b`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseRolePattern("arn:aws:iam::[0-9]{12}:role/"+tc.name, nil, regexCache{})
+			if tc.ok {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "matches no role name")
+			}
+		})
+	}
+}

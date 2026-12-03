@@ -198,6 +198,48 @@ func literalAffix(re *syntax.Regexp, suffix bool) ([]rune, bool) {
 	return nil, false
 }
 
+// satisfiable reports whether re matches some newline-free string; word boundaries are assumed satisfiable.
+func satisfiable(re *syntax.Regexp) bool {
+	prog, err := syntax.Compile(re)
+	if err != nil {
+		return true
+	}
+	type state struct {
+		pc              uint32
+		consumed, ended bool
+	}
+	seen := make(map[state]bool)
+	stack := []state{{pc: uint32(prog.Start)}}
+	for len(stack) > 0 {
+		s := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		in := prog.Inst[s.pc]
+		switch in.Op {
+		case syntax.InstMatch:
+			return true
+		case syntax.InstAlt, syntax.InstAltMatch:
+			stack = append(stack, state{in.Out, s.consumed, s.ended}, state{in.Arg, s.consumed, s.ended})
+		case syntax.InstCapture, syntax.InstNop:
+			stack = append(stack, state{in.Out, s.consumed, s.ended})
+		case syntax.InstEmptyWidth:
+			op := syntax.EmptyOp(in.Arg)
+			if op&(syntax.EmptyBeginText|syntax.EmptyBeginLine) != 0 && s.consumed {
+				continue
+			}
+			stack = append(stack, state{in.Out, s.consumed, s.ended || op&(syntax.EmptyEndText|syntax.EmptyEndLine) != 0})
+		case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
+			if !s.ended {
+				stack = append(stack, state{in.Out, true, false})
+			}
+		}
+	}
+	return false
+}
+
 // maxEdgeAlternates caps how many index keys one pattern's name alternation may add.
 const maxEdgeAlternates = 16
 
@@ -510,6 +552,9 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 		return nil, err
 	}
 	nameTree, _ := parsePattern(nameRe)
+	if !satisfiable(nameTree) {
+		return nil, fmt.Errorf("role_pattern name %q matches no role name", nameRe)
+	}
 	p.namePrefix, _ = literalAffix(nameTree, false)
 	p.nameSuffix, _ = literalAffix(nameTree, true)
 	p.nameEdges = literalAffixes(nameTree, false)

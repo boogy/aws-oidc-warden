@@ -494,6 +494,7 @@ These fail to load:
 - a path regex that matches every string (`.*`, `.+`, `(?s).*`); narrow it (`ci/.*`). Other broad paths load: the path is not a security boundary;
 - unbalanced parentheses in the path or name regex;
 - a path or name regex that turns case folding off (`(?-i)`, `(?-i:…)`);
+- a name regex that can match no name (`$deploy.*`);
 - a `/` inside a regex (`deploy-[^/]+`): the last `/` always ends the path;
 - a pattern with no regex in any field (use `role:`);
 - a regex or non-ARN partition, a service other than `iam`, an empty path or name;

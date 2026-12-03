@@ -269,3 +269,22 @@ func FuzzClassFoldClosedMatchesFullScan(f *testing.F) {
 		}
 	})
 }
+
+func FuzzSatisfiableIsSound(f *testing.F) {
+	for _, s := range [][2]string{{"deploy(?:$|-.+)", "deploy"}, {"(?:^abc|xyz)def.*", "abcdef"}, {`\Aab\z`, "ab"}, {"a*$", ""}} {
+		f.Add(s[0], s[1])
+	}
+	f.Fuzz(func(t *testing.T, pattern, s string) {
+		tree, err := parsePattern(pattern)
+		if err != nil || strings.ContainsRune(s, '\n') {
+			return
+		}
+		re, err := regexp.Compile(`^(?:` + pattern + `)$`)
+		if err != nil || !re.MatchString(s) {
+			return
+		}
+		if !satisfiable(tree) {
+			t.Fatalf("satisfiable(%q) = false, but it matches %q", pattern, s)
+		}
+	})
+}
