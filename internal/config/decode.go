@@ -9,8 +9,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-// unmarshal is v.Unmarshal(out, decoderOptions(md)...) with role_mappings and role_groups
-// decoded without reflection when every value has its canonical type; otherwise mapstructure decodes them.
+// unmarshal is v.Unmarshal(out, decoderOptions(md)...) with a reflection-free fast path for role_mappings and role_groups.
 func unmarshal(v *viper.Viper, out any, mappings *[]RoleMapping, groups *[]RoleGroup, md *mapstructure.Metadata) error {
 	settings := v.AllSettings()
 	rms, rgs, fast := fastRoles(settings)
