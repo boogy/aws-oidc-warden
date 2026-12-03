@@ -10,11 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
 - `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
+- `validate -mappings PATH` validates a local copy of the split config's `mappings_file`.
 
 ### Changed
 
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
 - `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
+- Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 
 ### Documentation

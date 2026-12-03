@@ -486,3 +486,49 @@ func TestRunSourcesDir(t *testing.T) {
 		})
 	}
 }
+
+func TestRunMappingsFlag(t *testing.T) {
+	sum := sha256.Sum256([]byte(goodFragment))
+	pinFor := func(uri string) string {
+		return "config_fragment_checksums:\n  - uri: \"" + uri + "\"\n    checksum: \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n"
+	}
+	edited := strings.Replace(goodFragment, "data-pipeline", "other", 1)
+	tests := []struct {
+		name     string
+		service  string
+		mappings string
+		override bool
+		wantErr  string
+	}{
+		{name: "s3 mappings_file", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n", mappings: goodFragment},
+		{name: "s3 pin still applies", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n" + pinFor("s3://cfg/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
+		{name: "s3 also overridden", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n", mappings: goodFragment, override: true, wantErr: "also given with -override"},
+		{name: "local mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment},
+		{name: "local pin follows the path", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: goodFragment},
+		{name: "local pin still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
+		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := loadBase(t, baseYAML+tt.service)
+			dir := t.TempDir()
+			ov := overrides{"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", "role_sets: {}\n")}
+			if tt.override {
+				ov["s3://cfg/mappings.yaml"] = writeFile(t, dir, "other.yaml", goodFragment)
+			}
+			err := useMappings(c, ov, writeFile(t, dir, "mappings.yaml", tt.mappings))
+			if err == nil {
+				var cfg *config.Config
+				cfg, err = run(c, ov, "", true, nil)
+				if err == nil {
+					require.Len(t, cfg.RoleMappings, 1)
+				}
+			}
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

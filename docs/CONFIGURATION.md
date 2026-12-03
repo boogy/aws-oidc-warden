@@ -766,6 +766,7 @@ Rules enforced on every merge:
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-config PATH`       | Service config file. Required; a missing file is an error, never a silent fallback to defaults                                                                                                                                                                  |
 | `-override URI=PATH` | Serve a local file wherever the service reads the `s3://` URI (S3 overlay, `mappings_file` or a fragment, including ones the overlay adds), parsed by the URI's extension. Repeatable; checksum pins still apply; an override the build never reads is an error |
+| `-mappings PATH`     | Local copy of the service config's `mappings_file`, validated in its place. An `s3://` mappings file keeps its URI (same as `-override URI=PATH`); a local one is repointed, with its checksum pin. Requires `mappings_file`                                       |
 | `-sources DIR`       | Read every `s3://BUCKET/KEY` source from `DIR/KEY` instead of S3, whatever the bucket, so a config repo laid out like the bucket validates with no AWS access. A missing file is an error; `-override` still wins                                                   |
 | `-offline`           | Fail, naming each one, if any remote source has no `-override`, instead of fetching it. Needs no AWS credentials                                                                                                                                                |
 | `-strict`            | Exit 1 if loading logs any warning (`config.warning` and other warn-level events): an ignored unknown or removed key, a shadowed role grant, an inactive audit trail, an unpinned bucket owner. The `apigw`/`alb` delegation notice is not counted. Use it in CI                                                    |
@@ -849,12 +850,11 @@ An `s3://` mappings file is checked from the copy in the repo before upload:
 
 ```sh
 # service.yaml: mappings_file: "s3://acme-warden-config/mappings.yaml"
-validate -offline -config service.yaml \
-  -override s3://acme-warden-config/mappings.yaml=./mappings.yaml
+validate -offline -config service.yaml -mappings ./mappings.yaml
 aws s3 cp ./mappings.yaml s3://acme-warden-config/mappings.yaml
 ```
 
-The override URI must name the same S3 object as `mappings_file` (`%2B` and `+` are the same key; `s3://b//k` and `s3://b/k` are not). Write `=` in a key as `%3D`, since the first `=` ends the URI. The overlay's `s3_config_path` is a raw key, so percent-encode it in the override URI (`a%2Bb.yaml` → `s3://cfg/a%252Bb.yaml`); an unmatched source is reported in that form. Upload only after `validate` succeeds: the running service picks the file up within `config_reload_interval`, and an invalid one fails every refresh (see [Blast radius](#blast-radius)).
+`-mappings ./mappings.yaml` is shorthand for `-override s3://acme-warden-config/mappings.yaml=./mappings.yaml`. An explicit override URI must name the same S3 object as `mappings_file` (`%2B` and `+` are the same key; `s3://b//k` and `s3://b/k` are not). Write `=` in a key as `%3D`, since the first `=` ends the URI. The overlay's `s3_config_path` is a raw key, so percent-encode it in the override URI (`a%2Bb.yaml` → `s3://cfg/a%252Bb.yaml`); an unmatched source is reported in that form. Upload only after `validate` succeeds: the running service picks the file up within `config_reload_interval`, and an invalid one fails every refresh (see [Blast radius](#blast-radius)).
 
 ### Fragments
 
