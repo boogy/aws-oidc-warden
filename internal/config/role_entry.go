@@ -219,7 +219,7 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 		resolved[ri] = arns
 		keys := make([]string, len(arns))
 		for ai, arn := range arns {
-			keys[ai] = mappedRoleKey(arn)
+			keys[ai] = roleIdentityKey(arn)
 		}
 		for _, key := range slices.Compact(slices.Sorted(slices.Values(keys))) {
 			counts[key]++
@@ -255,7 +255,7 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 		if e.hasOverride() {
 			overridden = append(overridden, ri)
 			for _, arn := range resolved[ri] {
-				if counts[mappedRoleKey(arn)] > 1 {
+				if counts[roleIdentityKey(arn)] > 1 {
 					return nil, wrap(fmt.Errorf("role %q has its own settings and appears more than once in this entry", arn))
 				}
 			}

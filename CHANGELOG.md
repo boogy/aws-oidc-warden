@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 
+### Fixed
+
+- A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
+
 ### Security
 
 - The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`), in subjects, conditions and role paths.

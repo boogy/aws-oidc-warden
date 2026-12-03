@@ -1669,7 +1669,7 @@ func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]li
 	spellings := make(map[string]map[string]struct{})
 	for _, m := range effective {
 		for _, role := range m.grantedRoles {
-			key := m.Issuer + "\x00" + mappedRoleKey(role)
+			key := m.Issuer + "\x00" + roleIdentityKey(role)
 			if spellings[key] == nil {
 				spellings[key] = make(map[string]struct{})
 			}
@@ -1679,7 +1679,7 @@ func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]li
 	for k, lits := range covered {
 		for _, l := range lits {
 			if !k.p.pathFixed || !k.p.path.match(l.ref.path) {
-				spellings[k.issuer+"\x00"+mappedRoleKey(l.role)][k.p.label] = struct{}{}
+				spellings[k.issuer+"\x00"+roleIdentityKey(l.role)][k.p.label] = struct{}{}
 			}
 		}
 	}
@@ -1946,13 +1946,19 @@ func (c *Config) TagAuthMayGrant(role string) bool {
 	return !c.tagPatterns.find(ref, func(p *rolePattern) bool { return p.coversName(ref) })
 }
 
-// mappedRoleKey ignores the ARN path: IAM resolves a role by account and case-insensitive name alone.
+// mappedRoleKey ignores path and partition: tag lookup reads a role by account and case-insensitive name alone.
 func mappedRoleKey(role string) string {
 	account, name, err := utils.ParseRoleARN(role)
 	if err != nil {
 		return strings.ToLower(role)
 	}
 	return account + "/" + strings.ToLower(name)
+}
+
+// roleIdentityKey names one IAM role however its ARN is spelled: partition, account and case-insensitive name.
+func roleIdentityKey(role string) string {
+	partition, _, _ := strings.Cut(strings.TrimPrefix(role, "arn:"), ":")
+	return partition + ":" + mappedRoleKey(role)
 }
 
 // issuerTagPrefixes indexes the per-issuer tag_prefix overrides. An issuer
