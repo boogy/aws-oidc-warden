@@ -276,7 +276,7 @@ func FuzzSatisfiableIsSound(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, pattern, s string) {
 		tree, err := parsePattern(pattern)
-		if err != nil || strings.ContainsRune(s, '\n') {
+		if err != nil || strings.ContainsFunc(s, func(r rune) bool { return r >= 0x80 || !isRoleNameChar(byte(r)) }) {
 			return
 		}
 		re, err := regexp.Compile(`^(?:` + pattern + `)$`)

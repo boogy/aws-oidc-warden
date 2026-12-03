@@ -198,7 +198,7 @@ func literalAffix(re *syntax.Regexp, suffix bool) ([]rune, bool) {
 	return nil, false
 }
 
-// satisfiable reports whether re matches some newline-free string; word boundaries are assumed satisfiable.
+// satisfiable reports whether re matches some string of role-name characters; word boundaries are assumed satisfiable.
 func satisfiable(re *syntax.Regexp) bool {
 	prog, err := syntax.Compile(re)
 	if err != nil {
@@ -232,9 +232,21 @@ func satisfiable(re *syntax.Regexp) bool {
 			}
 			stack = append(stack, state{in.Out, s.consumed, s.ended || op&(syntax.EmptyEndText|syntax.EmptyEndLine) != 0})
 		case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
-			if !s.ended {
+			if !s.ended && acceptsNameChar(&in) {
 				stack = append(stack, state{in.Out, true, false})
 			}
+		}
+	}
+	return false
+}
+
+func acceptsNameChar(in *syntax.Inst) bool {
+	if in.Op == syntax.InstRuneAny || in.Op == syntax.InstRuneAnyNotNL {
+		return true
+	}
+	for c := range byte(0x80) {
+		if isRoleNameChar(c) && in.MatchRune(rune(c)) {
+			return true
 		}
 	}
 	return false
@@ -552,9 +564,6 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 		return nil, err
 	}
 	nameTree, _ := parsePattern(nameRe)
-	if !satisfiable(nameTree) {
-		return nil, fmt.Errorf("role_pattern name %q matches no role name", nameRe)
-	}
 	p.namePrefix, _ = literalAffix(nameTree, false)
 	p.nameSuffix, _ = literalAffix(nameTree, true)
 	p.nameEdges = literalAffixes(nameTree, false)
@@ -567,6 +576,9 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 		if p.path, err = compileFolded("path", pathRe, resource, rc); err != nil {
 			return nil, err
 		}
+	}
+	if folded, _ := parsePattern("(?i:" + nameRe + ")"); !satisfiable(folded) {
+		return nil, fmt.Errorf("role_pattern name %q matches no role name", nameRe)
 	}
 	if pre, _ := literalEdge(nameTree, false); pre < minNameLiteral {
 		if suf, _ := literalEdge(nameTree, true); suf < minNameLiteral {
