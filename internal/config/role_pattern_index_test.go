@@ -123,3 +123,19 @@ func BenchmarkTagAuthMayGrantPatterns(b *testing.B) {
 		})
 	}
 }
+
+func TestAlternationPatternsAreIndexed(t *testing.T) {
+	for _, src := range []string{
+		"arn:aws:iam::[0-9]{12}:role/(build|deploy)-.+",
+		"arn:aws:iam::[0-9]{12}:role/.+-(api|worker)",
+		"arn:aws:iam::[0-9]{12}:role/(ci-(lint|test)|cd-ship)-.*",
+	} {
+		t.Run(src, func(t *testing.T) {
+			p, err := parseRolePattern(src, nil, regexCache{})
+			require.NoError(t, err)
+			var n nameIndex
+			n.add(p)
+			require.Empty(t, n.rest)
+		})
+	}
+}

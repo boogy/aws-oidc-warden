@@ -99,7 +99,7 @@ func FuzzLiteralEdgeComesFromLiterals(f *testing.F) {
 }
 
 func FuzzLiteralAffixIsShared(f *testing.F) {
-	for _, s := range [][2]string{{"ci-.+", "CI-ab"}, {".*-deployer", "x-Deployer"}, {"(ab|ac)d", "acd"}, {"x(?:yz)?w", "xw"}, {"a(b)c.*", "abcz"}, {"a.*bc", "azbc"}} {
+	for _, s := range [][2]string{{"ci-.+", "CI-ab"}, {".*-deployer", "x-Deployer"}, {"(ab|ac)d", "acd"}, {"x(?:yz)?w", "xw"}, {"a(b)c.*", "abcz"}, {"a.*bc", "azbc"}, {"(build|deploy)-.+", "Deploy-x"}, {".+-(api|web)", "x-WEB"}} {
 		f.Add(s[0], s[1])
 	}
 	f.Fuzz(func(t *testing.T, pattern, s string) {
@@ -116,6 +116,9 @@ func FuzzLiteralAffixIsShared(f *testing.F) {
 			a, _ := literalAffix(tree, suffix)
 			if len(a) > len(rs) || !foldCompatible(a, rs, suffix) {
 				t.Fatalf("literalAffix(%q, %v) = %q, but match %q does not carry it", pattern, suffix, string(a), s)
+			}
+			if alts := literalAffixes(tree, suffix); alts != nil && !slices.ContainsFunc(alts, func(a []rune) bool { return len(a) <= len(rs) && foldCompatible(a, rs, suffix) }) {
+				t.Fatalf("literalAffixes(%q, %v) = %q, but match %q carries none", pattern, suffix, alts, s)
 			}
 		}
 	})

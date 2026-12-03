@@ -1648,6 +1648,9 @@ type issuerPattern struct {
 
 // patternCoverage maps each issuer's role patterns to the literal grants whose name they cover.
 func patternCoverage(effective []*RoleMapping) map[issuerPattern][]literalGrant {
+	if !slices.ContainsFunc(effective, func(m *RoleMapping) bool { return len(m.rolePatterns) > 0 }) {
+		return nil
+	}
 	literals := literalsByIssuer(effective)
 	out := make(map[issuerPattern][]literalGrant)
 	for _, m := range effective {

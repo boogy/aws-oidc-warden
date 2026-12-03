@@ -637,6 +637,7 @@ default_issuer:`, 1)
 		{"path variant under another issuer", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::111122223333:role/ci/Audit", issB), false},
 		{"pattern covering the name under another path", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/ci/Aud.+`), true},
 		{"pattern whose path regex also matches the literal's path", grant("acme/a", "arn:aws:iam::111122223333:role/ci/Audit", "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/(ci|cd)/Aud.+`), true},
+		{"alternation pattern covering the name under another path", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/ci/(Aud|Rev).+`), true},
 		{"pattern matching the literal", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/Aud.+`), false},
 	}
 	for _, tc := range tests {

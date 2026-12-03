@@ -47,14 +47,16 @@ func (x *patternIndex) find(r roleRef, f func(*rolePattern) bool) bool {
 }
 
 func (n *nameIndex) add(p *rolePattern) {
-	pre, suf := foldKey(p.namePrefix), foldKey(p.nameSuffix)
-	switch {
-	case pre != "" && len(p.namePrefix) >= len(p.nameSuffix):
-		n.prefix, n.prefixLens = addEdge(n.prefix, n.prefixLens, pre, p)
-	case suf != "":
-		n.suffix, n.suffixLens = addEdge(n.suffix, n.suffixLens, suf, p)
-	default:
+	if len(p.nameEdges) == 0 {
 		n.rest = append(n.rest, p)
+		return
+	}
+	for _, edge := range p.nameEdges {
+		if p.edgeSuffix {
+			n.suffix, n.suffixLens = addEdge(n.suffix, n.suffixLens, foldKey(edge), p)
+		} else {
+			n.prefix, n.prefixLens = addEdge(n.prefix, n.prefixLens, foldKey(edge), p)
+		}
 	}
 }
 

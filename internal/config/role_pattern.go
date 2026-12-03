@@ -27,6 +27,9 @@ type rolePattern struct {
 	name      *matcher
 	// namePrefix and nameSuffix are literal text every name match starts and ends with.
 	namePrefix, nameSuffix []rune
+	// nameEdges holds literal texts one of which every name match starts (or, if edgeSuffix, ends) with; empty when unknown.
+	nameEdges  [][]rune
+	edgeSuffix bool
 }
 
 // roleRef is a requested role ARN split into the fields a rolePattern matches.
@@ -195,6 +198,51 @@ func literalAffix(re *syntax.Regexp, suffix bool) ([]rune, bool) {
 	return nil, false
 }
 
+// maxEdgeAlternates caps how many index keys one pattern's name alternation may add.
+const maxEdgeAlternates = 16
+
+// literalAffixes returns literal texts one of which every match of re starts (or ends) with; nil when some match may start with none.
+func literalAffixes(re *syntax.Regexp, suffix bool) [][]rune {
+	if a, _ := literalAffix(re, suffix); len(a) > 0 {
+		return [][]rune{a}
+	}
+	switch re.Op {
+	case syntax.OpCapture:
+		return literalAffixes(re.Sub[0], suffix)
+	case syntax.OpConcat:
+		for i := range re.Sub {
+			sub := re.Sub[i]
+			if suffix {
+				sub = re.Sub[len(re.Sub)-1-i]
+			}
+			if _, whole := literalAffix(sub, suffix); !whole {
+				return literalAffixes(sub, suffix)
+			}
+		}
+	case syntax.OpAlternate:
+		var out [][]rune
+		for _, sub := range re.Sub {
+			a := literalAffixes(sub, suffix)
+			if a == nil {
+				return nil
+			}
+			out = append(out, a...)
+		}
+		if len(out) <= maxEdgeAlternates {
+			return out
+		}
+	}
+	return nil
+}
+
+// shortest returns the length of the shortest edge, or 0 for none.
+func shortest(edges [][]rune) int {
+	if len(edges) == 0 {
+		return 0
+	}
+	return len(slices.MinFunc(edges, func(a, b []rune) int { return len(a) - len(b) }))
+}
+
 // foldCompatible reports whether a and b agree, case-folded, over their shorter length at the given end.
 func foldCompatible(a, b []rune, suffix bool) bool {
 	n := min(len(a), len(b))
@@ -250,15 +298,24 @@ func (p *rolePattern) namesCovered(idx *literalIndex) []literalGrant {
 	if idx == nil {
 		return nil
 	}
-	list, affix := idx.byPrefix, foldKey(p.namePrefix)
-	if len(p.nameSuffix) > len(p.namePrefix) {
-		list, affix = idx.bySuffix, reverse(foldKey(p.nameSuffix))
+	list, edges := idx.byPrefix, p.nameEdges
+	if p.edgeSuffix {
+		list = idx.bySuffix
 	}
-	i, _ := slices.BinarySearchFunc(list, affix, func(l literalGrant, t string) int { return strings.Compare(l.key, t) })
+	if len(edges) == 0 {
+		edges = [][]rune{nil}
+	}
 	var out []literalGrant
-	for ; i < len(list) && strings.HasPrefix(list[i].key, affix); i++ {
-		if l := list[i]; l.ref.partition == p.partition && p.coversName(l.ref) {
-			out = append(out, l)
+	for _, edge := range edges {
+		affix := foldKey(edge)
+		if p.edgeSuffix {
+			affix = reverse(affix)
+		}
+		i, _ := slices.BinarySearchFunc(list, affix, func(l literalGrant, t string) int { return strings.Compare(l.key, t) })
+		for ; i < len(list) && strings.HasPrefix(list[i].key, affix); i++ {
+			if l := list[i]; l.ref.partition == p.partition && p.coversName(l.ref) && !slices.ContainsFunc(out, func(o literalGrant) bool { return o.role == l.role }) {
+				out = append(out, l)
+			}
 		}
 	}
 	return out
@@ -441,6 +498,10 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	nameTree, _ := parsePattern(nameRe)
 	p.namePrefix, _ = literalAffix(nameTree, false)
 	p.nameSuffix, _ = literalAffix(nameTree, true)
+	p.nameEdges = literalAffixes(nameTree, false)
+	if suf := literalAffixes(nameTree, true); shortest(suf) > shortest(p.nameEdges) {
+		p.nameEdges, p.edgeSuffix = suf, true
+	}
 	p.path = &matcher{}
 	p.pathFixed = pathRe == "" || isLiteralPattern(pathRe)
 	if pathRe != "" {
