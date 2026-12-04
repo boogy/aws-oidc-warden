@@ -1262,7 +1262,7 @@ func TestSpokeCredsFor_ReloadedSpokeSettingsReassume(t *testing.T) {
 			assert.Equal(t, "arn:aws:iam::222222222222:role/"+tc.wantRole, *last.RoleArn)
 			assert.Equal(t, tc.wantExtID, *last.ExternalId)
 			assert.Len(t, c.spokeCache, 2)
-			assert.Contains(t, c.spokeCache, "333333333333")
+			assert.Contains(t, c.spokeCache, "aws\x00333333333333")
 		})
 	}
 }

@@ -1655,12 +1655,20 @@ func patternCoverage(effective []*RoleMapping) map[issuerPattern][]literalGrant 
 	}
 	literals := literalsByIssuer(effective)
 	out := make(map[issuerPattern][]literalGrant)
+	byLabel := make(map[string][]literalGrant)
 	for _, m := range effective {
 		for _, p := range m.rolePatterns {
 			k := issuerPattern{m.Issuer, p}
-			if _, ok := out[k]; !ok {
-				out[k] = p.namesCovered(literals[m.Issuer])
+			if _, ok := out[k]; ok {
+				continue
 			}
+			lk := m.Issuer + "\x00" + p.label + "\x00" + strings.Join(p.accountKeys(), ",")
+			cov, ok := byLabel[lk]
+			if !ok {
+				cov = p.namesCovered(literals[m.Issuer])
+				byLabel[lk] = cov
+			}
+			out[k] = cov
 		}
 	}
 	return out

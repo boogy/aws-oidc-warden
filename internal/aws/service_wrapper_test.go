@@ -807,3 +807,25 @@ func TestGetRoleTagsAssumesSpokeInRolePartition(t *testing.T) {
 		})
 	}
 }
+
+func TestSpokeCacheKeepsEachPartitionApart(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+	exp := time.Now().Add(time.Hour)
+	for _, partition := range []string{"aws", "aws-us-gov"} {
+		m.On("AssumeRole", mock.Anything, mock.MatchedBy(func(in *sts.AssumeRoleInput) bool {
+			return *in.RoleArn == "arn:"+partition+":iam::222222222222:role/aow-spoke"
+		})).Return(&sts.AssumeRoleOutput{Credentials: &ststypes.Credentials{
+			AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"),
+			SessionToken: aws.String("ST"), Expiration: &exp,
+		}}, nil).Once()
+	}
+	c := newTagAuthConsumer(m)
+	for range 2 {
+		for _, partition := range []string{"aws", "aws-us-gov"} {
+			_, err := c.spokeCredsFor(context.Background(), partition, "222222222222")
+			require.NoError(t, err)
+		}
+	}
+	m.AssertExpectations(t)
+}

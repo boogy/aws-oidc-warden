@@ -54,7 +54,7 @@ type AwsConsumer struct {
 	configSource  func() *gtvcfg.Config // live-config getter; nil falls back to Config
 	now           func() time.Time
 	mu            sync.Mutex
-	spokeCache    map[string]cachedCreds // keyed by account
+	spokeCache    map[string]cachedCreds // keyed by partition and account
 	spokeFlight   singleflight.Group     // keyed by spokeCacheKey
 	roleTagCache  map[string]cachedTags  // keyed by role ARN
 	roleMissCache map[string]cachedMiss  // keyed by role ARN
@@ -117,8 +117,9 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 	}
 
 	key := spokeCacheKey(partition, account, cfg.CrossAccount)
+	slot := partition + "\x00" + account
 	a.mu.Lock()
-	c, ok := a.spokeCache[account]
+	c, ok := a.spokeCache[slot]
 	a.mu.Unlock()
 	if ok && c.key == key && a.now().Before(c.expires) {
 		return c.provider, nil
@@ -128,7 +129,7 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 	flightCtx := context.WithoutCancel(ctx)
 	ch := a.spokeFlight.DoChan(key, func() (any, error) {
 		a.mu.Lock()
-		c, ok := a.spokeCache[account]
+		c, ok := a.spokeCache[slot]
 		a.mu.Unlock()
 		if ok && c.key == key && a.now().Before(c.expires) {
 			return c.provider, nil
@@ -195,7 +196,7 @@ func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, parti
 
 	a.mu.Lock()
 	if live := a.cfg(); live != nil && live.CrossAccount != nil && spokeCacheKey(partition, account, live.CrossAccount) == key {
-		a.spokeCache[account] = cachedCreds{key: key, provider: provider, expires: expires}
+		a.spokeCache[partition+"\x00"+account] = cachedCreds{key: key, provider: provider, expires: expires}
 	}
 	a.mu.Unlock()
 	return provider, nil

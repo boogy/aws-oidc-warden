@@ -379,6 +379,7 @@ func (p *rolePattern) namesCovered(idx *literalIndex) []literalGrant {
 		edges = [][]rune{nil}
 	}
 	var out []literalGrant
+	seen := make(map[string]bool)
 	for _, edge := range edges {
 		affix := foldKey(edge)
 		if p.edgeSuffix {
@@ -386,7 +387,8 @@ func (p *rolePattern) namesCovered(idx *literalIndex) []literalGrant {
 		}
 		i, _ := slices.BinarySearchFunc(list, affix, func(l literalGrant, t string) int { return strings.Compare(l.key, t) })
 		for ; i < len(list) && strings.HasPrefix(list[i].key, affix); i++ {
-			if l := list[i]; l.ref.partition == p.partition && p.coversName(l.ref) && !slices.ContainsFunc(out, func(o literalGrant) bool { return o.role == l.role }) {
+			if l := list[i]; l.ref.partition == p.partition && p.coversName(l.ref) && !seen[l.role] {
+				seen[l.role] = true
 				out = append(out, l)
 			}
 		}
