@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Cross-account tag auth assumes the spoke role in the requested role's partition, not always `aws`.
 - A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
 
 ### Security

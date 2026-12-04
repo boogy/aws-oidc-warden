@@ -99,8 +99,8 @@ func (a *AwsConsumer) SessionName(ctx context.Context, name string) string {
 	return utils.FitSanitizedSTSName(sanitized)
 }
 
-// spokeCredsFor returns cached spoke-role credentials for account; (nil, nil) for the hub or with cross-account off.
-func (a *AwsConsumer) spokeCredsFor(ctx context.Context, account string) (aws.CredentialsProvider, error) {
+// spokeCredsFor returns cached spoke-role credentials for account in partition; (nil, nil) for the hub or with cross-account off.
+func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account string) (aws.CredentialsProvider, error) {
 	cfg := a.cfg()
 	if cfg == nil || cfg.CrossAccount == nil || !cfg.CrossAccount.Enabled {
 		return nil, nil
@@ -116,7 +116,7 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, account string) (aws.Cr
 		return nil, fmt.Errorf("target account %s is not in cross_account.allowed_accounts", account)
 	}
 
-	key := spokeCacheKey(account, cfg.CrossAccount)
+	key := spokeCacheKey(partition, account, cfg.CrossAccount)
 	a.mu.Lock()
 	c, ok := a.spokeCache[account]
 	a.mu.Unlock()
@@ -133,7 +133,7 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, account string) (aws.Cr
 		if ok && c.key == key && a.now().Before(c.expires) {
 			return c.provider, nil
 		}
-		return a.assumeSpoke(flightCtx, cfg, account, key)
+		return a.assumeSpoke(flightCtx, cfg, partition, account, key)
 	})
 	select {
 	case res := <-ch:
@@ -147,14 +147,14 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, account string) (aws.Cr
 }
 
 // spokeCacheKey binds cached spoke credentials to the role and external ID they were assumed with.
-func spokeCacheKey(account string, ca *gtvcfg.CrossAccount) string {
-	return account + "\x00" + ca.SpokeRoleName + "\x00" + ca.ExternalID
+func spokeCacheKey(partition, account string, ca *gtvcfg.CrossAccount) string {
+	return partition + "\x00" + account + "\x00" + ca.SpokeRoleName + "\x00" + ca.ExternalID
 }
 
 // assumeSpoke assumes the convention-named spoke role in account and caches it unless a reload has superseded key.
-func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, account, key string) (aws.CredentialsProvider, error) {
+func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, partition, account, key string) (aws.CredentialsProvider, error) {
 	ca := cfg.CrossAccount
-	spokeArn := fmt.Sprintf("arn:aws:iam::%s:role/%s", account, ca.SpokeRoleName)
+	spokeArn := fmt.Sprintf("arn:%s:iam::%s:role/%s", partition, account, ca.SpokeRoleName)
 	sessionName := "aow-broker"
 	dur := max(int32(ca.SpokeSessionDuration.Seconds()), utils.MinSTSSessionSecs)
 	// STS fails rather than clamps a chained session over 1h.
@@ -194,7 +194,7 @@ func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, accou
 		slog.Time("expires", expires))
 
 	a.mu.Lock()
-	if live := a.cfg(); live != nil && live.CrossAccount != nil && spokeCacheKey(account, live.CrossAccount) == key {
+	if live := a.cfg(); live != nil && live.CrossAccount != nil && spokeCacheKey(partition, account, live.CrossAccount) == key {
 		a.spokeCache[account] = cachedCreds{key: key, provider: provider, expires: expires}
 	}
 	a.mu.Unlock()
@@ -500,7 +500,7 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	creds, err := a.spokeCredsFor(ctx, account)
+	creds, err := a.spokeCredsFor(ctx, utils.ARNPartition(roleARN), account)
 	if err != nil {
 		return nil, err
 	}

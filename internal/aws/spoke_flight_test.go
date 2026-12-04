@@ -53,7 +53,7 @@ func TestSpokeCredsFor_ConcurrentCallersShareOneAssume(t *testing.T) {
 		errs := make(chan error, n)
 		for range n {
 			wg.Go(func() {
-				p, err := c.spokeCredsFor(context.Background(), "222222222222")
+				p, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 				if err == nil && p == nil {
 					err = assert.AnError
 				}
@@ -77,20 +77,20 @@ func TestSpokeCredsFor_CacheHitsNotBlockedByInFlightAssume(t *testing.T) {
 	c := newTagAuthConsumer(g.MockAwsServiceWrapper)
 	c.AWS = g
 
-	_, err := c.spokeCredsFor(context.Background(), "333333333333")
+	_, err := c.spokeCredsFor(context.Background(), "aws", "333333333333")
 	require.NoError(t, err)
 
 	g.gated = "222222222222"
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.spokeCredsFor(context.Background(), "222222222222")
+		_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 		done <- err
 	}()
 	<-g.entered
 
 	hit := make(chan error, 1)
 	go func() {
-		_, err := c.spokeCredsFor(context.Background(), "333333333333")
+		_, err := c.spokeCredsFor(context.Background(), "aws", "333333333333")
 		hit <- err
 	}()
 	select {
@@ -112,14 +112,14 @@ func TestSpokeCredsFor_CancelledCallerDoesNotFailOthers(t *testing.T) {
 		cctx, cancel := context.WithCancel(context.Background())
 		first := make(chan error, 1)
 		go func() {
-			_, err := c.spokeCredsFor(cctx, "222222222222")
+			_, err := c.spokeCredsFor(cctx, "aws", "222222222222")
 			first <- err
 		}()
 		<-g.entered
 
 		second := make(chan error, 1)
 		go func() {
-			_, err := c.spokeCredsFor(context.Background(), "222222222222")
+			_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 			second <- err
 		}()
 		synctest.Wait()

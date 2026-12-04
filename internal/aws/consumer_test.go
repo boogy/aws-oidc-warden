@@ -723,7 +723,7 @@ func TestSpokeCredsFor_BlockedAccount(t *testing.T) {
 	mHub.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 	cHub := NewAwsConsumer(cfg)
 	cHub.AWS = mHub
-	creds, err := cHub.spokeCredsFor(context.Background(), "111111111111")
+	creds, err := cHub.spokeCredsFor(context.Background(), "aws", "111111111111")
 	require.NoError(t, err)
 	assert.Nil(t, creds)
 
@@ -732,7 +732,7 @@ func TestSpokeCredsFor_BlockedAccount(t *testing.T) {
 	mBlocked.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 	cBlocked := NewAwsConsumer(cfg)
 	cBlocked.AWS = mBlocked
-	creds, err = cBlocked.spokeCredsFor(context.Background(), "222222222222")
+	creds, err = cBlocked.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.Error(t, err)
 	assert.Nil(t, creds)
 
@@ -748,7 +748,7 @@ func TestSpokeCredsFor_BlockedAccount(t *testing.T) {
 	}}, nil).Once()
 	cAllowed := NewAwsConsumer(cfg)
 	cAllowed.AWS = mAllowed
-	creds, err = cAllowed.spokeCredsFor(context.Background(), "333333333333")
+	creds, err = cAllowed.spokeCredsFor(context.Background(), "aws", "333333333333")
 	require.NoError(t, err)
 	require.NotNil(t, creds)
 	mAllowed.AssertExpectations(t)
@@ -773,7 +773,7 @@ func TestSpokeCredsFor_SameAccount_ReturnsNil(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 	c := newTagAuthConsumer(m)
-	creds, err := c.spokeCredsFor(context.Background(), "111111111111")
+	creds, err := c.spokeCredsFor(context.Background(), "aws", "111111111111")
 	require.NoError(t, err)
 	assert.Nil(t, creds)
 }
@@ -790,11 +790,11 @@ func TestSpokeCredsFor_CrossAccount_AssumesSpokeAndCaches(t *testing.T) {
 	}}, nil).Once()
 
 	c := newTagAuthConsumer(m)
-	creds1, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds1, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, creds1)
 	// Second call served from cache → AssumeRole still called Once.
-	creds2, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds2, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, creds2)
 	m.AssertExpectations(t)
@@ -804,7 +804,7 @@ func TestSpokeCredsFor_Disabled_ReturnsNil(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	c := NewAwsConsumer(&gtvcfg.Config{}) // CrossAccount nil
 	c.AWS = m
-	creds, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	assert.Nil(t, creds)
 }
@@ -829,7 +829,7 @@ func TestSpokeCredsFor_CrossAccountOnly_TagAuthDisabled(t *testing.T) {
 		},
 	})
 	c.AWS = m
-	creds, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, creds)
 	m.AssertExpectations(t)
@@ -920,7 +920,7 @@ func TestSpokeCredsFor_ClampsDurationOver1h(t *testing.T) {
 		},
 	})
 	c.AWS = m
-	_, err := c.spokeCredsFor(context.Background(), "222222222222")
+	_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	assert.Equal(t, int32(3600), *captured.DurationSeconds)
@@ -1207,7 +1207,7 @@ func TestSpokeCredsFor_ReloadDuringAssumeIsNotCached(t *testing.T) {
 	c.AWS = m
 	c.SetConfigSource(func() *gtvcfg.Config { return live })
 
-	p, err := c.spokeCredsFor(context.Background(), "222222222222")
+	p, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	assert.NotNil(t, p, "the in-flight caller still gets its credentials")
 	assert.Empty(t, c.spokeCache, "credentials assumed under a superseded config are not cached")
@@ -1245,16 +1245,16 @@ func TestSpokeCredsFor_ReloadedSpokeSettingsReassume(t *testing.T) {
 			c.AWS = m
 			c.SetConfigSource(func() *gtvcfg.Config { return live })
 
-			_, err := c.spokeCredsFor(context.Background(), "333333333333")
+			_, err := c.spokeCredsFor(context.Background(), "aws", "333333333333")
 			require.NoError(t, err)
-			_, err = c.spokeCredsFor(context.Background(), "222222222222")
+			_, err = c.spokeCredsFor(context.Background(), "aws", "222222222222")
 			require.NoError(t, err)
 			calls = calls[1:]
 
 			reloaded := base
 			tc.reload(&reloaded)
 			live = &gtvcfg.Config{CrossAccount: &reloaded}
-			_, err = c.spokeCredsFor(context.Background(), "222222222222")
+			_, err = c.spokeCredsFor(context.Background(), "aws", "222222222222")
 			require.NoError(t, err)
 
 			require.Len(t, calls, tc.wantAssume)
@@ -1279,7 +1279,7 @@ func TestCrossAccountChecksUseOneConfigSnapshot(t *testing.T) {
 		call func(*AwsConsumer) error
 	}{
 		{"spokeCredsFor", func(c *AwsConsumer) error {
-			_, err := c.spokeCredsFor(context.Background(), "222222222222")
+			_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 			return err
 		}},
 		{"IsTargetAccountAllowed", func(c *AwsConsumer) error {
