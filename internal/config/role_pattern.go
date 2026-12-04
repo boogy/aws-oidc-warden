@@ -217,7 +217,7 @@ func literalAffix(re *syntax.Regexp, suffix bool) ([]rune, bool) {
 	return nil, false
 }
 
-// satisfiable reports whether re matches some string of role-name characters; word boundaries are assumed satisfiable.
+// satisfiable reports whether re matches some role name: at most maxRoleNameLen role-name characters; word boundaries are assumed satisfiable.
 func satisfiable(re *syntax.Regexp) bool {
 	prog, err := syntax.Compile(re)
 	if err != nil {
@@ -225,6 +225,7 @@ func satisfiable(re *syntax.Regexp) bool {
 	}
 	type state struct {
 		pc              uint32
+		n               int
 		consumed, ended bool
 	}
 	seen := make(map[state]bool)
@@ -241,18 +242,18 @@ func satisfiable(re *syntax.Regexp) bool {
 		case syntax.InstMatch:
 			return true
 		case syntax.InstAlt, syntax.InstAltMatch:
-			stack = append(stack, state{in.Out, s.consumed, s.ended}, state{in.Arg, s.consumed, s.ended})
+			stack = append(stack, state{in.Out, s.n, s.consumed, s.ended}, state{in.Arg, s.n, s.consumed, s.ended})
 		case syntax.InstCapture, syntax.InstNop:
-			stack = append(stack, state{in.Out, s.consumed, s.ended})
+			stack = append(stack, state{in.Out, s.n, s.consumed, s.ended})
 		case syntax.InstEmptyWidth:
 			op := syntax.EmptyOp(in.Arg)
 			if op&(syntax.EmptyBeginText|syntax.EmptyBeginLine) != 0 && s.consumed {
 				continue
 			}
-			stack = append(stack, state{in.Out, s.consumed, s.ended || op&(syntax.EmptyEndText|syntax.EmptyEndLine) != 0})
+			stack = append(stack, state{in.Out, s.n, s.consumed, s.ended || op&(syntax.EmptyEndText|syntax.EmptyEndLine) != 0})
 		case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
-			if !s.ended && acceptsNameChar(&in) {
-				stack = append(stack, state{in.Out, true, false})
+			if !s.ended && s.n < maxRoleNameLen && acceptsNameChar(&in) {
+				stack = append(stack, state{in.Out, s.n + 1, true, false})
 			}
 		}
 	}

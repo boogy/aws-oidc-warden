@@ -158,6 +158,10 @@ func TestRolePatternNameMustBeSatisfiable(t *testing.T) {
 		{`deploy(?:$|-.+)`, true},
 		{`(?:^abc|xyz)def.*`, true},
 		{`deploy-.+\b`, true},
+		{`deploy-.{70}`, false},
+		{`deploy-[a-z]{57}`, true},
+		{`deploy-[a-z]{58}`, false},
+		{`deploy-(?:.{70}|x)`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := parseRolePattern("arn:aws:iam::[0-9]{12}:role/"+tc.name, nil, regexCache{})
