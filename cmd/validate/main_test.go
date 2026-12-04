@@ -499,6 +499,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		mappings string
 		override bool
 		listed   bool
+		env      bool
 		wantErr  string
 	}{
 		{name: "s3 mappings_file", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n", mappings: goodFragment},
@@ -509,6 +510,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		{name: "local pin still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
 		{name: "local path also a fragment", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listed: true, wantErr: "-mappings: "},
 		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
+		{name: "local path survives env and overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, env: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -521,6 +523,10 @@ func TestRunMappingsFlag(t *testing.T) {
 			path := writeFile(t, dir, "mappings.yaml", tt.mappings)
 			if tt.listed {
 				c.ConfigFragments = append(c.ConfigFragments, path)
+			}
+			if tt.env {
+				t.Setenv("AOW_MAPPINGS_FILE", "/nonexistent/mappings.yaml")
+				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", "role_session_name: \"xy\"\n")
 			}
 			err := useMappings(c, ov, path)
 			if err == nil {

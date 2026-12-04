@@ -206,6 +206,11 @@ func useMappings(c *config.Config, ov overrides, path string) error {
 			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
 		}
 		c.MappingsFile = path
+		if os.Getenv("AOW_MAPPINGS_FILE") != "" {
+			if err := os.Setenv("AOW_MAPPINGS_FILE", path); err != nil {
+				return fmt.Errorf("-mappings: %w", err)
+			}
+		}
 		for i := range c.ConfigFragmentChecksums {
 			if c.ConfigFragmentChecksums[i].URI == uri {
 				c.ConfigFragmentChecksums[i].URI = path
