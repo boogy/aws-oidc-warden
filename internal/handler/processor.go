@@ -155,6 +155,10 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	requestedRole := requestData.Role
 
 	rec.setIdentity(cfg, claims)
+	roleRef, rerr := requestData.roleRef()
+	if rerr != nil {
+		return nil, r.refuse(ctx, o, "request", "requested role is not a valid IAM role ARN", "Invalid role", rerr)
+	}
 
 	if cfg.LogClaimValues {
 		reqAttrs := []any{slog.String("roleArn", requestedRole)}
@@ -191,7 +195,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		logevent.Debug(ctx, log, logevent.TokenClaims, "validated claims", slog.Any("claims", claims))
 	}
 
-	decision := cfg.Authorize(claims.Issuer, claims.Subject, requestedRole, claimsMap)
+	decision := cfg.AuthorizeRef(claims.Issuer, claims.Subject, roleRef, claimsMap)
 	o.decision = decision
 	roles := decision.Roles
 	explicitlyAllowed := decision.Allows()
@@ -200,7 +204,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	if explicitlyAllowed {
 		rec.MatchedVia = "explicit"
 	}
-	mayTagAuth := !allowed && cfg.TagAuthMayGrant(requestedRole)
+	mayTagAuth := !allowed && cfg.TagAuthMayGrantRef(roleRef)
 	lookupFailed, lookupTransient := false, false
 	if mayTagAuth {
 		roleTags, terr := r.consumer.GetRoleTags(ctx, requestedRole)
@@ -220,7 +224,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		rec.Stage = "authorize"
 		rec.Reason = "role not allowed for this subject or its conditions are not met"
 		if cfg.TagAuthOn() && !mayTagAuth {
-			rec.Reason = "role is named or covered by a mapping (or, with role patterns configured, is not a valid IAM role ARN), so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
+			rec.Reason = "role is named or covered by a mapping, so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
 		}
 		if lookupFailed {
 			rec.Reason = "tag-auth role tag lookup failed"

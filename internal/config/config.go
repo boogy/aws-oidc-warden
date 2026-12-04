@@ -1314,6 +1314,7 @@ func (c *Config) Validate() error {
 	covered := patternCoverage(c.effective)
 	warnShadowedRoleGrants(c.effective, covered)
 	warnRoleARNAliases(c.effective, covered)
+	warnUnrequestableRoles(c.effective)
 	c.mappedRoles = make(map[string]struct{})
 	c.tagPatterns = nil
 	seenPatterns := make(map[*rolePattern]bool)
@@ -1696,6 +1697,23 @@ func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]li
 	}
 }
 
+// warnUnrequestableRoles warns on a literal grant no request can name: the handler refuses its ARN at entry.
+func warnUnrequestableRoles(effective []*RoleMapping) {
+	seen := make(map[string]bool)
+	for _, m := range effective {
+		for _, role := range m.grantedRoles {
+			if _, ok := parseRoleRef(role); ok || seen[role] {
+				continue
+			}
+			seen[role] = true
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				"role grant is not an ARN IAM can hold; every request for it is refused",
+				slog.String("warning", "role_unrequestable"),
+				slog.String("roleArn", role))
+		}
+	}
+}
+
 // warnShadowedRoleGrants warns when an earlier grant that can match the same subject hides a later grant's session_policy or per-role settings.
 func warnShadowedRoleGrants(effective []*RoleMapping, covered map[issuerPattern][]literalGrant) {
 	patternAccounts := make(map[string][]string)
@@ -1930,20 +1948,25 @@ func (c *Config) TagAuthOn() bool {
 
 // TagAuthMayGrant reports whether tag-auth is on and no mapping names or pattern-covers role; a mapped role is explicit-only.
 func (c *Config) TagAuthMayGrant(role string) bool {
+	r, _ := ParseRoleARN(role)
+	return c.TagAuthMayGrantRef(r)
+}
+
+// TagAuthMayGrantRef is TagAuthMayGrant for an already parsed role.
+func (c *Config) TagAuthMayGrantRef(role RoleRef) bool {
 	if !c.TagAuthOn() || c.mappedRoles == nil {
 		return false
 	}
-	if _, mapped := c.mappedRoles[mappedRoleKey(role)]; mapped {
+	if _, mapped := c.mappedRoles[mappedRoleKey(role.arn)]; mapped {
 		return false
 	}
 	if c.tagPatterns == nil {
 		return true
 	}
-	ref, ok := parseRoleRef(role)
-	if !ok {
+	if !role.valid {
 		return false
 	}
-	return !c.tagPatterns.find(ref, func(p *rolePattern) bool { return p.coversName(ref) })
+	return !c.tagPatterns.find(role.ref, func(p *rolePattern) bool { return p.coversName(role.ref) })
 }
 
 // mappedRoleKey ignores path and partition: tag lookup reads a role by account and case-insensitive name alone.
@@ -2101,6 +2124,15 @@ func (d Decision) SessionNameAllowed() bool {
 // matches subject and whose conditions are satisfied by claims, in one walk.
 // Pass "" for role when only the role union is wanted.
 func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) Decision {
+	r := RoleRef{arn: role}
+	if c.tagPatterns != nil {
+		r, _ = ParseRoleARN(role)
+	}
+	return c.AuthorizeRef(issuer, subject, r, claims)
+}
+
+// AuthorizeRef is Authorize for an already parsed role.
+func (c *Config) AuthorizeRef(issuer, subject string, r RoleRef, claims map[string]any) Decision {
 	d := Decision{Roles: make([]string, 0, max(c.estimatedRolesPerMapping, 4))}
 
 	idx, ok := c.index[issuer]
@@ -2108,11 +2140,9 @@ func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) 
 		return d
 	}
 
-	var ref roleRef
-	var refOK bool
+	role, ref, refOK := r.arn, r.ref, r.valid
 	var roleKey string
 	if c.tagPatterns != nil {
-		ref, refOK = parseRoleRef(role)
 		roleKey = strings.ToLower(role)
 	}
 	var exact, folded *RoleMapping

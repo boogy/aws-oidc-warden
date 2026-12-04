@@ -37,13 +37,30 @@ type roleRef struct {
 	partition, account, path, name string
 }
 
+// RoleRef is a requested role ARN parsed once, at entry, into the fields IAM can hold.
+type RoleRef struct {
+	arn   string
+	ref   roleRef
+	valid bool
+}
+
+// ParseRoleARN parses arn with the same strict rules role_pattern matching uses; false when IAM cannot hold such a role.
+func ParseRoleARN(arn string) (RoleRef, bool) {
+	ref, ok := parseRoleRef(arn)
+	return RoleRef{arn: arn, ref: ref, valid: ok}, ok
+}
+
+// ARN returns the ARN as requested.
+func (r RoleRef) ARN() string { return r.arn }
+
 const (
 	maxRoleARNLen  = 2048
 	maxRoleNameLen = 64
 	maxRolePathLen = 510 // IAM's 512 minus the outer slashes
 )
 
-var partitionPattern = regexp.MustCompile(`^aws(-[a-z0-9]+)*$`)
+// partitionPattern is the partitions the handler accepts a request for.
+var partitionPattern = regexp.MustCompile(`^aws(-cn|-us-gov)?$`)
 
 // minNameLiteral is how many characters at the start or end of every name match the regex must fix.
 const minNameLiteral = 3
@@ -63,7 +80,7 @@ func parseRoleRef(s string) (roleRef, bool) {
 		return r, false
 	}
 	var service, region, resource string
-	if r.partition, rest, ok = strings.Cut(rest, ":"); !ok {
+	if r.partition, rest, ok = strings.Cut(rest, ":"); !ok || !partitionPattern.MatchString(r.partition) {
 		return r, false
 	}
 	if service, rest, ok = strings.Cut(rest, ":"); !ok || service != "iam" {
@@ -528,7 +545,7 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	}
 	partition, rest, _ := strings.Cut(rest, ":")
 	if !partitionPattern.MatchString(partition) {
-		return nil, fmt.Errorf("role_pattern partition %q must be a literal AWS partition", partition)
+		return nil, fmt.Errorf("role_pattern partition %q must be aws, aws-cn or aws-us-gov", partition)
 	}
 	rest, ok = strings.CutPrefix(rest, "iam::")
 	if !ok {

@@ -302,6 +302,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"colon in account", `- role_pattern: 'arn:aws:iam::\d{12}:x:role/ci-.+'`, "contain no"},
 		{"slash in account", `- role_pattern: 'arn:aws:iam::\d/{12}:role/ci-.+'`, "contain no"},
 		{"regex partition", `- role_pattern: 'arn:aws.*:iam::\d{12}:role/ci-.+'`, "partition"},
+		{"partition no request can name", `- role_pattern: 'arn:aws-iso:iam::\d{12}:role/ci-.+'`, "partition"},
 		{"not iam", `- role_pattern: 'arn:aws:sts::\d{12}:role/ci-.+'`, "iam::"},
 		{"empty path", `- role_pattern: 'arn:aws:iam::\d{12}:role//ci-.+'`, "path must not be empty"},
 		{"empty name", `- role_pattern: 'arn:aws:iam::\d{12}:role/team/'`, "name must not be empty"},

@@ -7,10 +7,10 @@ This file is a map plus the rules code cannot state. Read `processor.go` top to 
 ## Where things are
 
 - `bootstrap.go` — `NewBootstrap(adapter)`: DI, extractor selection, cold-start warm-ups.
-- `processor.go` — `ProcessRequest`: refresh → extract → stale gate → account guard → `Authorize` (`Decision.Allows`) → tag-auth (only if `cfg.TagAuthMayGrant(role)`) → policy/tags → assume → audit.
+- `processor.go` — `ProcessRequest`: refresh → extract → stale gate → account guard → `Authorize` (`Decision.Allows`) → tag-auth (only if `cfg.TagAuthMayGrantRef(ref)`) → policy/tags → assume → audit.
 - `idp.go`, `idp_helpers.go`, `idp_document.go`, `route.go` — warden-as-IdP routing, minting, discovery/JWKS.
 - `types.go` — `RequestData`, sentinel errors. `errors.go` — `classifyError` (sentinel → HTTP).
-- `validation.go` — body parsing. `audit.go` — audit record. `reqcontext.go` — request ID / client IP.
+- `validation.go` — body parsing; `validateRole` parses the role ARN once (`config.ParseRoleARN`), the processor reuses it. `audit.go` — audit record. `reqcontext.go` — request ID / client IP.
 - `apigateway.go`, `apigatewayv2.go`, `alb.go`, `lambdaurl.go` — adapters; event parse/serialize only.
 
 ## Rules

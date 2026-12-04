@@ -662,6 +662,30 @@ default_issuer:`, 1)
 	}
 }
 
+func TestUnrequestableRoleWarning(t *testing.T) {
+	for _, tc := range []struct {
+		role string
+		want bool
+	}{
+		{rsAudit, false},
+		{"arn:aws-us-gov:iam::111122223333:role/ci/Audit", false},
+		{"arn:aws:iam::11112222333:role/Audit", true},
+		{"arn:aws:iam::111122223333:role/" + strings.Repeat("a", 65), true},
+		{"arn:aws:iam::111122223333:role/Au dit", true},
+		{"arn:aws:iam:us-east-1:111122223333:role/Audit", true},
+		{"arn:aws-iso:iam::111122223333:role/Audit", true},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			logs := captureWarnings(t, func() {
+				_, err := rsLoad(t, rsMapping(`    roles: ["`+tc.role+`"]
+`), false)
+				require.NoError(t, err)
+			})
+			assert.Equal(t, tc.want, hasWarningCode(t, logs, "role_unrequestable"))
+		})
+	}
+}
+
 func TestOverrideRoleLoadsBesideSameNameElsewhere(t *testing.T) {
 	for _, other := range []string{"arn:aws:iam::444455556666:role/Apply", "arn:aws-cn:iam::111122223333:role/Apply"} {
 		t.Run(other, func(t *testing.T) {

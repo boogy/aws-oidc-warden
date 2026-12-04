@@ -80,6 +80,7 @@ type RequestData struct {
 	Role            string `json:"role"`
 	DurationSeconds int32  `json:"durationSeconds,omitempty"`
 	SessionName     string `json:"sessionName,omitempty"`
+	ref             config.RoleRef
 }
 
 // Response represents a standardized API response

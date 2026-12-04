@@ -4,42 +4,56 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/boogy/aws-oidc-warden/internal/utils"
+	"github.com/boogy/aws-oidc-warden/internal/config"
 )
 
 // MaxBodyBytes is twice the largest token and role plus slack for the other fields and JSON escaping.
 const MaxBodyBytes = 2*(MaxTokenLength+MaxRoleLength) + 4096
 
-// validateRole checks that role is a bounded IAM role ARN in a recognized partition.
-func validateRole(role string) error {
+// validateRole parses role as an IAM role ARN in a recognized partition, in a form IAM can hold.
+func validateRole(role string) (config.RoleRef, error) {
 	if strings.TrimSpace(role) == "" {
-		return ErrEmptyRole
+		return config.RoleRef{}, ErrEmptyRole
 	}
 	if len(role) > MaxRoleLength {
-		return ErrRoleTooLarge
+		return config.RoleRef{}, ErrRoleTooLarge
 	}
-	for _, prefix := range ValidPrefixes {
-		if strings.HasPrefix(role, prefix) {
-			if _, _, err := utils.ParseRoleARN(role); err != nil {
-				return fmt.Errorf("%w: %w", ErrInvalidRoleFormat, err)
-			}
-			return nil
-		}
+	if !slices.ContainsFunc(ValidPrefixes, func(p string) bool { return strings.HasPrefix(role, p) }) {
+		return config.RoleRef{}, fmt.Errorf("role %q does not have a recognized AWS partition prefix: %w", role, ErrInvalidRoleFormat)
 	}
-	return fmt.Errorf("role %q does not have a recognized AWS partition prefix: %w", role, ErrInvalidRoleFormat)
+	ref, ok := config.ParseRoleARN(role)
+	if !ok {
+		return config.RoleRef{}, fmt.Errorf("role %q is not an ARN IAM can hold: %w", role, ErrInvalidRoleFormat)
+	}
+	return ref, nil
 }
 
-// ValidateRequestData validates common request data fields
-func ValidateRequestData(token, role string) error {
+// parseRole validates d.Role and keeps the parsed ref for the processor.
+func (d *RequestData) parseRole() error {
+	ref, err := validateRole(d.Role)
+	d.ref = ref
+	return err
+}
+
+// roleRef returns the ref parseRole kept, parsing again if Role changed or was never parsed.
+func (d *RequestData) roleRef() (config.RoleRef, error) {
+	if d.Role != "" && d.ref.ARN() == d.Role {
+		return d.ref, nil
+	}
+	return validateRole(d.Role)
+}
+
+func validateToken(token string) error {
 	if strings.TrimSpace(token) == "" {
 		return ErrEmptyToken
 	}
 	if len(token) > MaxTokenLength {
 		return ErrTokenTooLarge
 	}
-	return validateRole(role)
+	return nil
 }
 
 // eventBody returns the raw request body, base64-decoding it when the front end flagged it so.
@@ -79,7 +93,7 @@ func ParseRoleOnlyRequestBody(body string) (*RequestData, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateRole(data.Role); err != nil {
+	if err := data.parseRole(); err != nil {
 		return nil, err
 	}
 	return data, nil
@@ -92,7 +106,10 @@ func ParseRequestBody(body string) (*RequestData, error) {
 		return nil, err
 	}
 
-	if err := ValidateRequestData(data.Token, data.Role); err != nil {
+	if err := validateToken(data.Token); err != nil {
+		return nil, err
+	}
+	if err := data.parseRole(); err != nil {
 		return nil, err
 	}
 	return data, nil

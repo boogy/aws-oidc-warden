@@ -23,10 +23,16 @@ func TestValidateRole(t *testing.T) {
 		{"arn:aws:iam::123456789012:role/", ErrInvalidRoleFormat},
 		{"arn:aws:iam:::role/MyRole", ErrInvalidRoleFormat},
 		{"arn:aws:iam::123456789012", ErrInvalidRoleFormat},
+		{"arn:aws:iam::12345678901:role/MyRole", ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role/" + strings.Repeat("a", 65), ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role/My Role", ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role//MyRole", ErrInvalidRoleFormat},
+		{"arn:aws:iam:us-east-1:123456789012:role/MyRole", ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role/" + strings.Repeat("a", 64), nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {
-			err := validateRole(tc.role)
+			_, err := validateRole(tc.role)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("validateRole(%q) = %v, want %v", tc.role, err, tc.wantErr)
 			}
