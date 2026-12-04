@@ -2199,7 +2199,7 @@ func (c *Config) AuthorizeRef(issuer, subject string, r RoleRef, claims map[stri
 		}
 	}
 
-	// a literal grant for this exact ARN keeps its scoping over a pattern match
+	// once a pattern matches, case-variant literals compete by mapping order unless the earliest grant lists this exact spelling
 	d.authorizing = exact
 	if byPattern && (exact == nil || !slices.Contains(exact.grantedRoles, role)) {
 		d.authorizing = folded
