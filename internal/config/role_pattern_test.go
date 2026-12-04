@@ -302,7 +302,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"colon in account", `- role_pattern: 'arn:aws:iam::\d{12}:x:role/ci-.+'`, "contain no"},
 		{"slash in account", `- role_pattern: 'arn:aws:iam::\d/{12}:role/ci-.+'`, "contain no"},
 		{"regex partition", `- role_pattern: 'arn:aws.*:iam::\d{12}:role/ci-.+'`, "partition"},
-		{"partition no request can name", `- role_pattern: 'arn:aws-iso:iam::\d{12}:role/ci-.+'`, "partition"},
+		{"unofficial partition", `- role_pattern: 'arn:aws-iso-z:iam::\d{12}:role/ci-.+'`, "partition"},
 		{"not iam", `- role_pattern: 'arn:aws:sts::\d{12}:role/ci-.+'`, "iam::"},
 		{"empty path", `- role_pattern: 'arn:aws:iam::\d{12}:role//ci-.+'`, "path must not be empty"},
 		{"empty name", `- role_pattern: 'arn:aws:iam::\d{12}:role/team/'`, "name must not be empty"},
@@ -522,6 +522,18 @@ func TestNamesCoveredMatchesFullScan(t *testing.T) {
 			}
 			assert.ElementsMatch(t, want, got)
 			assert.NotEmpty(t, want)
+		})
+	}
+}
+
+func TestRolePatternAcceptsEveryPartition(t *testing.T) {
+	for _, p := range []string{"aws", "aws-cn", "aws-eusc", "aws-iso", "aws-iso-b", "aws-iso-e", "aws-iso-f", "aws-us-gov"} {
+		t.Run(p, func(t *testing.T) {
+			rp, err := parseRolePattern("arn:"+p+`:iam::\d{12}:role/ci-.+`, nil, regexCache{})
+			require.NoError(t, err)
+			ref, ok := parseRoleRef("arn:" + p + ":iam::123456789012:role/ci-x")
+			require.True(t, ok)
+			require.True(t, rp.matches(ref))
 		})
 	}
 }

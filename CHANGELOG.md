@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 - A requested role ARN IAM cannot hold is refused with 400 `invalid_request` at entry, not 403 or an STS error; a config granting one warns `role_unrequestable`.
+- Role ARNs and `role_pattern` accept every official AWS partition, including `aws-eusc` and the `aws-iso` family.
 
 ### Fixed
 

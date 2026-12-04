@@ -673,7 +673,8 @@ func TestUnrequestableRoleWarning(t *testing.T) {
 		{"arn:aws:iam::111122223333:role/" + strings.Repeat("a", 65), true},
 		{"arn:aws:iam::111122223333:role/Au dit", true},
 		{"arn:aws:iam:us-east-1:111122223333:role/Audit", true},
-		{"arn:aws-iso:iam::111122223333:role/Audit", true},
+		{"arn:aws-iso-b:iam::111122223333:role/Audit", false},
+		{"arn:aws-iso-z:iam::111122223333:role/Audit", true},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			logs := captureWarnings(t, func() {

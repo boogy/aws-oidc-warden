@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"regexp/syntax"
 	"slices"
 	"sort"
@@ -59,8 +58,11 @@ const (
 	maxRolePathLen = 510 // IAM's 512 minus the outer slashes
 )
 
-// partitionPattern is the partitions the handler accepts a request for.
-var partitionPattern = regexp.MustCompile(`^aws(-cn|-us-gov)?$`)
+// partitions is every official AWS partition (aws-sdk-go-v2 partitions.json).
+var partitions = []string{"aws", "aws-cn", "aws-eusc", "aws-iso", "aws-iso-b", "aws-iso-e", "aws-iso-f", "aws-us-gov"}
+
+// Partitions returns every AWS partition a role ARN may name.
+func Partitions() []string { return slices.Clone(partitions) }
 
 // minNameLiteral is how many characters at the start or end of every name match the regex must fix.
 const minNameLiteral = 3
@@ -80,7 +82,7 @@ func parseRoleRef(s string) (roleRef, bool) {
 		return r, false
 	}
 	var service, region, resource string
-	if r.partition, rest, ok = strings.Cut(rest, ":"); !ok || !partitionPattern.MatchString(r.partition) {
+	if r.partition, rest, ok = strings.Cut(rest, ":"); !ok || !slices.Contains(partitions, r.partition) {
 		return r, false
 	}
 	if service, rest, ok = strings.Cut(rest, ":"); !ok || service != "iam" {
@@ -544,8 +546,8 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 		return nil, errors.New("role_pattern must start with arn:<partition>:iam:: and name a role")
 	}
 	partition, rest, _ := strings.Cut(rest, ":")
-	if !partitionPattern.MatchString(partition) {
-		return nil, fmt.Errorf("role_pattern partition %q must be aws, aws-cn or aws-us-gov", partition)
+	if !slices.Contains(partitions, partition) {
+		return nil, fmt.Errorf("role_pattern partition %q must be one of %s", partition, strings.Join(partitions, ", "))
 	}
 	rest, ok = strings.CutPrefix(rest, "iam::")
 	if !ok {
