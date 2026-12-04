@@ -279,6 +279,9 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"plain pattern covers a role object", `- role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
       - role: "` + rsAudit + `"
         max_session_duration: 30m`, "also covered by role_pattern"},
+		{"pattern under another path covers a role object", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci/Aud.+'
+      - role: "arn:aws:iam::111122223333:role/prod/Audit"
+        max_session_duration: 30m`, "also covered by role_pattern"},
 		{"pattern object overlaps a plain pattern", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-deployer'
       - role_pattern: 'arn:aws:iam::\d{12}:role/app-.+'
         max_session_duration: 30m`, "may cover the same role"},
