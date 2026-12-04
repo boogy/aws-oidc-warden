@@ -305,10 +305,13 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"unofficial partition", `- role_pattern: 'arn:aws-iso-z:iam::\d{12}:role/ci-.+'`, "partition"},
 		{"not iam", `- role_pattern: 'arn:aws:sts::\d{12}:role/ci-.+'`, "iam::"},
 		{"empty path", `- role_pattern: 'arn:aws:iam::\d{12}:role//ci-.+'`, "path must not be empty"},
+		{"path with leading slash", `- role_pattern: 'arn:aws:iam::\d{12}:role//ci/deploy-.+'`, "start or end with /"},
+		{"path with trailing slash", `- role_pattern: 'arn:aws:iam::\d{12}:role/team//deploy-.+'`, "start or end with /"},
 		{"empty name", `- role_pattern: 'arn:aws:iam::\d{12}:role/team/'`, "name must not be empty"},
 		{"invalid regex", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-(.+'`, "role_pattern name"},
-		{"duplicate pattern", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
-      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'`, "more than once"},
+		{"duplicate pattern with settings", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        max_session_duration: 30m`, "more than once"},
 		{"empty allowed_accounts", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
         allowed_accounts: []`, "must not be empty"},
 		{"bad allowed account", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
@@ -325,6 +328,29 @@ func TestRolePatternLoadErrors(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+func TestRolePatternDuplicateWithoutSettingsLoads(t *testing.T) {
+	cfg, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: 'arn:aws:iam::\\d{12}:role/ci-.+'\n      - role_pattern: 'arn:aws:iam::\\d{12}:role/ci-.+'\n"), false)
+	require.NoError(t, err)
+	assert.True(t, cfg.Authorize(vIss, "acme/app", "arn:aws:iam::111122223333:role/ci-app", nil).Allows())
+}
+
+func TestTagPatternIndexHoldsEachPatternOnce(t *testing.T) {
+	cfg, err := rsLoad(t, `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+  - subject: "acme/web"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+`, false)
+	require.NoError(t, err)
+	n := 0
+	for _, ps := range cfg.tagPatterns.anyAccount.prefix {
+		n += len(ps)
+	}
+	assert.Equal(t, 1, n)
 }
 
 func TestRolePatternNameAcceptsLiteralEdge(t *testing.T) {

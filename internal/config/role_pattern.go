@@ -563,8 +563,8 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	pathRe, nameRe := "", resource
 	if before, after, ok := strings.CutLast(resource, "/"); ok {
 		pathRe, nameRe = before, after
-		if pathRe == "" {
-			return nil, errors.New("role_pattern path must not be empty; write role/<path>/<name> or role/<name>")
+		if pathRe == "" || strings.HasPrefix(pathRe, "/") || strings.HasSuffix(pathRe, "/") {
+			return nil, errors.New("role_pattern path must not be empty or start or end with /; write role/<path>/<name> or role/<name>")
 		}
 	}
 	if nameRe == "" {

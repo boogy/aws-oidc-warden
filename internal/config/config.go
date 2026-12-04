@@ -1317,7 +1317,7 @@ func (c *Config) Validate() error {
 	warnUnrequestableRoles(c.effective)
 	c.mappedRoles = make(map[string]struct{})
 	c.tagPatterns = nil
-	seenPatterns := make(map[*rolePattern]bool)
+	seenPatterns := make(map[string]bool)
 	totalRoles := 0
 	for _, m := range c.effective {
 		totalRoles += len(m.grantedRoles)
@@ -1327,10 +1327,11 @@ func (c *Config) Validate() error {
 			m.grantedKeys[strings.ToLower(role)] = struct{}{}
 		}
 		for _, p := range m.rolePatterns {
-			if seenPatterns[p] {
+			key := p.label + "\x00" + strings.Join(p.accountKeys(), ",")
+			if seenPatterns[key] {
 				continue
 			}
-			seenPatterns[p] = true
+			seenPatterns[key] = true
 			if c.tagPatterns == nil {
 				c.tagPatterns = &patternIndex{}
 			}

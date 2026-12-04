@@ -28,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
-- The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`), in subjects, conditions and role paths.
+- The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`), in subjects, conditions and role paths; a config using one now fails to load.
 
 ### Documentation
 

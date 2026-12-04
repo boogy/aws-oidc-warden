@@ -196,6 +196,7 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 	resolved := make([][]string, len(m.Roles))
 	patterns := make([]*rolePattern, len(m.Roles))
 	counts := make(map[string]int)
+	firstPattern := make(map[string]int)
 	for ri, e := range m.Roles {
 		if err := e.validate(); err != nil {
 			return nil, wrap(fmt.Errorf("%s[%d]: %w", rolesField, ri, err))
@@ -206,9 +207,13 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 				return nil, wrap(fmt.Errorf("%s[%d]: %w", rolesField, ri, err))
 			}
 			key := "\x00pattern\x00" + p.label + "\x00" + strings.Join(p.accountKeys(), ",")
-			if counts[key]++; counts[key] > 1 {
-				return nil, wrap(fmt.Errorf("%s[%d]: role_pattern %q appears more than once in this entry", rolesField, ri, e.RolePattern))
+			if first, dup := firstPattern[key]; dup {
+				if e.hasOverride() || m.Roles[first].hasOverride() {
+					return nil, wrap(fmt.Errorf("%s[%d]: role_pattern %q has its own settings and appears more than once in this entry", rolesField, ri, e.RolePattern))
+				}
+				continue
 			}
+			firstPattern[key] = ri
 			patterns[ri] = p
 			continue
 		}
