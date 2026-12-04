@@ -481,7 +481,7 @@ Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`
 - The account is a 12-digit ID or a regex with no `:` or `/`.
 - The name is the text after the last `/`.
 - Name and path match case-insensitively. AWS documents role names as unique per account and not distinguished by case.
-- A pattern without a path matches only a request without one. With a path, the request path must match too.
+- A pattern without a path matches only a request without one. With a path, the request path must match too. To match any path, use a class such as `role/[^ ]+/deploy-.+`; `.*` and `.+` fail to load.
 
 A request is checked in this order: the global [`cross_account`](#cross-account-settings) allow-list, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
 
