@@ -1750,9 +1750,6 @@ func warnShadowedRoleGrants(effective []*RoleMapping, covered map[issuerPattern]
 			own[role] = struct{}{}
 		}
 		for _, p := range m.rolePatterns {
-			if _, dup := own[p.label]; dup {
-				continue
-			}
 			base := m.Issuer + "\x00" + p.label
 			accts := p.accountKeys()
 			if accts == nil {
