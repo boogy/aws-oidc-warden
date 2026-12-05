@@ -361,6 +361,7 @@ cross_account:
   external_id: "" # hub->spoke trust only
   spoke_session_duration: "15m"
   allowed_accounts: [] # [] = any account
+  denied_accounts: [] # never assumed into, even with [] allowed_accounts
 
 ####################################################################################
 # JWT VALIDATION MODE — docs/TOKEN_VALIDATION.md#2-validation-modes

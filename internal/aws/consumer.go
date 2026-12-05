@@ -428,7 +428,7 @@ func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map
 	return tags
 }
 
-// accountAllowed reports whether account is the hub or allow-listed; an empty list permits any.
+// accountAllowed reports whether account is the hub or admitted by accountListed.
 func accountAllowed(cfg *gtvcfg.Config, account, hub string) bool {
 	if cfg == nil {
 		return true
@@ -436,10 +436,13 @@ func accountAllowed(cfg *gtvcfg.Config, account, hub string) bool {
 	return account == hub || accountListed(cfg, account)
 }
 
-// accountListed reports whether the cross_account allow-list admits account; an empty list admits any.
+// accountListed reports whether cross_account admits account: not denied, and allow-listed or the allow-list empty.
 func accountListed(cfg *gtvcfg.Config, account string) bool {
 	ca := cfg.CrossAccount
-	return ca == nil || len(ca.AllowedAccounts) == 0 || slices.Contains(ca.AllowedAccounts, account)
+	if ca == nil {
+		return true
+	}
+	return !slices.Contains(ca.DeniedAccounts, account) && (len(ca.AllowedAccounts) == 0 || slices.Contains(ca.AllowedAccounts, account))
 }
 
 // IsTargetAccountAllowed reports whether roleArn's account passes the cross_account rule.

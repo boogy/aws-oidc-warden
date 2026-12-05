@@ -483,7 +483,7 @@ Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`
 - Name and path match case-insensitively. AWS documents role names as unique per account and not distinguished by case.
 - A pattern without a path matches only a request without one. With a path, the request path must match too. To match any path, the root path included, use a class that can match nothing, such as `role/[^ ]*/deploy-.+`; `.*` and `.+` fail to load, and `[^ ]+` skips roles without a path.
 
-A request is checked in this order: the global [`cross_account`](#cross-account-settings) allow-list, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
+A request is checked in this order: the global [`cross_account`](#cross-account-settings) deny- and allow-lists, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
 
 The path narrows a pattern but is not a security boundary. AWS documents role names as unique per account, independent of path, so the name regex must be specific on its own. A request whose name is outside IAM's documented charset (`[A-Za-z0-9_+=,.@-]`, at most 64 characters) or whose path has a character outside `!` to DEL (U+0021–U+007F) is denied before any regex runs. Role trust policies stay the last gate.
 
@@ -648,6 +648,7 @@ Enabled by default, and a **policy gate**: `false` hard-blocks every cross-accou
 | `AOW_CROSS_ACCOUNT_EXTERNAL_ID`            | `cross_account.external_id`            | Optional external ID for the hub→spoke trust; never sent on the hub→target assume                                                                            |             |
 | `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION` | `cross_account.spoke_session_duration` | Hub→spoke session length; capped at `1h` (the spoke hop is a chained session, which AWS limits to 1 h)                                                       | `15m`       |
 | `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS`       | `cross_account.allowed_accounts`       | Comma-separated member account IDs allowed as assume targets (must be 12 digits; hub always allowed; empty = any account in any partition)                   | (empty)     |
+| `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`        | `cross_account.denied_accounts`        | Comma-separated account IDs never assumed into, even with an empty allow-list (12 digits; never the hub; not also allowed)                                     | (empty)     |
 
 ### IdP Settings
 

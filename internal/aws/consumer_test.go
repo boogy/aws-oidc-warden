@@ -652,19 +652,26 @@ func TestIsTargetAccountAllowed(t *testing.T) {
 	cases := []struct {
 		name    string
 		allowed []string
+		denied  []string
 		arn     string
 		want    bool
 	}{
-		{"hub always allowed", []string{"222222222222"}, "arn:aws:iam::111111111111:role/app", true},
-		{"member in list", []string{"222222222222"}, "arn:aws:iam::222222222222:role/app", true},
-		{"member not in list", []string{"333333333333"}, "arn:aws:iam::222222222222:role/app", false},
-		{"empty list allows any", nil, "arn:aws:iam::222222222222:role/app", true},
+		{"hub always allowed", []string{"222222222222"}, nil, "arn:aws:iam::111111111111:role/app", true},
+		{"member in list", []string{"222222222222"}, nil, "arn:aws:iam::222222222222:role/app", true},
+		{"member not in list", []string{"333333333333"}, nil, "arn:aws:iam::222222222222:role/app", false},
+		{"empty list allows any", nil, nil, "arn:aws:iam::222222222222:role/app", true},
+		{"denied with empty allow-list", nil, []string{"222222222222"}, "arn:aws:iam::222222222222:role/app", false},
+		{"other account with denied list", nil, []string{"333333333333"}, "arn:aws:iam::222222222222:role/app", true},
+		{"hub never denied", nil, []string{"111111111111"}, "arn:aws:iam::111111111111:role/app", true},
+		{"denied in another partition", nil, []string{"222222222222"}, "arn:aws-us-gov:iam::222222222222:role/app", false},
+		{"hub account number denied in another partition", nil, []string{"111111111111"}, "arn:aws-us-gov:iam::111111111111:role/app", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := new(MockAwsServiceWrapper)
 			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 			c := consumerWithAllowed(m, tc.allowed)
+			c.cfg().CrossAccount.DeniedAccounts = tc.denied
 			ok, err := c.IsTargetAccountAllowed(context.Background(), tc.arn)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, ok)
@@ -672,11 +679,6 @@ func TestIsTargetAccountAllowed(t *testing.T) {
 	}
 }
 
-// TestIsTargetAccountAllowed_EmptyListFailsOpen documents (and locks in) the
-// fail-open default: cross-account enabled with an empty allowed_accounts
-// permits ANY non-hub member account. Config validation only warns; operators
-// must populate allowed_accounts in production. A future change must not
-// silently flip this.
 func TestIsTargetAccountAllowed_EmptyListFailsOpen(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)

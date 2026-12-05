@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
 - `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list checked first. A regex that turns case folding off, or a name no role name of at most 64 characters can match, fails to load. Patterns are indexed by account and literal name edge, so load and tag-auth cost stay flat at thousands of patterns.
 - `validate -mappings PATH` validates a local copy of the split config's `mappings_file`.
+- `cross_account.denied_accounts` (`AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`) refuses the listed accounts, even with an empty allow-list; an account in both lists fails to load.
 
 ### Changed
 

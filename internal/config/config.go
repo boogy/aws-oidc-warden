@@ -220,6 +220,8 @@ type CrossAccount struct {
 	// AllowedAccounts restricts which member accounts the warden will assume into.
 	// Empty/undefined = any account. The hub account is always allowed.
 	AllowedAccounts []string `mapstructure:"allowed_accounts" json:"allowed_accounts,omitempty"`
+	// DeniedAccounts are never assumed into, even with an empty allow-list; the hub is never denied.
+	DeniedAccounts []string `mapstructure:"denied_accounts" json:"denied_accounts,omitempty"`
 }
 
 // JWTValidation controls whether the service validates JWT signatures itself
@@ -515,6 +517,7 @@ var envBindings = []envBinding{
 	{"cross_account.spoke_role_name", func(c *Config, v string) { ensureCrossAccount(c).SpokeRoleName = v }},
 	{"cross_account.external_id", func(c *Config, v string) { ensureCrossAccount(c).ExternalID = v }},
 	{"cross_account.allowed_accounts", func(c *Config, v string) { ensureCrossAccount(c).AllowedAccounts = splitCommaList(v) }},
+	{"cross_account.denied_accounts", func(c *Config, v string) { ensureCrossAccount(c).DeniedAccounts = splitCommaList(v) }},
 	{"cross_account.spoke_session_duration", func(c *Config, v string) {
 		envDuration("cross_account.spoke_session_duration", v, func(d time.Duration) { ensureCrossAccount(c).SpokeSessionDuration = d })
 	}},
@@ -1374,10 +1377,20 @@ func (c *Config) Validate() error {
 		if c.CrossAccount.SpokeSessionDuration == 0 {
 			c.CrossAccount.SpokeSessionDuration = 15 * time.Minute
 		}
-		for i, acct := range c.CrossAccount.AllowedAccounts {
-			c.CrossAccount.AllowedAccounts[i] = strings.TrimSpace(acct)
-			if !accountIDPattern.MatchString(c.CrossAccount.AllowedAccounts[i]) {
-				return fmt.Errorf("cross_account.allowed_accounts entry %q is not a 12-digit AWS account ID", acct)
+		for _, l := range []struct {
+			key  string
+			list []string
+		}{{"allowed_accounts", c.CrossAccount.AllowedAccounts}, {"denied_accounts", c.CrossAccount.DeniedAccounts}} {
+			for i, acct := range l.list {
+				l.list[i] = strings.TrimSpace(acct)
+				if !accountIDPattern.MatchString(l.list[i]) {
+					return fmt.Errorf("cross_account.%s entry %q is not a 12-digit AWS account ID", l.key, acct)
+				}
+			}
+		}
+		for _, acct := range c.CrossAccount.DeniedAccounts {
+			if slices.Contains(c.CrossAccount.AllowedAccounts, acct) {
+				return fmt.Errorf("cross_account account %s is in both allowed_accounts and denied_accounts", acct)
 			}
 		}
 	}

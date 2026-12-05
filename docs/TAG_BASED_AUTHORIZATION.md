@@ -408,6 +408,12 @@ Or as a comma-separated environment variable: `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNT
 - **Non-empty list** — only the listed account IDs plus the hub are allowed; attempts to assume into any other account return `403 ErrAccountNotAllowed`.
 - **Account ID** is parsed from the requested role ARN (`arn:aws:iam::<ACCOUNT>:role/…`); there is no separate field in the token request.
 - **Malformed IDs** (not 12 digits) are rejected at config load time.
+- **`denied_accounts`** are refused, even with an empty allow-list; an account in both lists fails to load. The hub is never denied in its own partition. Env: `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`.
+
+```yaml
+cross_account:
+  denied_accounts: ["999999999999"] # any account except this one
+```
 
 > **Production recommendation:** always populate `allowed_accounts` to prevent the warden from being used as a pivot into unintended accounts in the event of a misconfigured target-role (or spoke) trust policy.
 
@@ -427,7 +433,7 @@ For a target role in account `222…`:
 
 1. Warden parses `222…` from the requested ARN.
 2. **Policy gate:** if `cross_account` is disabled or absent, the request is rejected immediately with an error — there is no fallback path.
-3. **Allow-list gate:** if `allowed_accounts` is non-empty and `222…` is neither the hub account nor in the list, the request is rejected with `403 ErrAccountNotAllowed`.
+3. **Account gate:** unless `222…` is the hub account, the request is rejected with `403 ErrAccountNotAllowed` when it is in `denied_accounts`, or `allowed_accounts` is non-empty and does not list it.
 4. _(tag-auth only, and only if step 3's explicit mapping didn't already authorize the role)_ Warden (hub identity) assumes `arn:aws:iam::222…:role/aow-spoke` (with the optional external ID) and, with those credentials, calls `iam:GetRole` to read the target's tags and checks them against the claims.
 5. Warden (its own hub identity — **not** spoke credentials) calls `sts:AssumeRole` directly on the target role, one hop, attaching the session tags (and transitive keys if enabled). Because the warden's own credentials are a role session (always true on Lambda), the resulting session is clamped to 1 hour regardless of the target role's configured maximum — this is a property of chained credentials, not of being cross-account. A longer session requires IdP mode.
 6. The target's temporary credentials are returned to the workflow.
@@ -505,6 +511,7 @@ cross_account:
   external_id: "" # optional; hub->spoke trust only, never sent on the target assume
   spoke_session_duration: "15m"
   allowed_accounts: [] # restrict target accounts; hub always allowed; empty = any (once enabled)
+  denied_accounts: [] # never assumed into, even with an empty allow-list; hub never denied
 ```
 
-Or via environment variables: `AOW_TAG_AUTH_ENABLED`, `AOW_TAG_AUTH_TAG_PREFIX`, `AOW_TAG_AUTH_DEFAULT_ORG`, `AOW_SESSION_TAGS_TRANSITIVE`, `AOW_CROSS_ACCOUNT_ENABLED`, `AOW_CROSS_ACCOUNT_SPOKE_ROLE_NAME`, `AOW_CROSS_ACCOUNT_EXTERNAL_ID`, `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION`, `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS` (comma-separated account IDs).
+Or via environment variables: `AOW_TAG_AUTH_ENABLED`, `AOW_TAG_AUTH_TAG_PREFIX`, `AOW_TAG_AUTH_DEFAULT_ORG`, `AOW_SESSION_TAGS_TRANSITIVE`, `AOW_CROSS_ACCOUNT_ENABLED`, `AOW_CROSS_ACCOUNT_SPOKE_ROLE_NAME`, `AOW_CROSS_ACCOUNT_EXTERNAL_ID`, `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION`, `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS`, `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS` (comma-separated account IDs).

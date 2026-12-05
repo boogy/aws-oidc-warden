@@ -220,12 +220,34 @@ func TestCrossAccountEnabledByDefault(t *testing.T) {
 	}
 }
 
+func TestCrossAccountDeniedAccountsLoad(t *testing.T) {
+	cases := []struct {
+		name, block, wantErr string
+	}{
+		{"valid", "  denied_accounts: [\"222222222222\"]\n", ""},
+		{"not 12 digits", "  denied_accounts: [\"2222\"]\n", `cross_account.denied_accounts entry "2222" is not a 12-digit AWS account ID`},
+		{"in both lists", "  allowed_accounts: [\"222222222222\"]\n  denied_accounts: [\"222222222222\"]\n", "account 222222222222 is in both allowed_accounts and denied_accounts"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadIdPYAML(t, idpTestIssuerYAML+"cross_account:\n"+tc.block)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []string{"222222222222"}, c.CrossAccount.DeniedAccounts)
+		})
+	}
+}
+
 func TestTagAuthEnabled_CrossAccountAllowedAccounts_Env(t *testing.T) {
 	viper.Reset()
 	once = sync.Once{}
 	t.Setenv("AOW_TAG_AUTH_ENABLED", "true")
 	t.Setenv("AOW_CROSS_ACCOUNT_ENABLED", "true")
 	t.Setenv("AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS", "111111111111, 222222222222")
+	t.Setenv("AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS", "333333333333")
 	t.Setenv("CONFIG_NAME", "nonexistent-config-file")
 
 	c := &Config{}
@@ -234,10 +256,12 @@ func TestTagAuthEnabled_CrossAccountAllowedAccounts_Env(t *testing.T) {
 	require.NotNil(t, c.CrossAccount)
 	assert.True(t, c.CrossAccount.Enabled)
 	assert.Equal(t, []string{"111111111111", "222222222222"}, c.CrossAccount.AllowedAccounts)
+	assert.Equal(t, []string{"333333333333"}, c.CrossAccount.DeniedAccounts)
 }
 
 func TestMergeBytes_EnvCrossAccountAllowedAccounts(t *testing.T) {
 	t.Setenv("AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS", "111111111111, 222222222222")
+	t.Setenv("AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS", "333333333333")
 
 	c := &Config{
 		Issuers:         singleIssuer("https://token.actions.githubusercontent.com", "sts.amazonaws.com"),
@@ -246,14 +270,13 @@ func TestMergeBytes_EnvCrossAccountAllowedAccounts(t *testing.T) {
 	}
 	require.NoError(t, c.Validate())
 
-	// S3 payload enables tag_auth and cross_account but does not set the other
-	// keys; the env vars must survive the hot-reload via reapplyEnvOverrides.
 	yaml := []byte("tag_auth:\n  enabled: true\ncross_account:\n  enabled: true\n")
 	require.NoError(t, c.MergeBytes(yaml, "yaml"))
 
 	require.NotNil(t, c.TagAuth)
 	require.NotNil(t, c.CrossAccount)
 	assert.Equal(t, []string{"111111111111", "222222222222"}, c.CrossAccount.AllowedAccounts, "AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS must survive S3 hot-reload, whitespace-trimmed")
+	assert.Equal(t, []string{"333333333333"}, c.CrossAccount.DeniedAccounts)
 }
 
 func TestTransitiveSessionTagsKeys(t *testing.T) {
