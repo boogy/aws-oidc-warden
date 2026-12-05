@@ -142,6 +142,13 @@ func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
     session_policy: '{"Version":"2012-10-17"}'
     roles: ["arn:aws:iam::111111111111:role/Deploy-web"]
 ` + rsPatternTail, "arn:aws:iam::111111111111:role/Deploy-web", true, true},
+		{"earlier case variant before a later exact literal", `role_mappings:
+  - subject: "acme/app"
+    session_policy: '{"Version":"2012-10-17"}'
+    roles: ["arn:aws:iam::111111111111:role/Deploy-web"]
+` + rsPatternTail + `  - subject: "acme/app"
+    roles: ["arn:aws:iam::111111111111:role/deploy-web"]
+`, "arn:aws:iam::111111111111:role/deploy-web", true, true},
 		{"earlier literal in another partition", `role_mappings:
   - subject: "acme/app"
     roles:
