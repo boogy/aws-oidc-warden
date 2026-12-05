@@ -67,6 +67,22 @@ func TestRolePatternAuthorize(t *testing.T) {
 	}
 }
 
+func TestRolePatternAnyPathClassCoversRootPath(t *testing.T) {
+	cfg, err := rsLoad(t, `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - role_pattern: 'arn:aws:iam::111111111111:role/[^ ]*/deploy-.+'
+`, false)
+	require.NoError(t, err)
+	for _, role := range []string{
+		"arn:aws:iam::111111111111:role/deploy-web",
+		"arn:aws:iam::111111111111:role/a/deploy-web",
+		"arn:aws:iam::111111111111:role/a/b/deploy-web",
+	} {
+		assert.True(t, cfg.Authorize(vIss, "acme/app", role, nil).Allows(), role)
+	}
+}
+
 func TestRolePatternDecisionCarriesOverrides(t *testing.T) {
 	cfg := rpLoad(t)
 	d := cfg.Authorize(vIss, "acme/app", "arn:aws:iam::666666666666:role/app-web", nil)
