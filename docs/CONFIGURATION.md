@@ -501,7 +501,7 @@ These fail to load:
 - an `allowed_accounts` list that is empty, has a duplicate or non-12-digit entry, or lists an account the account regex cannot match;
 - when either has its own settings: the same pattern with the same `allowed_accounts` twice in one entry (a plain repeat is ignored), a pattern covering a `role` of the same entry, or a second pattern that may cover the same roles (patterns count as separate only with different partitions, disjoint accounts, or conflicting literal name prefixes or suffixes).
 
-When a pattern grants a request, literal `role`s with the same ARN, compared case-insensitively, compete with it by mapping order: the earliest decides the request's settings unless the earliest granting mapping lists the exact spelling. A pattern covering a literal role's name under another path warns `role_arn_alias`.
+When a pattern grants a request, literal `role`s naming the same role (same partition, account and name, in any case or path) compete with it by mapping order: the earliest decides the request's settings unless the earliest granting mapping lists the exact spelling. A pattern covering a literal role's name under another path warns `role_arn_alias`.
 
 Shadowed-grant warnings compare a pattern with literal roles and with the same pattern in other mappings, not with different overlapping patterns.
 

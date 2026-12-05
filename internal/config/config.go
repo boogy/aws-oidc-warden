@@ -111,7 +111,7 @@ type RoleMapping struct {
 	roleLabel      string   `mapstructure:"-" json:"-"` // the role object's role, set only on its override piece
 
 	rolePatterns []*rolePattern      `mapstructure:"-" json:"-"` // compiled role_pattern grants; set on effective mappings only
-	grantedKeys  map[string]struct{} `mapstructure:"-" json:"-"` // case-folded ARN of each granted role
+	grantedKeys  map[string]struct{} `mapstructure:"-" json:"-"` // roleIdentityKey of each granted role
 }
 
 // RoleGroupDefaults are the fields a role_group applies uniformly to every
@@ -1324,7 +1324,7 @@ func (c *Config) Validate() error {
 		m.grantedKeys = make(map[string]struct{}, len(m.grantedRoles))
 		for _, role := range m.grantedRoles {
 			c.mappedRoles[mappedRoleKey(role)] = struct{}{}
-			m.grantedKeys[strings.ToLower(role)] = struct{}{}
+			m.grantedKeys[roleIdentityKey(role)] = struct{}{}
 		}
 		for _, p := range m.rolePatterns {
 			key := p.label + "\x00" + strings.Join(p.accountKeys(), ",")
@@ -2149,7 +2149,7 @@ func (c *Config) AuthorizeRef(issuer, subject string, r RoleRef, claims map[stri
 	role, ref, refOK := r.arn, r.ref, r.valid
 	var roleKey string
 	if c.tagPatterns != nil {
-		roleKey = strings.ToLower(role)
+		roleKey = roleIdentityKey(role)
 	}
 	var exact, folded *RoleMapping
 	byPattern := false
@@ -2199,7 +2199,7 @@ func (c *Config) AuthorizeRef(issuer, subject string, r RoleRef, claims map[stri
 		}
 	}
 
-	// once a pattern matches, case-variant literals compete by mapping order unless the earliest grant lists this exact spelling
+	// once a pattern matches, literals naming the same role compete by mapping order unless the earliest grant lists this exact spelling
 	d.authorizing = exact
 	if byPattern && (exact == nil || !slices.Contains(exact.grantedRoles, role)) {
 		d.authorizing = folded

@@ -174,7 +174,15 @@ func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
   - subject: "acme/app"
     roles:
       - "arn:aws:iam::111111111111:role/x/deploy-web"
-` + rsPolicyPatternTail, "arn:aws:iam::111111111111:role/deploy-web", true, true},
+` + rsPolicyPatternTail, "arn:aws:iam::111111111111:role/deploy-web", true, false},
+		{"path variant of an earlier scoped literal", `role_mappings:
+  - subject: "acme/app"
+    session_policy: '{"Version":"2012-10-17"}'
+    roles: ["arn:aws:iam::111111111111:role/deploy-web"]
+  - subject: "acme/.+"
+    roles:
+      - role_pattern: 'arn:aws:iam::111111111111:role/[^ ]*/deploy-.+'
+`, "arn:aws:iam::111111111111:role/x/deploy-web", true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
