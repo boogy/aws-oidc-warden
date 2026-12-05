@@ -258,7 +258,7 @@ type Config struct {
 	// ConfigFragments lists S3 URIs or local paths merged on top of the base config; base-only.
 	ConfigFragments []string `mapstructure:"config_fragments" json:"config_fragments,omitempty"`
 
-	// MappingsFile is a local path or s3:// URI of the role-mappings file (fragment #0); base-only.
+	// MappingsFile is a local path or s3:// URI of the role-mappings file (fragment #0).
 	MappingsFile string `mapstructure:"mappings_file" json:"mappings_file,omitempty"`
 
 	// MappingsMaxStale refuses requests once mappings are older than this; nil = unset.

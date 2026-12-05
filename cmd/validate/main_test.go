@@ -501,6 +501,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		listed   bool
 		listedAs string
 		env      bool
+		overlay  string
 		wantErr  string
 	}{
 		{name: "s3 mappings_file", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n", mappings: goodFragment},
@@ -512,10 +513,12 @@ func TestRunMappingsFlag(t *testing.T) {
 		{name: "local path also a fragment", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listed: true, wantErr: "-mappings: "},
 		{name: "local path also a fragment under another spelling", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listedAs: "./mappings.yaml", wantErr: "-mappings: "},
 		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
+		{name: "local path survives an overlay restating mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: "role_mappings:\n  - subject: \"acme/x\"\n", overlay: "mappings_file: \"/nonexistent/mappings.yaml\"\n", wantErr: "subject and roles are required"},
 		{name: "local path survives env and overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, env: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AOW_MAPPINGS_FILE", "")
 			c := loadBase(t, baseYAML+tt.service)
 			dir := t.TempDir()
 			ov := overrides{"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", "role_sets: {}\n")}
@@ -532,6 +535,9 @@ func TestRunMappingsFlag(t *testing.T) {
 			if tt.env {
 				t.Setenv("AOW_MAPPINGS_FILE", "/nonexistent/mappings.yaml")
 				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", "role_session_name: \"xy\"\n")
+			}
+			if tt.overlay != "" {
+				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", tt.overlay)
 			}
 			err := useMappings(c, ov, path)
 			if err == nil {
