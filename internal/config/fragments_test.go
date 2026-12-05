@@ -851,6 +851,8 @@ func TestMergeFragment_DefaultIssuerNotWrittenToConfig(t *testing.T) {
 }
 
 func TestSameFileFragmentSpellingsAreDuplicates(t *testing.T) {
+	wd, err := os.Getwd()
+	require.NoError(t, err)
 	tests := []struct {
 		name      string
 		mappings  string
@@ -861,7 +863,9 @@ func TestSameFileFragmentSpellingsAreDuplicates(t *testing.T) {
 		{"redundant separator duplicate fragment", "", []string{"d/m.yaml", "d//m.yaml"}, "config_fragments[1]: duplicate source"},
 		{"s3 duplicate fragment", "", []string{"s3://b/k.yaml", "s3://b//k.yaml"}, ""},
 		{"s3 duplicate with encoded key", "", []string{"s3://b/a b.yaml", "s3://b/a%20b.yaml"}, "config_fragments[1]: duplicate source"},
+		{"relative and absolute duplicate fragment", "", []string{"m.yaml", filepath.Join(wd, "m.yaml")}, "config_fragments[1]: duplicate source"},
 		{"distinct fragments", "", []string{"m.yaml", "n.yaml"}, ""},
+		{"absolute mappings_file in fragments", filepath.Join(wd, "m.yaml"), []string{"m.yaml"}, "must not also be listed"},
 		{"dot-slash mappings_file in fragments", "./m.yaml", []string{"m.yaml"}, "must not also be listed"},
 		{"s3 mappings_file in fragments", "s3://b/a b.yaml", []string{"s3://b/a%20b.yaml"}, "must not also be listed"},
 		{"other mappings_file", "m.yaml", []string{"n.yaml"}, ""},

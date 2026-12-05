@@ -501,6 +501,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		listed   bool
 		listedAs string
 		listedMF string
+		relative bool
 		env      bool
 		overlay  string
 		wantErr  string
@@ -513,6 +514,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		{name: "local pin still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
 		{name: "local path also a fragment", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listed: true, wantErr: "-mappings: "},
 		{name: "local path also a fragment under another spelling", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listedAs: "./mappings.yaml", wantErr: "-mappings: "},
+		{name: "local path also a fragment relative to the working directory", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, relative: true, wantErr: "-mappings: "},
 		{name: "mappings_file also a fragment under another spelling", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listedMF: "/nonexistent/./mappings.yaml", wantErr: "-mappings: "},
 		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
 		{name: "local path survives an overlay restating mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: "role_mappings:\n  - subject: \"acme/x\"\n", overlay: "mappings_file: \"/nonexistent/mappings.yaml\"\n", wantErr: "subject and roles are required"},
@@ -537,6 +539,13 @@ func TestRunMappingsFlag(t *testing.T) {
 			}
 			if tt.listedAs != "" {
 				c.ConfigFragments = append(c.ConfigFragments, filepath.Join(dir, ".")+"/"+tt.listedAs)
+			}
+			if tt.relative {
+				wd, err := os.Getwd()
+				require.NoError(t, err)
+				rel, err := filepath.Rel(wd, path)
+				require.NoError(t, err)
+				c.ConfigFragments = append(c.ConfigFragments, rel)
 			}
 			if tt.listedMF != "" {
 				c.ConfigFragments = append(c.ConfigFragments, tt.listedMF)

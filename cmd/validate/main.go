@@ -214,7 +214,7 @@ func useMappings(c *config.Config, ov overrides, path string) error {
 	}
 	if !strings.Contains(uri, "://") {
 		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool {
-			return filepath.Clean(f) == filepath.Clean(path) || filepath.Clean(f) == filepath.Clean(uri)
+			return config.SameSource(f, path) || config.SameSource(f, uri)
 		}) {
 			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
 		}

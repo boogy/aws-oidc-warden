@@ -230,7 +230,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 			rec.Reason = "role is named or covered by a mapping, so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
 		}
 		if unreachable {
-			rec.Reason = "tag-auth cannot read tags of a role outside the warden's partition or allowed accounts"
+			rec.Reason = "tag-auth cannot read tags of a role in another partition"
 		}
 		if lookupFailed {
 			rec.Reason = "tag-auth role tag lookup failed"

@@ -997,7 +997,7 @@ func (c *Config) Validate() error {
 		if err := validateRemoteScheme(uri); err != nil {
 			return fmt.Errorf("config_fragments[%d]: %w", i, err)
 		}
-		if slices.ContainsFunc(c.ConfigFragments[:i], func(o string) bool { return sameSource(o, uri) }) {
+		if slices.ContainsFunc(c.ConfigFragments[:i], func(o string) bool { return SameSource(o, uri) }) {
 			return fmt.Errorf("config_fragments[%d]: duplicate source %q", i, uri)
 		}
 	}
@@ -1437,11 +1437,14 @@ func (c *Config) fragmentSources() []string {
 	return append([]string{c.MappingsFile}, c.ConfigFragments...)
 }
 
-// sameSource reports whether a and b name one file: cleaned local paths, or s3 URIs with the same bucket and key.
-func sameSource(a, b string) bool { return sourceKey(a) == sourceKey(b) }
+// SameSource reports whether a and b name one file: absolute local paths, or s3 URIs with the same bucket and key.
+func SameSource(a, b string) bool { return sourceKey(a) == sourceKey(b) }
 
 func sourceKey(src string) string {
 	if !strings.Contains(src, "://") {
+		if abs, err := filepath.Abs(src); err == nil {
+			return abs
+		}
 		return filepath.Clean(src)
 	}
 	u, err := url.Parse(src)
@@ -1523,7 +1526,7 @@ func (c *Config) validateMappingsSplit() error {
 	if c.MappingsFile != strings.TrimSpace(c.MappingsFile) {
 		return errors.New("mappings_file must not have leading or trailing whitespace")
 	}
-	if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return sameSource(f, c.MappingsFile) }) {
+	if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return SameSource(f, c.MappingsFile) }) {
 		return errors.New("mappings_file must not also be listed in config_fragments")
 	}
 	if len(c.RoleMappings) > 0 || len(c.RoleGroups) > 0 || len(c.RoleSets) > 0 {

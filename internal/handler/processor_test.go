@@ -911,5 +911,5 @@ func TestProcessRequest_TagAuthUnreachableRoleDeniesWithoutLookupWarning(t *test
 	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
 	assert.Empty(t, fc.assumed)
 	assert.NotContains(t, buf.String(), `"eventType":"authz.tag_auth.lookup_failure"`)
-	assert.Contains(t, sink.last(t)["reason"], "outside the warden's partition")
+	assert.Contains(t, sink.last(t)["reason"], "in another partition")
 }
