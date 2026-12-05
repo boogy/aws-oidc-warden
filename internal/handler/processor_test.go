@@ -902,6 +902,31 @@ func TestProcessRequest_RolePattern(t *testing.T) {
 	}
 }
 
+func TestProcessRequest_TagAuthAccountRevokedMidRequestRefusesAtAccountCheck(t *testing.T) {
+	cfg := baseTagCfg(t)
+	claims := &types.Claims{
+		Issuer: testIssuer, Subject: "acme/api",
+		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+		Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+	}
+	fc := &fakeConsumer{
+		tagsErr:      fmt.Errorf("refusing to read tags for role r: %w", gtvaws.ErrAccountNotAllowed),
+		allowAccount: true,
+	}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sink := &fakeAuditSink{}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
+	_, err := proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Token: "t", Role: "arn:aws:iam::222222222222:role/app"},
+		validator.ExtractionInput{Token: "t"}, "rid", log)
+
+	require.ErrorIs(t, err, handler.ErrAccountNotAllowed)
+	assert.Empty(t, fc.assumed)
+	assert.NotContains(t, buf.String(), `"eventType":"authz.tag_auth.lookup_failure"`)
+	assert.Equal(t, "account_check", sink.last(t)["stage"])
+}
+
 func TestProcessRequest_TagAuthUnreachableRoleDeniesWithoutLookupWarning(t *testing.T) {
 	cfg := baseTagCfg(t)
 	claims := &types.Claims{

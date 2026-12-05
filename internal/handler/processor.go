@@ -211,6 +211,8 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		roleTags, terr := r.consumer.GetRoleTags(ctx, requestedRole)
 		if errors.Is(terr, aws.ErrOtherPartition) {
 			unreachable = true
+		} else if errors.Is(terr, aws.ErrAccountNotAllowed) {
+			return nil, r.refuse(ctx, o, "account_check", reasonAccountNotAllowed, "Target account not allowed", ErrAccountNotAllowed)
 		} else if terr != nil {
 			lookupFailed = true
 			lookupTransient = aws.IsTransient(terr)
