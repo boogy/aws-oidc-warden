@@ -1339,7 +1339,7 @@ func TestIsTargetAccountAllowedAnotherPartition(t *testing.T) {
 		{"listed", true, []string{"222222222222"}, "222222222222", true},
 		{"not listed", true, []string{"333333333333"}, "222222222222", false},
 		{"hub account number not listed", true, []string{"222222222222"}, "111111111111", false},
-		{"empty list admits any", true, nil, "222222222222", true},
+		{"empty list admits none", true, nil, "222222222222", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

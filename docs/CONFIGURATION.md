@@ -649,6 +649,8 @@ Optional, disabled by default, and a **policy gate**: `false` (the default) hard
 | `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION` | `cross_account.spoke_session_duration` | Hub→spoke session length; capped at `1h` (the spoke hop is a chained session, which AWS limits to 1 h)                                                       | `15m`       |
 | `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS`       | `cross_account.allowed_accounts`       | Comma-separated member account IDs allowed as assume targets (must be 12 digits; hub always allowed; empty = any once enabled — a startup warning is logged) | (empty)     |
 
+The allow-list is not partition-scoped. A role in another partition than the warden needs `cross_account` enabled and its account listed explicitly: an empty list admits no account there.
+
 ### IdP Settings
 
 Applied only when the config file or S3 object already carries an `idp:` block; env alone never creates it. `AOW_IDP_ONLY=true` without a block fails the load; an unparseable `AOW_IDP_ONLY` fails the load or reload with or without one. `signing_keys` and `paths` are file/S3 only. Env beats S3 on every reload, including `AOW_IDP_ENABLED`.
