@@ -54,7 +54,7 @@ func parseFragment(data []byte, format, source string) (*FragmentConfig, error) 
 
 	var frag FragmentConfig
 	var md mapstructure.Metadata
-	if err := v.Unmarshal(&frag, decoderOptions(&md)...); err != nil {
+	if err := unmarshal(v, &frag, &frag.RoleMappings, &frag.RoleGroups, &md); err != nil {
 		return nil, fmt.Errorf("config fragment %q: failed to unmarshal: %w", source, err)
 	}
 	if err := rejectUnusedKeys(v, md.Unused, fmt.Sprintf("config fragment %q", source)); err != nil {

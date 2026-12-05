@@ -259,3 +259,35 @@ func TestConfigStaleReExtractDenyIsPostAuth(t *testing.T) {
 	assert.Equal(t, "extract", rec["stage"])
 	assert.Equal(t, testIssuer, rec["issuer"])
 }
+
+func TestInvalidRoleDeniedBeforeRefreshOrExtract(t *testing.T) {
+	t.Parallel()
+	cfg := idpConfig(t, true, "", func(c *config.Config) {
+		c.RoleMappings = nil
+		c.MappingsFile = "s3://b/m.yaml"
+		c.S3ConfigBucketOwner = "123456789012"
+		c.ConfigReloadInterval = time.Second
+	})
+	var fetches atomic.Int32
+	fn := func(context.Context, string, string, string) ([]byte, string, error) {
+		fetches.Add(1)
+		return []byte(staleMappingsBody), "sha256:fixed", nil
+	}
+	clock := &fakeClock{}
+	p := config.NewProvider(cfg, cfg.ConfigReloadInterval, "", nil, config.WithFragmentFetcher(fn), config.WithClock(clock.now))
+	require.NoError(t, p.Refresh(context.Background()))
+	cons := mockConsumer(t)
+	ext := &countingExtractor{inner: idpClaims(nil)}
+	proc, sink := staleProcessor(t, p, cons, ext)
+
+	clock.advance(5 * time.Second)
+	before := fetches.Load()
+	_, err := proc.ProcessRequest(context.Background(), &handler.RequestData{Token: "t", Role: "arn:aws:iam::12345678901:role/x"},
+		validator.ExtractionInput{Token: "t"}, "req-1", idpLogger(&bytes.Buffer{}))
+
+	require.ErrorIs(t, err, handler.ErrInvalidRoleFormat)
+	assert.Zero(t, ext.calls.Load())
+	assert.Equal(t, before, fetches.Load())
+	assert.Zero(t, cons.assumeCalls)
+	assert.Equal(t, "request", sink.last(t)["stage"])
+}

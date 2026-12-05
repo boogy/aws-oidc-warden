@@ -64,11 +64,13 @@ func TestAnchorStillAcceptsValidPatterns(t *testing.T) {
 var universalPatterns = []string{
 	`.*`, `.+`, `.*.*`, `(?s).*`, `[\s\S]*`, `[\d\D]+`, `(.*)`, `(?:.*)?`, `.{0,}`, `.{1,}`,
 	`^.*$`, `a|.*`, `(.+)+`, `(?i).*`, `.*?`, `(?s:.+)`, `[^\n]*`, `(?:)(.*)`, `(a|.*)`,
+	`x?.*`, `a*.*`, `(.*/)?.*`, `.*b*`, `(?:ab)?.+(cd)*`,
 }
 
 var specificPatterns = []string{
 	`repo:org/.*`, `.*@x\.com`, `[^@]*`, `.{2,}`, `.`, `.?`, `a*`, `a|b`, `x.*|y.*`, `.*x`,
 	`(?i)acme/.*`, `[a-z]*`, `.{0,5}`, `.*/shared-lib`, `^acme$`, `\d+`,
+	`x?.+y`, `a*b.*`,
 }
 
 func TestIsUniversalAST(t *testing.T) {

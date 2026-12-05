@@ -128,7 +128,7 @@ func TestProcessRequest_TokenValidationErrorIsSentinel(t *testing.T) {
 
 	_, err := proc.ProcessRequest(
 		context.Background(),
-		&handler.RequestData{Token: "t", Role: "r"},
+		&handler.RequestData{Token: "t", Role: testRoleARN},
 		validator.ExtractionInput{Token: "t"},
 		"req-id",
 		slog.Default(),
@@ -833,6 +833,57 @@ func TestProcessRequest_MappingSessionTagsReachAssumeRole(t *testing.T) {
 			require.NotNil(t, keys, "audit record carried no sessionTagKeys")
 			assert.Len(t, keys, len(tc.wantTags))
 			assert.Equal(t, len(tc.wantTags), len(rec["sessionTags"].(map[string]any)))
+		})
+	}
+}
+
+func TestProcessRequest_RolePattern(t *testing.T) {
+	tests := []struct {
+		name         string
+		role         string
+		allowAccount bool
+		tagRepo      string
+		wantErr      error
+	}{
+		{"pattern grant", "arn:aws:iam::111111111111:role/deploy-web", true, "", nil},
+		{"name mismatch", "arn:aws:iam::111111111111:role/admin", true, "", handler.ErrRoleNotPermitted},
+		{"account outside allowed_accounts", "arn:aws:iam::333333333333:role/deploy-web", true, "", handler.ErrRoleNotPermitted},
+		{"unlisted account falls to tag-auth", "arn:aws:iam::333333333333:role/deploy-web", true, "acme/api", nil},
+		{"covered name under a path is never tag-authorized", "arn:aws:iam::111111111111:role/x/deploy-web", true, "acme/api", handler.ErrRoleNotPermitted},
+		{"global account guard first", "arn:aws:iam::111111111111:role/deploy-web", false, "", handler.ErrAccountNotAllowed},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{
+				Issuers:         []config.IssuerConfig{{Issuer: testIssuer, Provider: "github", Audiences: []string{"sts.amazonaws.com"}}},
+				RoleSessionName: "test",
+				Cache:           &config.Cache{TTL: 0},
+				TagAuth:         &config.TagAuth{Enabled: true, TagPrefix: "aow/"},
+				CrossAccount:    &config.CrossAccount{Enabled: true},
+				RoleMappings: []config.RoleMapping{{Subject: config.Patterns{"acme/api"}, Roles: []config.RoleEntry{{
+					RolePattern:     `arn:aws:iam::\d{12}:role/deploy-.+`,
+					AllowedAccounts: []string{"111111111111", "222222222222"},
+				}}}},
+			}
+			require.NoError(t, cfg.Validate())
+			claims := &types.Claims{Issuer: testIssuer, Subject: "acme/api", Raw: map[string]any{"repository": "acme/api"}}
+			exp := time.Now()
+			fc := &fakeConsumer{
+				tags:         map[string]string{"aow/repo": tc.tagRepo},
+				assumeOut:    &ststypes.Credentials{AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"), SessionToken: aws.String("ST"), Expiration: &exp},
+				allowAccount: tc.allowAccount,
+			}
+			proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, nil, "test")
+			_, err := proc.ProcessRequest(context.Background(),
+				&handler.RequestData{Token: "t", Role: tc.role},
+				validator.ExtractionInput{Token: "t"}, "rid", slog.Default())
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+				assert.Equal(t, tc.role, fc.assumed)
+				return
+			}
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Zero(t, fc.assumeCalls)
 		})
 	}
 }

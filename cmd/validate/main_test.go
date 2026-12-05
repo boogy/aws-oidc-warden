@@ -486,3 +486,77 @@ func TestRunSourcesDir(t *testing.T) {
 		})
 	}
 }
+
+func TestRunMappingsFlag(t *testing.T) {
+	sum := sha256.Sum256([]byte(goodFragment))
+	pinFor := func(uri string) string {
+		return "config_fragment_checksums:\n  - uri: \"" + uri + "\"\n    checksum: \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n"
+	}
+	edited := strings.Replace(goodFragment, "data-pipeline", "other", 1)
+	tests := []struct {
+		name     string
+		service  string
+		mappings string
+		override bool
+		listed   bool
+		listedAs string
+		env      bool
+		overlay  string
+		wantErr  string
+	}{
+		{name: "s3 mappings_file", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n", mappings: goodFragment},
+		{name: "s3 pin still applies", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n" + pinFor("s3://cfg/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
+		{name: "s3 also overridden", service: "mappings_file: \"s3://cfg/mappings.yaml\"\n", mappings: goodFragment, override: true, wantErr: "also given with -override"},
+		{name: "local mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment},
+		{name: "local pin follows the path", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: goodFragment},
+		{name: "local pin still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
+		{name: "local path also a fragment", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listed: true, wantErr: "-mappings: "},
+		{name: "local path also a fragment under another spelling", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listedAs: "./mappings.yaml", wantErr: "-mappings: "},
+		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
+		{name: "local path survives an overlay restating mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: "role_mappings:\n  - subject: \"acme/x\"\n", overlay: "mappings_file: \"/nonexistent/mappings.yaml\"\n", wantErr: "subject and roles are required"},
+		{name: "local pin survives an overlay restating it", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: goodFragment, overlay: pinFor("/nonexistent/mappings.yaml")},
+		{name: "local pin restated by an overlay still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, overlay: pinFor("/nonexistent/mappings.yaml"), wantErr: "failed integrity check"},
+		{name: "local path moved by an overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, overlay: "mappings_file: \"/nonexistent/other.yaml\"\n", wantErr: "/nonexistent/other.yaml"},
+		{name: "local path moved by an overlay to a valid file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, overlay: "mappings_file: \"{dir}/moved.yaml\"\n", wantErr: "override matches no configured source: /nonexistent/mappings.yaml"},
+		{name: "local path survives env and overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, env: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AOW_MAPPINGS_FILE", "")
+			c := loadBase(t, baseYAML+tt.service)
+			dir := t.TempDir()
+			ov := overrides{"s3://cfg/fragments/team-data.yaml": writeFile(t, dir, "team-data.yaml", "role_sets: {}\n")}
+			if tt.override {
+				ov["s3://cfg/mappings.yaml"] = writeFile(t, dir, "other.yaml", goodFragment)
+			}
+			path := writeFile(t, dir, "mappings.yaml", tt.mappings)
+			if tt.listed {
+				c.ConfigFragments = append(c.ConfigFragments, path)
+			}
+			if tt.listedAs != "" {
+				c.ConfigFragments = append(c.ConfigFragments, filepath.Join(dir, ".")+"/"+tt.listedAs)
+			}
+			if tt.env {
+				t.Setenv("AOW_MAPPINGS_FILE", "/nonexistent/mappings.yaml")
+				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", "role_session_name: \"xy\"\n")
+			}
+			if tt.overlay != "" {
+				writeFile(t, dir, "moved.yaml", goodFragment)
+				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", strings.ReplaceAll(tt.overlay, "{dir}", dir))
+			}
+			err := useMappings(c, ov, path)
+			if err == nil {
+				var cfg *config.Config
+				cfg, err = run(c, ov, "", true, nil)
+				if err == nil {
+					require.Len(t, cfg.RoleMappings, 1)
+				}
+			}
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

@@ -38,7 +38,7 @@ role_sets:
     - "` + rsPlan + `"
 `
 
-func rsLoad(t *testing.T, mappings string, withIdP bool) (*Config, error) {
+func rsLoad(t testing.TB, mappings string, withIdP bool) (*Config, error) {
 	t.Helper()
 	if !withIdP {
 		return rsLoadIdP(t, mappings, nil)
@@ -46,7 +46,7 @@ func rsLoad(t *testing.T, mappings string, withIdP bool) (*Config, error) {
 	return rsLoadIdP(t, mappings, validIdP())
 }
 
-func rsLoadIdP(t *testing.T, mappings string, idp *IdPConfig) (*Config, error) {
+func rsLoadIdP(t testing.TB, mappings string, idp *IdPConfig) (*Config, error) {
 	t.Helper()
 	v := viper.New()
 	v.SetConfigType("yaml")
@@ -244,7 +244,7 @@ func TestRoleSettingLoadErrors(t *testing.T) {
 		{"role object without role names its index", `    roles:
       - "` + rsAudit + `"
       - session_policy_file: "p.json"
-`, false, "roles[1]' role object has no"},
+`, false, "roles[1]' role object needs exactly one of"},
 		{"empty conditions key", `    roles:
       - role: "` + rsApply + `"
         conditions:
@@ -542,6 +542,16 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 		}
 		return out + "    roles: [\"" + rsAudit + "\"]\n"
 	}
+	pattern := func(subject, settings string) string {
+		out := "  - subject: \"" + subject + "\"\n    roles:\n      - role_pattern: 'arn:aws:iam::\\d{12}:role/Aud.+'\n"
+		if settings != "" {
+			out += "        " + settings + "\n"
+		}
+		return out
+	}
+	inAccount := func(subject, account, settings string) string {
+		return pattern(subject, "allowed_accounts: [\""+account+"\"]\n        "+settings)
+	}
 	const shadowed, unscoped = "role_override_shadowed", "unscoped_mapping_outranks_scoped"
 	tests := []struct {
 		name     string
@@ -556,11 +566,28 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 		{"identical role objects", grant("acme/.*", max30) + grant("acme/app", max30), nil},
 		{"role object outranks a different role object", grant("acme/.*", max30) + grant("acme/app", max45), []string{shadowed}},
 		{"distinct literal subjects", grant("acme/api", "") + grant("acme/app", max30), nil},
+		{"plain grant of the name in another account", strings.Replace(grant("acme/.*", ""), "111122223333", "444455556666", 1) + grant("acme/app", max30), nil},
+		{"plain grant of the name in another partition", strings.Replace(grant("acme/.*", ""), "arn:aws:", "arn:aws-cn:", 1) + grant("acme/app", max30), nil},
+		{"pattern limited to another account", inAccount("acme/.*", "444455556666", "") + grant("acme/app", max30), nil},
+		{"pattern in another partition", strings.Replace(pattern("acme/.*", ""), "arn:aws:", "arn:aws-cn:", 1) + grant("acme/app", max30), nil},
 		{"overlapping grant behind a disjoint one", grant("acme/api", "") + grant("acme/.*", "") + grant("acme/app", max30), []string{shadowed}},
 		{"same-settings literal first hides a broad plain grant's role-object outranker", grant("acme/app", max30) + grant("acme/.*", "") + grant("acme/.*", max30), []string{shadowed}},
 		{"unconditional same-subject grant covers a later differing grant", grant("acme/.*", max30) + grant("acme/.*", "") + grant("acme/.*", max30), nil},
 		{"unscoped grant outranks scoped", grant("acme/.*", "") + grant("acme/app", policy), []string{shadowed, unscoped}},
+		{"unscoped grant outranks scoped on each shared role", "  - subject: \"acme/.*\"\n    roles: [\"" + rsAudit + "\", \"" + rsPlan + "\"]\n" +
+			"  - subject: \"acme/app\"\n    " + policy + "\n    roles: [\"" + rsAudit + "\", \"" + rsPlan + "\"]\n", []string{unscoped, unscoped}},
 		{"unscoped distinct literal", grant("acme/api", "") + grant("acme/app", policy), nil},
+		{"unscoped pattern grant outranks scoped literal", pattern("acme/.*", "") + grant("acme/app", policy), []string{shadowed, unscoped}},
+		{"literal grant outranks a later pattern role object", grant("acme/app", "") + pattern("acme/.*", max30), []string{shadowed}},
+		{"unscoped literal under another path outranks a scoped pattern", strings.Replace(grant("acme/.*", ""), "role/Audit", "role/ci/Audit", 1) + pattern("acme/app", policy), []string{shadowed, unscoped}},
+		{"literal under another path outranks a pattern role object", strings.Replace(grant("acme/app", ""), "role/Audit", "role/ci/Audit", 1) + pattern("acme/.*", max30), []string{shadowed}},
+		{"same pattern unscoped first", pattern("acme/.*", "") + pattern("acme/app", policy), []string{shadowed, unscoped}},
+		{"same pattern with disjoint allowed_accounts", inAccount("acme/.*", "111111111111", "") + inAccount("acme/.*", "222222222222", policy), nil},
+		{"same pattern with the same allowed_accounts", inAccount("acme/.*", "111111111111", "") + inAccount("acme/.*", "111111111111", policy), []string{shadowed, unscoped}},
+		{"same pattern with overlapping allowed_accounts", pattern("acme/.*", `allowed_accounts: ["111111111111", "222222222222"]`) + pattern("acme/.*", "allowed_accounts: [\"222222222222\", \"333333333333\"]\n        "+policy), []string{shadowed, unscoped}},
+		{"unlisted pattern outranks a same pattern with allowed_accounts", pattern("acme/.*", "") + inAccount("acme/.*", "111111111111", policy), []string{shadowed, unscoped}},
+		{"pattern with allowed_accounts outranks a same unlisted pattern", inAccount("acme/.*", "111111111111", "") + pattern("acme/.*", policy), []string{shadowed, unscoped}},
+		{"pattern grant on a disjoint subject", pattern("other/.*", "") + grant("acme/app", policy), nil},
 		{"literal outside an earlier pattern", grant("other/.*", "") + grant("acme/app", max30), nil},
 		{"unconditional matching pattern covers later literal grants", grant("acme/.*", max30) + grant("acme/app", "") + grant("acme/app", max30), nil},
 		{"pattern not matching an earlier literal", grant("other/app", "") + grant("acme/.*", max30), nil},
@@ -580,7 +607,8 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 				require.NoError(t, c.Validate())
 			})
 			for _, code := range []string{shadowed, unscoped} {
-				assert.Equal(t, slices.Contains(tc.want, code), hasWarningCode(t, logs, code), code)
+				want := len(slices.DeleteFunc(slices.Clone(tc.want), func(c string) bool { return c != code }))
+				assert.Equal(t, want, countWarningCode(t, logs, code), code)
 			}
 		})
 	}
@@ -600,6 +628,9 @@ default_issuer:`, 1)
 		}
 		return out
 	}
+	patternGrant := func(subject, pattern string) string {
+		return "  - subject: \"" + subject + "\"\n    roles:\n      - role_pattern: '" + pattern + "'\n"
+	}
 	tests := []struct {
 		name     string
 		mappings string
@@ -609,7 +640,14 @@ default_issuer:`, 1)
 		{"path variant", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::111122223333:role/ci/Audit", ""), true},
 		{"case variant", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::111122223333:role/audit", ""), true},
 		{"same name in another account", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::444455556666:role/Audit", ""), false},
+		{"same name and account in another partition", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws-cn:iam::111122223333:role/Audit", ""), false},
+		{"pattern covering the name in another partition", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws-cn:iam::111122223333:role/ci/Aud.+`), false},
+		{"pattern covering the name in another account", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::444455556666:role/ci/Aud.+`), false},
 		{"path variant under another issuer", grant("acme/a", rsAudit, "") + grant("acme/b", "arn:aws:iam::111122223333:role/ci/Audit", issB), false},
+		{"pattern covering the name under another path", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/ci/Aud.+`), true},
+		{"pattern whose path regex also matches the literal's path", grant("acme/a", "arn:aws:iam::111122223333:role/ci/Audit", "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/(ci|cd)/Aud.+`), true},
+		{"alternation pattern covering the name under another path", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/ci/(Aud|Rev).+`), true},
+		{"pattern matching the literal", grant("acme/a", rsAudit, "") + patternGrant("acme/b", `arn:aws:iam::111122223333:role/Aud.+`), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -622,6 +660,121 @@ default_issuer:`, 1)
 				require.NoError(t, c.Validate())
 			})
 			assert.Equal(t, tc.want, hasWarningCode(t, logs, "role_arn_alias"))
+		})
+	}
+}
+
+func TestUnrequestableRoleWarning(t *testing.T) {
+	for _, tc := range []struct {
+		role string
+		want bool
+	}{
+		{rsAudit, false},
+		{"arn:aws-us-gov:iam::111122223333:role/ci/Audit", false},
+		{"arn:aws:iam::11112222333:role/Audit", true},
+		{"arn:aws:iam::111122223333:role/" + strings.Repeat("a", 65), true},
+		{"arn:aws:iam::111122223333:role/Au dit", true},
+		{"arn:aws:iam:us-east-1:111122223333:role/Audit", true},
+		{"arn:aws-iso-b:iam::111122223333:role/Audit", false},
+		{"arn:aws-iso-z:iam::111122223333:role/Audit", true},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			logs := captureWarnings(t, func() {
+				_, err := rsLoad(t, rsMapping(`    roles: ["`+tc.role+`"]
+`), false)
+				require.NoError(t, err)
+			})
+			assert.Equal(t, tc.want, hasWarningCode(t, logs, "role_unrequestable"))
+		})
+	}
+}
+
+func TestOverrideRoleLoadsBesideSameNameElsewhere(t *testing.T) {
+	for _, other := range []string{"arn:aws:iam::444455556666:role/Apply", "arn:aws-cn:iam::111122223333:role/Apply"} {
+		t.Run(other, func(t *testing.T) {
+			_, err := rsLoad(t, rsMapping(`    roles:
+      - "`+other+`"
+      - role: "`+rsApply+`"
+        max_session_duration: 30m
+`), false)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestMappedRoleNeverTagAuthorized(t *testing.T) {
+	cfg, err := rsLoad(t, rsMapping(`    roles: ["`+rsApply+`"]
+`), false)
+	require.NoError(t, err)
+	cfg.TagAuth = &TagAuth{Enabled: true}
+	for _, tc := range []struct {
+		role string
+		want bool
+	}{
+		{rsApply, false},
+		{"arn:aws:iam::111122223333:role/ci/apply", false},
+		{"arn:aws-cn:iam::111122223333:role/Apply", false},
+		{"arn:aws:iam::444455556666:role/Apply", true},
+		{"arn:aws-bogus:iam::444455556666:role/Apply", false},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			assert.Equal(t, tc.want, cfg.TagAuthMayGrant(tc.role))
+		})
+	}
+}
+
+func TestSameRoleNameElsewhereKeepsItsOwnScoping(t *testing.T) {
+	const (
+		cnAudit    = "arn:aws-cn:iam::111122223333:role/Audit"
+		otherAudit = "arn:aws:iam::444455556666:role/Audit"
+	)
+	for _, tc := range []struct {
+		name, mappings string
+	}{
+		{"scoped literal first", `  - subject: "acme/app"
+    session_policy: '{"Version":"2012-10-17","Statement":[]}'
+    roles: ["` + rsAudit + `"]
+  - subject: "acme/.*"
+    roles: ["` + cnAudit + `", "` + otherAudit + `"]
+`},
+		{"plain literals first", `  - subject: "acme/.*"
+    roles: ["` + cnAudit + `", "` + otherAudit + `"]
+  - subject: "acme/app"
+    session_policy: '{"Version":"2012-10-17","Statement":[]}'
+    roles: ["` + rsAudit + `"]
+`},
+		{"plain patterns elsewhere", `  - subject: "acme/app"
+    session_policy: '{"Version":"2012-10-17","Statement":[]}'
+    roles: ["` + rsAudit + `"]
+  - subject: "acme/.*"
+    roles:
+      - role_pattern: 'arn:aws-cn:iam::111122223333:role/Aud.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
+        allowed_accounts: ["444455556666"]
+`},
+		{"plain patterns elsewhere first", `  - subject: "acme/.*"
+    roles:
+      - role_pattern: 'arn:aws-cn:iam::111122223333:role/Aud.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/Aud.+'
+        allowed_accounts: ["444455556666"]
+  - subject: "acme/app"
+    session_policy: '{"Version":"2012-10-17","Statement":[]}'
+    roles: ["` + rsAudit + `"]
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := viper.New()
+			v.SetConfigType("yaml")
+			require.NoError(t, v.ReadConfig(strings.NewReader(rsHeader+"role_mappings:\n"+tc.mappings)))
+			var c Config
+			require.NoError(t, v.Unmarshal(&c, decoderOptions(nil)...))
+			require.NoError(t, c.Validate())
+			for role, scoped := range map[string]bool{rsAudit: true, cnAudit: false, otherAudit: false} {
+				d := c.Authorize(vIss, "acme/app", role, nil)
+				require.True(t, d.Allows(), role)
+				policy, _ := d.SessionPolicy()
+				assert.Equal(t, scoped, policy != nil, role)
+			}
 		})
 	}
 }

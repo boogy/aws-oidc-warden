@@ -10,12 +10,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
 - `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
+- `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list checked first. A regex that turns case folding off, or a name no role name of at most 64 characters can match, fails to load. Patterns are indexed by account and literal name edge, so load and tag-auth cost stay flat at thousands of patterns.
+- `validate -mappings PATH` validates a local copy of the split config's `mappings_file`.
 
 ### Changed
 
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
 - `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
+- Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
+- A requested role ARN IAM cannot hold is refused with 400 `invalid_request` at entry, not 403 or an STS error; a config granting one warns `role_unrequestable`.
+- Role ARNs and `role_pattern` accept every official AWS partition, including `aws-eusc` and the `aws-iso` family.
+
+### Fixed
+
+- Cross-account tag auth assumes the spoke role in the requested role's partition, not always `aws`.
+- A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
+
+### Security
+
+- The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`), in subjects, conditions and role paths; a config using one now fails to load.
 
 ### Documentation
 
@@ -25,6 +39,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Config fragments guide: a base and three team fragments, common fragment patterns, fragments vs `mappings_file`, rejected fragments, validation and per-team bucket policy.
 - Security pages: pull requests vs `main` (which trigger gets which role) and session policies (intersection semantics, inline vs S3).
 - The Deny-only session policies in `example-config.yaml` and the cross-account example allowed nothing; they now `Allow *` before the `Deny`.
+- `docs/PERFORMANCE.md` re-measured under Lambda CPU shares (1,769/512/128 MB) with full YAML load time and per-tier sizing.
+
+### Dependencies
+
+- **Go module bumps.**
+  - `github.com/aws/aws-sdk-go-v2` 1.48.2 → 1.49.0
+  - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.33.26
+  - `github.com/aws/aws-sdk-go-v2/credentials` 1.21.5 → 1.21.7
+  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.74.3 → 1.74.4
+  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.69.0
+  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.63.3
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.117.1
+  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.54.0
+  - `github.com/aws/smithy-go` 1.28.11 → 1.28.13
 
 ## [5.0.4] - 2026-11-30
 

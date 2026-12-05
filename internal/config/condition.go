@@ -395,11 +395,28 @@ func isUniversal(re *syntax.Regexp) bool {
 				}
 			case sub.Op == syntax.OpEndLine || sub.Op == syntax.OpEndText:
 				ended = true
-			case sub.Op != syntax.OpEmptyMatch:
+			case !isNullable(sub):
 				return false
 			}
 		}
 		return universal
+	}
+	return false
+}
+
+// isNullable reports whether re matches the empty string at any position.
+func isNullable(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpEmptyMatch, syntax.OpStar, syntax.OpQuest:
+		return true
+	case syntax.OpRepeat:
+		return re.Min == 0 || isNullable(re.Sub[0])
+	case syntax.OpPlus, syntax.OpCapture:
+		return isNullable(re.Sub[0])
+	case syntax.OpConcat:
+		return !slices.ContainsFunc(re.Sub, func(s *syntax.Regexp) bool { return !isNullable(s) })
+	case syntax.OpAlternate:
+		return slices.ContainsFunc(re.Sub, isNullable)
 	}
 	return false
 }

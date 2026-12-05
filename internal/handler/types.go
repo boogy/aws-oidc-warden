@@ -60,12 +60,8 @@ var (
 )
 
 var (
-	// ValidPrefixes: AWS partitions a role ARN may belong to.
-	ValidPrefixes = []string{
-		"arn:aws:iam::",        // Standard AWS
-		"arn:aws-us-gov:iam::", // AWS GovCloud
-		"arn:aws-cn:iam::",     // AWS China
-	}
+	// ValidPrefixes: IAM ARN prefixes of every AWS partition a role ARN may belong to.
+	ValidPrefixes = rolePrefixes()
 
 	// ResponseHeaders: no-store is explicit because a 200 carries live credentials.
 	ResponseHeaders = map[string]string{
@@ -80,6 +76,7 @@ type RequestData struct {
 	Role            string `json:"role"`
 	DurationSeconds int32  `json:"durationSeconds,omitempty"`
 	SessionName     string `json:"sessionName,omitempty"`
+	ref             config.RoleRef
 }
 
 // Response represents a standardized API response
@@ -94,4 +91,12 @@ type Response struct {
 
 	// ErrorCode: classified only; raw error detail stays server-side (buildErrorResponse).
 	ErrorCode string `json:"errorCode,omitempty"`
+}
+
+func rolePrefixes() []string {
+	ps := config.Partitions()
+	for i, p := range ps {
+		ps[i] = "arn:" + p + ":iam::"
+	}
+	return ps
 }

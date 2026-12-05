@@ -147,7 +147,8 @@ role_sets:
 #
 #   subject              regex or list, auto-anchored (required)
 #   roles                ARNs and/or "@set" (required); an item may be {role: ARN, <keys below>}
-#                        to override them per role (#per-role-settings)
+#                        to override them per role (#per-role-settings), or
+#                        {role_pattern: regex ARN, allowed_accounts: [...]} (#role-patterns)
 #   issuer               default: default_issuer
 #   conditions           claim name -> regex or list (OR); keys AND'd;
 #                        all_of / any_of / none_of nest; `claims:` for reserved names
@@ -253,6 +254,15 @@ role_mappings:
       none_of:
         - runner_environment: "self-hosted"
         - event_name: "workflow_dispatch"
+
+  # One role name in listed accounts; allowed_accounts is checked before the regex.
+  - subject: "org/platform-deploy"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/github-deploy'
+        allowed_accounts: ["111111111111", "222222222222"]
+      - role_pattern: "arn:aws:iam::123456789012:role/platform/deploy-.+"
+    conditions:
+      ref: "refs/heads/main"
 
   ##################################################################################
   # PATTERNS AT SCALE — docs/examples/patterns-at-scale/

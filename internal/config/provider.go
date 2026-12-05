@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -45,6 +46,16 @@ func WithFragmentFetcher(fetch FragmentFetchFunc) ProviderOption {
 	return func(p *Provider) { p.fragmentFetch = fetch }
 }
 
+// WithLocalRedirect reads path in place of the local fragment uri.
+func WithLocalRedirect(uri, path string) ProviderOption {
+	return func(p *Provider) {
+		if p.localRedirect == nil {
+			p.localRedirect = map[string]string{}
+		}
+		p.localRedirect[filepath.Clean(uri)] = path
+	}
+}
+
 // WithClock replaces the provider's time source.
 func WithClock(now func() time.Time) ProviderOption {
 	return func(p *Provider) { p.now = now }
@@ -60,9 +71,10 @@ type Provider struct {
 	lastAttempt   atomic.Int64 // unix nanos of last refresh attempt, success or failure; 0 = never
 	failures      atomic.Int32 // consecutive failed attempts
 	now           func() time.Time
-	sem           chan struct{}              // 1-slot lock serializing refreshes; a channel so stale callers can wait with ctx
-	fetch         FetchFunc                  // nil if there's no primary remote/S3 config overlay
-	fragmentFetch FragmentFetchFunc          // nil if no remote ("scheme://") fragments are configured
+	sem           chan struct{}     // 1-slot lock serializing refreshes; a channel so stale callers can wait with ctx
+	fetch         FetchFunc         // nil if there's no primary remote/S3 config overlay
+	fragmentFetch FragmentFetchFunc // nil if no remote ("scheme://") fragments are configured
+	localRedirect map[string]string
 	fragments     map[string]*cachedFragment // last-applied fragment cache; only touched under sem (in refreshLocked)
 	frozenIdP     *IdPConfig                 // idp config the running service was built from; guarded by sem
 	idpFrozen     bool                       // FreezeIdP has run, even with no IdP; guarded by sem
@@ -488,6 +500,9 @@ func (p *Provider) Stale() (age, limit time.Duration, stale bool) {
 // fetchFragment reads local paths directly and remote URIs through the fragment fetcher.
 func (p *Provider) fetchFragment(ctx context.Context, uri, prevETag, owner string) ([]byte, string, error) {
 	if !isRemoteFragment(uri) {
+		if alt, ok := p.localRedirect[filepath.Clean(uri)]; ok {
+			uri = alt
+		}
 		return readLocalFragment(uri, p.base.EffectiveMaxConfigBytes())
 	}
 	if p.fragmentFetch == nil {
