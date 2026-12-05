@@ -972,3 +972,27 @@ role_mappings:
 		})
 	}
 }
+
+func TestRoleARNAliasMessageNamesTheCause(t *testing.T) {
+	const literalAlias = "each spelling is a separate grant"
+	const patternAlias = "a matching role_pattern makes the earliest grant decide"
+	tests := []struct {
+		name     string
+		mappings string
+		want     string
+		notWant  string
+	}{
+		{"literal spellings only", "role_mappings:\n  - subject: \"acme/a\"\n    roles: [\"" + rsAudit + "\"]\n  - subject: \"acme/b\"\n    roles: [\"arn:aws:iam::111122223333:role/audit\"]\n", literalAlias, patternAlias},
+		{"pattern among the spellings", "role_mappings:\n  - subject: \"acme/a\"\n    roles: [\"" + rsAudit + "\"]\n  - subject: \"acme/b\"\n    roles:\n      - role_pattern: 'arn:aws:iam::111122223333:role/ci/Aud.+'\n", patternAlias, literalAlias},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureWarnings(t, func() {
+				_, err := rsLoad(t, tc.mappings, false)
+				require.NoError(t, err)
+			})
+			assert.Contains(t, logs, tc.want)
+			assert.NotContains(t, logs, tc.notWant)
+		})
+	}
+}

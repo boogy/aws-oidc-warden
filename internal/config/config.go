@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -995,7 +997,7 @@ func (c *Config) Validate() error {
 		if err := validateRemoteScheme(uri); err != nil {
 			return fmt.Errorf("config_fragments[%d]: %w", i, err)
 		}
-		if slices.Contains(c.ConfigFragments[:i], uri) {
+		if slices.ContainsFunc(c.ConfigFragments[:i], func(o string) bool { return sameSource(o, uri) }) {
 			return fmt.Errorf("config_fragments[%d]: duplicate source %q", i, uri)
 		}
 	}
@@ -1435,6 +1437,20 @@ func (c *Config) fragmentSources() []string {
 	return append([]string{c.MappingsFile}, c.ConfigFragments...)
 }
 
+// sameSource reports whether a and b name one file: cleaned local paths, or s3 URIs with the same bucket and key.
+func sameSource(a, b string) bool { return sourceKey(a) == sourceKey(b) }
+
+func sourceKey(src string) string {
+	if !strings.Contains(src, "://") {
+		return filepath.Clean(src)
+	}
+	u, err := url.Parse(src)
+	if err != nil || u.Scheme != "s3" {
+		return src
+	}
+	return "s3://" + u.Host + "/" + strings.TrimPrefix(u.Path, "/")
+}
+
 func isS3URI(uri string) bool { return strings.HasPrefix(uri, "s3://") }
 
 // validateRemoteScheme keeps the owner-pin and max-stale checks in step with the case-insensitive fetch path.
@@ -1507,7 +1523,7 @@ func (c *Config) validateMappingsSplit() error {
 	if c.MappingsFile != strings.TrimSpace(c.MappingsFile) {
 		return errors.New("mappings_file must not have leading or trailing whitespace")
 	}
-	if slices.Contains(c.ConfigFragments, c.MappingsFile) {
+	if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return sameSource(f, c.MappingsFile) }) {
 		return errors.New("mappings_file must not also be listed in config_fragments")
 	}
 	if len(c.RoleMappings) > 0 || len(c.RoleGroups) > 0 || len(c.RoleSets) > 0 {
@@ -1679,6 +1695,7 @@ func patternCoverage(effective []*RoleMapping) map[issuerPattern][]literalGrant 
 // warnRoleARNAliases warns when one issuer grants the same IAM role under differently spelled ARNs (path or case).
 func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]literalGrant) {
 	spellings := make(map[string]map[string]struct{})
+	patternLabels := make(map[string]bool)
 	for _, m := range effective {
 		for _, role := range m.grantedRoles {
 			key := m.Issuer + "\x00" + roleIdentityKey(role)
@@ -1692,6 +1709,7 @@ func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]li
 		for _, l := range lits {
 			if !k.p.pathFixed || !k.p.path.match(l.ref.path) {
 				spellings[k.issuer+"\x00"+roleIdentityKey(l.role)][k.p.label] = struct{}{}
+				patternLabels[k.issuer+"\x00"+k.p.label] = true
 			}
 		}
 	}
@@ -1700,8 +1718,11 @@ func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]li
 			continue
 		}
 		issuer, _, _ := strings.Cut(key, "\x00")
-		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
-			"one IAM role is granted under several ARN spellings; a matching role_pattern makes the earliest grant decide its settings",
+		msg := "one IAM role is granted under several ARN spellings; each spelling is a separate grant with its own settings"
+		if slices.ContainsFunc(utils.SortedKeys(spellings[key]), func(s string) bool { return patternLabels[issuer+"\x00"+s] }) {
+			msg = "one IAM role is granted under several ARN spellings; a matching role_pattern makes the earliest grant decide its settings"
+		}
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning, msg,
 			slog.String("warning", "role_arn_alias"),
 			slog.String("issuer", issuer),
 			slog.Any("roleArns", utils.SortedKeys(spellings[key])))

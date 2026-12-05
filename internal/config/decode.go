@@ -172,8 +172,8 @@ func fastRoleEntry(raw any) (RoleEntry, bool) {
 	if !isMap {
 		return RoleEntry{}, false
 	}
-	_, hasRole := m["role"]
-	pattern, hasPattern := m["role_pattern"]
+	pattern := m["role_pattern"]
+	hasRole, hasPattern := m["role"] != nil, pattern != nil
 	if hasRole == hasPattern || (hasPattern && strings.TrimSpace(fmt.Sprint(pattern)) == "") {
 		return RoleEntry{}, false
 	}

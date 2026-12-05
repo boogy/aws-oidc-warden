@@ -606,3 +606,70 @@ func TestRolePatternAcceptsEveryPartition(t *testing.T) {
 		})
 	}
 }
+
+func TestRolePatternSettingsAcceptDisjointFixedPaths(t *testing.T) {
+	tests := []struct {
+		name    string
+		roles   string
+		wantErr bool
+	}{
+		{"different fixed paths", `- role_pattern: 'arn:aws:iam::\d{12}:role/a/deploy-.+'
+        max_session_duration: 30m
+      - role_pattern: 'arn:aws:iam::\d{12}:role/b/deploy-.+'
+        max_session_duration: 45m`, false},
+		{"fixed path against no path", `- role_pattern: 'arn:aws:iam::\d{12}:role/a/deploy-.+'
+        max_session_duration: 30m
+      - role_pattern: 'arn:aws:iam::\d{12}:role/deploy-.+'
+        max_session_duration: 45m`, false},
+		{"fixed paths differing only in case", `- role_pattern: 'arn:aws:iam::\d{12}:role/a/deploy-.+'
+        max_session_duration: 30m
+      - role_pattern: 'arn:aws:iam::\d{12}:role/A/deploy-.+'
+        max_session_duration: 45m`, true},
+		{"fixed path against a path regex that matches it", `- role_pattern: 'arn:aws:iam::\d{12}:role/a/deploy-.+'
+        max_session_duration: 30m
+      - role_pattern: 'arn:aws:iam::\d{12}:role/(a|b)/deploy-.+'
+        max_session_duration: 45m`, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := rsLoad(t, rsMapping("    roles:\n      "+tc.roles+"\n"), false)
+			if tc.wantErr {
+				require.ErrorContains(t, err, "may cover the same role")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestRoleObjectIgnoresNullRoleKeys(t *testing.T) {
+	const pat = `'arn:aws:iam::\d{12}:role/ci-.+'`
+	tests := []struct {
+		name    string
+		roles   string
+		wantErr string
+	}{
+		{"role with null role_pattern", `- role: "` + rsPlan + `"
+        role_pattern: null`, ""},
+		{"role_pattern with null role", `- role_pattern: ` + pat + `
+        role: null`, ""},
+		{"both null", `- role: null
+        role_pattern: null
+        max_session_duration: 30m`, "exactly one of"},
+		{"both set", `- role: "` + rsPlan + `"
+        role_pattern: ` + pat, "exactly one of"},
+		{"other null setting", `- role: "` + rsPlan + `"
+        role_pattern: null
+        conditions:`, "present but empty"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := rsLoad(t, rsMapping("    roles:\n      "+tc.roles+"\n"), false)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `config_fragments` and `mappings_file` entries naming one file under different spellings (`./m.yaml` and `m.yaml`, `%20` and a space in an S3 key) fail to load as duplicates.
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
 - `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
 - Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
@@ -24,7 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Cross-account tag auth assumes the spoke role in the requested role's partition, not always `aws`.
+- A role in another partition than the warden goes through the IdP, with an STS client in that partition; `AssumeRole` and tag-auth refuse it instead of calling the hub partition. It needs `cross_account` enabled and the account allowed.
+- Two `role_pattern` entries with different fixed paths no longer fail to load as overlapping.
+- A role object with a `null` `role` or `role_pattern` beside the other key loads.
+- `validate -mappings` rejects a fragment naming the `mappings_file` under another spelling.
+- `role_arn_alias` mentions `role_pattern` only when a pattern causes the alias.
 - A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
 
 ### Security

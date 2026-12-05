@@ -55,8 +55,7 @@ func roleEntryHookFunc() mapstructure.DecodeHookFuncType {
 		case string:
 			return map[string]any{"role": v}, nil
 		case map[string]any:
-			_, hasRole := v["role"]
-			_, hasPattern := v["role_pattern"]
+			hasRole, hasPattern := v["role"] != nil, v["role_pattern"] != nil
 			if hasRole == hasPattern {
 				return nil, errors.New("role object needs exactly one of `role` or `role_pattern`")
 			}
@@ -64,7 +63,7 @@ func roleEntryHookFunc() mapstructure.DecodeHookFuncType {
 				return nil, errors.New("role_pattern must not be empty")
 			}
 			for _, key := range utils.SortedKeys(v) {
-				if v[key] == nil {
+				if v[key] == nil && key != "role" && key != "role_pattern" {
 					return nil, fmt.Errorf("role setting %q is present but empty", key)
 				}
 			}

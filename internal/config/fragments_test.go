@@ -849,3 +849,40 @@ func TestMergeFragment_DefaultIssuerNotWrittenToConfig(t *testing.T) {
 	assert.Equal(t, "https://b.example.com", cfg.RoleMappings[1].Issuer)
 	assert.Empty(t, frag.RoleMappings[0].Issuer)
 }
+
+func TestSameFileFragmentSpellingsAreDuplicates(t *testing.T) {
+	tests := []struct {
+		name      string
+		mappings  string
+		fragments []string
+		wantErr   string
+	}{
+		{"dot-slash duplicate fragment", "", []string{"m.yaml", "./m.yaml"}, "config_fragments[1]: duplicate source"},
+		{"redundant separator duplicate fragment", "", []string{"d/m.yaml", "d//m.yaml"}, "config_fragments[1]: duplicate source"},
+		{"s3 duplicate fragment", "", []string{"s3://b/k.yaml", "s3://b//k.yaml"}, ""},
+		{"s3 duplicate with encoded key", "", []string{"s3://b/a b.yaml", "s3://b/a%20b.yaml"}, "config_fragments[1]: duplicate source"},
+		{"distinct fragments", "", []string{"m.yaml", "n.yaml"}, ""},
+		{"dot-slash mappings_file in fragments", "./m.yaml", []string{"m.yaml"}, "must not also be listed"},
+		{"s3 mappings_file in fragments", "s3://b/a b.yaml", []string{"s3://b/a%20b.yaml"}, "must not also be listed"},
+		{"other mappings_file", "m.yaml", []string{"n.yaml"}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := a2Base(t)
+			c.MappingsFile, c.ConfigFragments = tc.mappings, tc.fragments
+			c.S3ConfigBucketOwner = "111111111111"
+			err := c.Validate()
+			if err == nil {
+				err = c.validateMappingsSplit()
+			}
+			if tc.wantErr == "" {
+				if err != nil {
+					assert.NotContains(t, err.Error(), "duplicate source")
+					assert.NotContains(t, err.Error(), "must not also be listed")
+				}
+				return
+			}
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}

@@ -23,6 +23,7 @@ type rolePattern struct {
 	account   *matcher
 	path      *matcher // request path without its outer slashes; "" literal when the pattern has none
 	pathFixed bool     // path matches one string up to case
+	pathLit   string   // that string, when pathFixed
 	name      *matcher
 	// namePrefix and nameSuffix are literal text every name match starts and ends with.
 	namePrefix, nameSuffix []rune
@@ -427,6 +428,9 @@ func (p *rolePattern) disjoint(q *rolePattern) bool {
 	if p.accountsDisjoint(q) || q.accountsDisjoint(p) {
 		return true
 	}
+	if p.pathFixed && q.pathFixed && !strings.EqualFold(p.pathLit, q.pathLit) {
+		return true
+	}
 	return !foldCompatible(p.namePrefix, q.namePrefix, false) || !foldCompatible(p.nameSuffix, q.nameSuffix, true)
 }
 
@@ -600,6 +604,11 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	}
 	p.path = &matcher{}
 	p.pathFixed = pathRe == "" || isLiteralPattern(pathRe)
+	if p.pathFixed && pathRe != "" {
+		pathTree, _ := parsePattern(pathRe)
+		lit, _ := literalAffix(pathTree, false)
+		p.pathLit = string(lit)
+	}
 	if pathRe != "" {
 		if p.path, err = compileFolded("path", pathRe, resource, rc); err != nil {
 			return nil, err

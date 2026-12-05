@@ -213,7 +213,9 @@ func useMappings(c *config.Config, ov overrides, path string) error {
 		return errors.New("-mappings: the base config sets no mappings_file (one set by the S3 overlay cannot be replaced)")
 	}
 	if !strings.Contains(uri, "://") {
-		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return filepath.Clean(f) == filepath.Clean(path) }) {
+		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool {
+			return filepath.Clean(f) == filepath.Clean(path) || filepath.Clean(f) == filepath.Clean(uri)
+		}) {
 			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
 		}
 		ov[filepath.Clean(uri)] = path
