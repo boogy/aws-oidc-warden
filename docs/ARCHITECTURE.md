@@ -324,10 +324,10 @@ No claim is privileged or evaluated in a fixed order: every key under `condition
 
 Both features are opt-in and default to `false`:
 
-| Toggle                  | Off means                                                                                              | On means                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| `tag_auth.enabled`      | Only explicit `role_mappings` authorize                                                                | Role IAM tags authorize roles that **no mapping names** |
-| `cross_account.enabled` | **Every** cross-account operation fails closed — assumption and tag reads, mappings and tag-auth alike | Accounts in `allowed_accounts` are reachable            |
+| Toggle                               | Off means                                                                                              | On means                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `tag_auth.enabled`                   | Only explicit `role_mappings` authorize                                                                | Role IAM tags authorize roles that **no mapping names**              |
+| `cross_account.enabled` (default on) | **Every** cross-account operation fails closed — assumption and tag reads, mappings and tag-auth alike | Accounts in `allowed_accounts` are reachable; any account when empty |
 
 **The one-hop rule.** Every role assumption — same-account or cross-account — goes directly from the hub's own credentials to the target role. The spoke role exists only to read tags, and is never an assume target.
 

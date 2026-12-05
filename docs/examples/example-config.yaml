@@ -352,15 +352,15 @@ tag_auth:
 
 ####################################################################################
 # CROSS-ACCOUNT — docs/examples/cross-account/
-# false blocks every cross-account assume and tag read. Assumes are direct
+# On by default; false blocks every cross-account assume and tag read. Assumes are direct
 # hub -> target; the spoke role is only for tag_auth tag reads.
 ####################################################################################
 cross_account:
-  enabled: false
+  enabled: true
   spoke_role_name: "aow-spoke"
   external_id: "" # hub->spoke trust only
   spoke_session_duration: "15m"
-  allowed_accounts: [] # [] = any account once enabled; set in production
+  allowed_accounts: [] # [] = any account
 
 ####################################################################################
 # JWT VALIDATION MODE — docs/TOKEN_VALIDATION.md#2-validation-modes

@@ -195,6 +195,31 @@ func TestTagAuthPrefixConfusion(t *testing.T) {
 
 // ---------- cross-account / transitive knobs ----------
 
+func TestCrossAccountEnabledByDefault(t *testing.T) {
+	cases := []struct {
+		name, env string
+		want      bool
+	}{
+		{"no cross_account block", "", true},
+		{"env disables it", "false", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Reset()
+			once = sync.Once{}
+			if tc.env != "" {
+				t.Setenv("AOW_CROSS_ACCOUNT_ENABLED", tc.env)
+			}
+			t.Setenv("CONFIG_NAME", "nonexistent-config-file")
+			c := &Config{}
+			require.NoError(t, c.LoadConfig())
+			require.NotNil(t, c.CrossAccount)
+			assert.Equal(t, tc.want, c.CrossAccount.Enabled)
+			assert.Empty(t, c.CrossAccount.AllowedAccounts)
+		})
+	}
+}
+
 func TestTagAuthEnabled_CrossAccountAllowedAccounts_Env(t *testing.T) {
 	viper.Reset()
 	once = sync.Once{}

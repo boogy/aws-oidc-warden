@@ -627,7 +627,7 @@ func (c *Config) LoadConfig() error {
 	viper.SetDefault("cache.max_local_size", cacheMaxLocalSize)
 	viper.SetDefault("tag_auth.enabled", false)
 	viper.SetDefault("tag_auth.tag_prefix", "aow/")
-	viper.SetDefault("cross_account.enabled", false)
+	viper.SetDefault("cross_account.enabled", true)
 	viper.SetDefault("cross_account.spoke_role_name", "aow-spoke")
 	viper.SetDefault("cross_account.spoke_session_duration", "15m")
 	viper.SetDefault("jwt_validation.mode", "self")
@@ -1379,11 +1379,6 @@ func (c *Config) Validate() error {
 			if !accountIDPattern.MatchString(c.CrossAccount.AllowedAccounts[i]) {
 				return fmt.Errorf("cross_account.allowed_accounts entry %q is not a 12-digit AWS account ID", acct)
 			}
-		}
-		if len(c.CrossAccount.AllowedAccounts) == 0 {
-			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
-				"cross_account enabled with empty allowed_accounts; the warden may assume into ANY member account. Populate cross_account.allowed_accounts in production.",
-				slog.String("warning", "cross_account_allowed_accounts_empty"))
 		}
 	}
 

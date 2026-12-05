@@ -2,7 +2,7 @@
 
 Tag-based authorization lets a workload assume an IAM role whose **tags** authorize the request, without listing the role in `role_mappings`. The feature is opt-in (`tag_auth.enabled`, default `false`) and limited to **unmapped roles**: explicit `role_mappings` are evaluated first, and tag-based authorization is consulted only for a role that no `role_mappings` or `role_groups` entry names.
 
-Serving roles from **other AWS accounts** is configured separately via the top-level `cross_account` block. `cross_account.enabled` is a policy gate: `false` (or the block omitted) hard-blocks every cross-account operation — both role assumption and tag reads fail closed. The assume itself is always **direct**, hub → target, one hop, using the warden's own credentials; a convention-named per-account spoke role exists only to read a target role's IAM tags cross-account (`iam:GetRole`), since IAM has no resource-based policies. It works with plain `role_mappings`, with tag-auth, or both — see [Cross-account](#cross-account) and the full worked example in [examples/cross-account/](examples/cross-account/).
+Serving roles from **other AWS accounts** is configured separately via the top-level `cross_account` block. `cross_account.enabled` is a policy gate, on by default: `false` hard-blocks every cross-account operation — both role assumption and tag reads fail closed. The assume itself is always **direct**, hub → target, one hop, using the warden's own credentials; a convention-named per-account spoke role exists only to read a target role's IAM tags cross-account (`iam:GetRole`), since IAM has no resource-based policies. It works with plain `role_mappings`, with tag-auth, or both — see [Cross-account](#cross-account) and the full worked example in [examples/cross-account/](examples/cross-account/).
 
 <!-- prettier-ignore -->
 > [!CAUTION]
@@ -258,7 +258,7 @@ With that config a role tagged `gh/subject` is reachable only by a GitHub token,
 - **`aow/branch` vs `aow/ref`.** `aow/branch` is forgiving (matches the full ref _or_ the short name); `aow/ref` is strict (full ref only). Prefer `aow/ref` when you need an exact ref including tags like `refs/tags/v1.2.3`.
 - **A transient tag read failure is 503, not 403.** Throttling, an AWS server fault, a network error or a timeout answers `503 role_tags_unavailable`; access denied, a missing role or spoke, or an account `cross_account` refuses stays `403 permission_denied`.
 - **Caching.** Spoke credentials are cached until ~5 min before expiry; role tags are cached ~60 s. A tag change can take up to ~60 s to take effect.
-- **`cross_account.enabled` gates everything cross-account.** `false` (or the block omitted) hard-blocks a cross-account tag read with an error — it does not silently deny only that role, it fails the request. With it `true`, a cross-account tag read additionally fails closed if the `aow-spoke` role is missing or untrusted in the target account. The final `AssumeRole` on the target role never uses the spoke — see [Cross-account](#cross-account).
+- **`cross_account.enabled` gates everything cross-account.** It defaults to `true`; `false` hard-blocks a cross-account tag read with an error — it does not silently deny only that role, it fails the request. With it `true`, a cross-account tag read additionally fails closed if the `aow-spoke` role is missing or untrusted in the target account. The final `AssumeRole` on the target role never uses the spoke — see [Cross-account](#cross-account).
 
 ---
 
@@ -268,7 +268,7 @@ Three behaviors are intentional but easy to misjudge. Review them before enablin
 
 1. **Tag-auth never grants a mapped role.** A role named by any `role_mappings` or `role_groups` entry is explicit-only, so tags cannot widen its subject, conditions, session policy or duration limit. Under `idp.only` a tag grant is issued through the IdP like every other role, capped at 1h. See [Precedence](#precedence-mappings--tags-together).
 
-2. **`cross_account.enabled: false` (or omitted) hard-blocks all cross-account use** — both assumes and tag reads fail closed with an error; it is not a silent no-op. Once enabled, an **empty `allowed_accounts` still fails open**: the warden may assume into **any** member account. Config load only logs a warning in that case. Always populate `allowed_accounts` in production. See [Target account allow-list](#target-account-allow-list).
+2. **`cross_account.enabled: false` hard-blocks all cross-account use** — both assumes and tag reads fail closed with an error; it is not a silent no-op. It defaults to `true` with an **empty `allowed_accounts`**, so the warden may assume into **any** account that a mapping or tag grants. Populate `allowed_accounts` to restrict it. See [Target account allow-list](#target-account-allow-list).
 
 3. **Tag-authorized roles receive no session policy.** Session policies come only from `role_mappings`; a role authorized via tags is scoped solely by its own IAM permissions. Keep tag-authorized roles least-privilege at the IAM level — there is no session-policy backstop. A mapping's `max_session_duration` and `session_duration` do not apply either: the limit on this path is 1h.
 
@@ -390,7 +390,7 @@ With `session_tags_transitive: true`, even if the target role chains to another 
 
 ![Target account allow-list gate](img/tag-auth-accounts.svg)
 
-With `cross_account.enabled: true` and no `allowed_accounts` set, the warden may assume roles in **any** AWS account. In production, restrict this to a known set of member accounts with `cross_account.allowed_accounts`.
+By default (`cross_account.enabled: true`, no `allowed_accounts`), the warden may assume roles in **any** AWS account. In production, restrict this to a known set of member accounts with `cross_account.allowed_accounts`.
 
 ```yaml
 cross_account:
@@ -417,7 +417,7 @@ Or as a comma-separated environment variable: `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNT
 
 ![Cross-account hub/spoke flow](img/tag-auth-crossaccount.svg)
 
-Gated by the top-level `cross_account` block. `cross_account.enabled: true` is **required** for any cross-account operation — `false` or the block omitted hard-blocks both role assumption and tag reads with an error. Once enabled, it applies independent of `tag_auth`; explicit `role_mappings` targeting member-account ARNs are gated the same way. A full worked example (config + IAM roles + StackSets template) lives in [examples/cross-account/](examples/cross-account/).
+Gated by the top-level `cross_account` block. `cross_account.enabled: true` (the default) is **required** for any cross-account operation — `false` hard-blocks both role assumption and tag reads with an error. Once enabled, it applies independent of `tag_auth`; explicit `role_mappings` targeting member-account ARNs are gated the same way. A full worked example (config + IAM roles + StackSets template) lives in [examples/cross-account/](examples/cross-account/).
 
 - **Hub** = the account running the warden (Lambda/local). The warden's own credentials are always used for the target assume.
 - **Spoke** = a small role (`cross_account.spoke_role_name`, default `aow-spoke`) deployed once per member account, used **only** for cross-account `iam:GetRole` tag reads (tag-auth). Not needed if you authorize exclusively through `role_mappings`.
