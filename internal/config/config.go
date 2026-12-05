@@ -1438,9 +1438,10 @@ func (c *Config) fragmentSources() []string {
 }
 
 // SameSource reports whether a and b name one file: absolute local paths, or s3 URIs with the same bucket and key.
-func SameSource(a, b string) bool { return sourceKey(a) == sourceKey(b) }
+func SameSource(a, b string) bool { return SourceKey(a) == SourceKey(b) }
 
-func sourceKey(src string) string {
+// SourceKey normalizes a config source so two spellings of one file compare equal.
+func SourceKey(src string) string {
 	if !strings.Contains(src, "://") {
 		if abs, err := filepath.Abs(src); err == nil {
 			return abs

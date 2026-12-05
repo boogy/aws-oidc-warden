@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -52,7 +51,7 @@ func WithLocalRedirect(uri, path string) ProviderOption {
 		if p.localRedirect == nil {
 			p.localRedirect = map[string]string{}
 		}
-		p.localRedirect[filepath.Clean(uri)] = path
+		p.localRedirect[SourceKey(uri)] = path
 	}
 }
 
@@ -500,7 +499,7 @@ func (p *Provider) Stale() (age, limit time.Duration, stale bool) {
 // fetchFragment reads local paths directly and remote URIs through the fragment fetcher.
 func (p *Provider) fetchFragment(ctx context.Context, uri, prevETag, owner string) ([]byte, string, error) {
 	if !isRemoteFragment(uri) {
-		if alt, ok := p.localRedirect[filepath.Clean(uri)]; ok {
+		if alt, ok := p.localRedirect[SourceKey(uri)]; ok {
 			uri = alt
 		}
 		return readLocalFragment(uri, p.base.EffectiveMaxConfigBytes())

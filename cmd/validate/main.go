@@ -130,8 +130,8 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 		return nil, err
 	}
 	if cfg.MappingsFile != "" && !strings.Contains(cfg.MappingsFile, "://") {
-		if _, ok := ov[filepath.Clean(cfg.MappingsFile)]; ok {
-			local.used[filepath.Clean(cfg.MappingsFile)] = true
+		if _, ok := ov[config.SourceKey(cfg.MappingsFile)]; ok {
+			local.used[config.SourceKey(cfg.MappingsFile)] = true
 		}
 	}
 
@@ -218,7 +218,7 @@ func useMappings(c *config.Config, ov overrides, path string) error {
 		}) {
 			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
 		}
-		ov[filepath.Clean(uri)] = path
+		ov[config.SourceKey(uri)] = path
 		return nil
 	}
 	bucket, key, err := handler.ParseS3URI(uri)
