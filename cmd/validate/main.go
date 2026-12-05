@@ -123,12 +123,16 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 	for uri, path := range ov {
 		if !strings.Contains(uri, "://") {
 			opts = append(opts, config.WithLocalRedirect(uri, path))
-			local.used[uri] = true
 		}
 	}
 	cfg, err := handler.CheckConfig(c, local, opts...)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.MappingsFile != "" && !strings.Contains(cfg.MappingsFile, "://") {
+		if _, ok := ov[filepath.Clean(cfg.MappingsFile)]; ok {
+			local.used[filepath.Clean(cfg.MappingsFile)] = true
+		}
 	}
 
 	var unused []string
@@ -211,10 +215,6 @@ func useMappings(c *config.Config, ov overrides, path string) error {
 	if !strings.Contains(uri, "://") {
 		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return filepath.Clean(f) == filepath.Clean(path) }) {
 			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
-		}
-		// env outranks an S3 overlay that moves mappings_file
-		if err := os.Setenv("AOW_MAPPINGS_FILE", uri); err != nil {
-			return fmt.Errorf("-mappings: %w", err)
 		}
 		ov[filepath.Clean(uri)] = path
 		return nil

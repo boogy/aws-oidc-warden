@@ -516,6 +516,8 @@ func TestRunMappingsFlag(t *testing.T) {
 		{name: "local path survives an overlay restating mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: "role_mappings:\n  - subject: \"acme/x\"\n", overlay: "mappings_file: \"/nonexistent/mappings.yaml\"\n", wantErr: "subject and roles are required"},
 		{name: "local pin survives an overlay restating it", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: goodFragment, overlay: pinFor("/nonexistent/mappings.yaml")},
 		{name: "local pin restated by an overlay still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, overlay: pinFor("/nonexistent/mappings.yaml"), wantErr: "failed integrity check"},
+		{name: "local path moved by an overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, overlay: "mappings_file: \"/nonexistent/other.yaml\"\n", wantErr: "/nonexistent/other.yaml"},
+		{name: "local path moved by an overlay to a valid file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, overlay: "mappings_file: \"{dir}/moved.yaml\"\n", wantErr: "override matches no configured source: /nonexistent/mappings.yaml"},
 		{name: "local path survives env and overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, env: true},
 	}
 	for _, tt := range tests {
@@ -539,7 +541,8 @@ func TestRunMappingsFlag(t *testing.T) {
 				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", "role_session_name: \"xy\"\n")
 			}
 			if tt.overlay != "" {
-				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", tt.overlay)
+				writeFile(t, dir, "moved.yaml", goodFragment)
+				ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", strings.ReplaceAll(tt.overlay, "{dir}", dir))
 			}
 			err := useMappings(c, ov, path)
 			if err == nil {
