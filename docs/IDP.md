@@ -302,7 +302,8 @@ Full key reference: [CONFIGURATION.md](CONFIGURATION.md#idp-optional-identity-pr
 
 - `max_session_duration` is set per mapping (or in `role_groups[].defaults`) and applies to every role that mapping grants unless a role [sets its own](CONFIGURATION.md#per-role-settings): 15m to 12h, default `1h`. There is no service-wide ceiling; each role's trust policy and IAM `MaxSessionDuration` are the hard limits.
 - `idp` is base-only: config fragments and the mappings file cannot carry it.
-- A role in another account needs `cross_account.enabled: true` and, that account not in `denied_accounts` and, when `allowed_accounts` is non-empty, listed in it, as for `AssumeRole`; otherwise the request is refused with 403 `permission_denied`. The exchange never uses the spoke role.
+- A role in another account needs `cross_account.enabled: true`, the account not in `denied_accounts` and, when `allowed_accounts` is non-empty, listed in it, as for `AssumeRole`; otherwise the request is refused with 403 `permission_denied`. The exchange never uses the spoke role.
+- A role in another partition than the warden (e.g. `aws-us-gov` from `aws`) is reachable only through the IdP: the exchange uses an STS client in the role's partition, without the hub's endpoint override, FIPS or dual-stack settings. `AssumeRole` refuses it ("role is in another partition; enable the IdP for this role"), and tag-auth never grants it.
 
 ## Session duration
 

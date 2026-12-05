@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
 - `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
-- `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list checked first. A regex that turns case folding off, or a name no role name of at most 64 characters can match, fails to load. Patterns are indexed by account and literal name edge, so load and tag-auth cost stay flat at thousands of patterns.
+- `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list; a pattern no valid role name can match fails to load.
 - `validate -mappings PATH` validates a local copy of the split config's `mappings_file`.
 - `cross_account.denied_accounts` (`AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`) refuses the listed accounts, even with an empty allow-list; an account in both lists fails to load.
 
@@ -27,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A role in another partition than the warden goes through the IdP, with an STS client in that partition that drops the hub's endpoint override, FIPS and dual-stack settings. It needs `cross_account` enabled and the account allowed; an empty `allowed_accounts` admits any account in any partition. `AssumeRole` refuses it with reason "role is in another partition; enable the IdP for this role", and tag-auth denies it without a `lookup_failure` warning.
+- A role in another partition than the warden is minted through the IdP with an STS client in that partition; `AssumeRole` refuses it, and it needs `cross_account` to allow the account.
 - Cross-account tag-auth for a warden outside the `aws` partition assumes the spoke role in its own partition, not `arn:aws`.
 - A spoke tag read refused for a disallowed account returns the account-not-allowed error, not a generic lookup failure.
 - A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
