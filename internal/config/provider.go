@@ -499,8 +499,10 @@ func (p *Provider) Stale() (age, limit time.Duration, stale bool) {
 // fetchFragment reads local paths directly and remote URIs through the fragment fetcher.
 func (p *Provider) fetchFragment(ctx context.Context, uri, prevETag, owner string) ([]byte, string, error) {
 	if !isRemoteFragment(uri) {
-		if alt, ok := p.localRedirect[SourceKey(uri)]; ok {
-			uri = alt
+		if p.localRedirect != nil {
+			if alt, ok := p.localRedirect[SourceKey(uri)]; ok {
+				uri = alt
+			}
 		}
 		return readLocalFragment(uri, p.base.EffectiveMaxConfigBytes())
 	}
