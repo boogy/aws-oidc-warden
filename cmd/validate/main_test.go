@@ -514,6 +514,8 @@ func TestRunMappingsFlag(t *testing.T) {
 		{name: "local path also a fragment under another spelling", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listedAs: "./mappings.yaml", wantErr: "-mappings: "},
 		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
 		{name: "local path survives an overlay restating mappings_file", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: "role_mappings:\n  - subject: \"acme/x\"\n", overlay: "mappings_file: \"/nonexistent/mappings.yaml\"\n", wantErr: "subject and roles are required"},
+		{name: "local pin survives an overlay restating it", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: goodFragment, overlay: pinFor("/nonexistent/mappings.yaml")},
+		{name: "local pin restated by an overlay still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, overlay: pinFor("/nonexistent/mappings.yaml"), wantErr: "failed integrity check"},
 		{name: "local path survives env and overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, env: true},
 	}
 	for _, tt := range tests {

@@ -119,7 +119,14 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 	}
 
 	local := &localSources{AwsConsumerInterface: consumer, files: ov, dir: dir, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}}
-	cfg, err := handler.CheckConfig(c, local)
+	var opts []config.ProviderOption
+	for uri, path := range ov {
+		if !strings.Contains(uri, "://") {
+			opts = append(opts, config.WithLocalRedirect(uri, path))
+			local.used[uri] = true
+		}
+	}
+	cfg, err := handler.CheckConfig(c, local, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +202,7 @@ func (l *localSources) GetS3Object(ctx context.Context, bucket, key string) (io.
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
-// useMappings validates path in place of c's mappings_file: an s3:// source gets an override, a local one is repointed with its pin.
+// useMappings validates path in place of c's mappings_file: an s3:// source gets an override, a local one a read redirect.
 func useMappings(c *config.Config, ov overrides, path string) error {
 	uri := c.MappingsFile
 	if uri == "" {
@@ -205,16 +212,11 @@ func useMappings(c *config.Config, ov overrides, path string) error {
 		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return filepath.Clean(f) == filepath.Clean(path) }) {
 			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
 		}
-		c.MappingsFile = path
-		// env outranks an S3 overlay that restates mappings_file
-		if err := os.Setenv("AOW_MAPPINGS_FILE", path); err != nil {
+		// env outranks an S3 overlay that moves mappings_file
+		if err := os.Setenv("AOW_MAPPINGS_FILE", uri); err != nil {
 			return fmt.Errorf("-mappings: %w", err)
 		}
-		for i := range c.ConfigFragmentChecksums {
-			if c.ConfigFragmentChecksums[i].URI == uri {
-				c.ConfigFragmentChecksums[i].URI = path
-			}
-		}
+		ov[filepath.Clean(uri)] = path
 		return nil
 	}
 	bucket, key, err := handler.ParseS3URI(uri)
