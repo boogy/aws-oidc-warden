@@ -116,7 +116,7 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 		return nil, nil
 	}
 	if !accountAllowed(cfg, account, hub) {
-		return nil, fmt.Errorf("target account %s is not in cross_account.allowed_accounts", account)
+		return nil, fmt.Errorf("%w: %s", ErrAccountNotAllowed, account)
 	}
 
 	key := spokeCacheKey(partition, account, cfg.CrossAccount)

@@ -735,7 +735,7 @@ func TestSpokeCredsFor_BlockedAccount(t *testing.T) {
 	cBlocked := NewAwsConsumer(cfg)
 	cBlocked.AWS = mBlocked
 	creds, err = cBlocked.spokeCredsFor(context.Background(), "aws", "222222222222")
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	assert.Nil(t, creds)
 
 	// Allowed member proceeds to assume the spoke role.

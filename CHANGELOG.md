@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A role in another partition than the warden goes through the IdP, with an STS client in that partition that drops the hub's endpoint override, FIPS and dual-stack settings. It needs `cross_account` enabled and the account allowed; an empty `allowed_accounts` admits any account in any partition. `AssumeRole` refuses it with reason "role is in another partition; enable the IdP for this role", and tag-auth denies it without a `lookup_failure` warning.
 - Cross-account tag-auth for a warden outside the `aws` partition assumes the spoke role in its own partition, not `arn:aws`.
+- A spoke tag read refused for a disallowed account returns the account-not-allowed error, not a generic lookup failure.
 - A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
 
 ### Security
