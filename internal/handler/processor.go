@@ -90,18 +90,11 @@ func (r *RequestProcessor) refuse(ctx context.Context, o *authzOutcome, stage, r
 	return r.deny(ctx, o, msg, ret)
 }
 
-// authorizeRequest runs refresh, extraction, account check and authorization; it records the deny itself on failure.
+// authorizeRequest runs role parsing, refresh, extraction, account check and authorization; it records the deny itself on failure.
 func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *RequestData, input validator.ExtractionInput, requestID string, log *slog.Logger) (*authzOutcome, error) {
 	startTime, _ := ctx.Value(StartTimeContextKey).(time.Time)
 
-	r.provider.RefreshIfDue(ctx)
-	cfg := r.provider.Get()
-
-	// One config generation for both extraction and authorization.
-	input.Config = cfg
-
 	jwtMode := inputMode(input)
-	logevent.Debug(ctx, log, logevent.TokenExtract, "extracting claims", slog.String("jwtMode", jwtMode))
 
 	rec := &auditRecord{
 		RequestID:     requestID,
@@ -120,8 +113,20 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		return time.Since(startTime).Milliseconds()
 	}
 
-	o := &authzOutcome{cfg: cfg, rec: rec, log: log, elapsed: elapsed}
+	o := &authzOutcome{cfg: r.provider.Get(), rec: rec, log: log, elapsed: elapsed}
 
+	roleRef, rerr := requestData.roleRef()
+	if rerr != nil {
+		rec.preAuth = true
+		return nil, r.refuse(ctx, o, "request", "requested role is not a valid IAM role ARN", "Invalid role", rerr)
+	}
+
+	r.provider.RefreshIfDue(ctx)
+	cfg := r.provider.Get()
+	// One config generation for both extraction and authorization.
+	input.Config, o.cfg = cfg, cfg
+
+	logevent.Debug(ctx, log, logevent.TokenExtract, "extracting claims", slog.String("jwtMode", jwtMode))
 	claims, err := r.extractor.Extract(ctx, input)
 	if err != nil {
 		rec.setErrorReason("extract", err)
@@ -155,10 +160,6 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	requestedRole := requestData.Role
 
 	rec.setIdentity(cfg, claims)
-	roleRef, rerr := requestData.roleRef()
-	if rerr != nil {
-		return nil, r.refuse(ctx, o, "request", "requested role is not a valid IAM role ARN", "Invalid role", rerr)
-	}
 
 	if cfg.LogClaimValues {
 		reqAttrs := []any{slog.String("roleArn", requestedRole)}

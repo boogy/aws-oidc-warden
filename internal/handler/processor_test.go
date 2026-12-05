@@ -128,7 +128,7 @@ func TestProcessRequest_TokenValidationErrorIsSentinel(t *testing.T) {
 
 	_, err := proc.ProcessRequest(
 		context.Background(),
-		&handler.RequestData{Token: "t", Role: "r"},
+		&handler.RequestData{Token: "t", Role: testRoleARN},
 		validator.ExtractionInput{Token: "t"},
 		"req-id",
 		slog.Default(),
