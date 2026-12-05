@@ -1324,7 +1324,9 @@ func (c *Config) Validate() error {
 		m.grantedKeys = make(map[string]struct{}, len(m.grantedRoles))
 		for _, role := range m.grantedRoles {
 			c.mappedRoles[mappedRoleKey(role)] = struct{}{}
-			m.grantedKeys[roleIdentityKey(role)] = struct{}{}
+			if _, ok := parseRoleRef(role); ok {
+				m.grantedKeys[roleIdentityKey(role)] = struct{}{}
+			}
 		}
 		for _, p := range m.rolePatterns {
 			key := p.label + "\x00" + strings.Join(p.accountKeys(), ",")
