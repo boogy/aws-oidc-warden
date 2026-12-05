@@ -547,6 +547,9 @@ func literalTree(re *syntax.Regexp) bool {
 
 // parseRolePattern compiles a role_pattern and its optional allowed_accounts.
 func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePattern, error) {
+	if strings.ContainsFunc(pattern, unicode.IsControl) {
+		return nil, fmt.Errorf("role_pattern %q must not contain control characters", pattern)
+	}
 	rest, ok := strings.CutPrefix(pattern, "arn:")
 	if !ok {
 		return nil, errors.New("role_pattern must start with arn:<partition>:iam:: and name a role")

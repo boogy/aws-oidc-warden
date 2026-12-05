@@ -343,6 +343,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"regex partition", `- role_pattern: 'arn:aws.*:iam::\d{12}:role/ci-.+'`, "partition"},
 		{"unofficial partition", `- role_pattern: 'arn:aws-iso-z:iam::\d{12}:role/ci-.+'`, "partition"},
 		{"not iam", `- role_pattern: 'arn:aws:sts::\d{12}:role/ci-.+'`, "iam::"},
+		{"control character", `- role_pattern: "arn:aws:iam::\\d{12}:role/ci-.+|\0x"`, "control characters"},
 		{"empty path", `- role_pattern: 'arn:aws:iam::\d{12}:role//ci-.+'`, "path must not be empty"},
 		{"path with leading slash", `- role_pattern: 'arn:aws:iam::\d{12}:role//ci/deploy-.+'`, "start or end with /"},
 		{"path with trailing slash", `- role_pattern: 'arn:aws:iam::\d{12}:role/team//deploy-.+'`, "start or end with /"},
