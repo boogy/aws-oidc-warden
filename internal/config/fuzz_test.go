@@ -100,7 +100,7 @@ func FuzzLiteralEdgeComesFromLiterals(f *testing.F) {
 }
 
 func FuzzLiteralAffixIsShared(f *testing.F) {
-	for _, s := range [][2]string{{"ci-.+", "CI-ab"}, {".*-deployer", "x-Deployer"}, {"(ab|ac)d", "acd"}, {"x(?:yz)?w", "xw"}, {"a(b)c.*", "abcz"}, {"a.*bc", "azbc"}, {"(build|deploy)-.+", "Deploy-x"}, {".+-(api|web)", "x-WEB"}} {
+	for _, s := range [][2]string{{"ci-.+", "CI-ab"}, {".*-deployer", "x-Deployer"}, {"(ab|ac)d", "acd"}, {"x(?:yz)?w", "xw"}, {"a(b)c.*", "abcz"}, {"a.*bc", "azbc"}, {"(build|deploy)-.+", "Deploy-x"}, {".+-(api|web)", "x-WEB"}, {"(?:ci-)+x", "ci-CI-x"}, {".*(?:-run)+", "a-run-RUN"}, {"(?:a|b)+c", "bac"}} {
 		f.Add(s[0], s[1])
 	}
 	f.Fuzz(func(t *testing.T, pattern, s string) {

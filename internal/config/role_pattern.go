@@ -195,6 +195,9 @@ func literalAffix(re *syntax.Regexp, suffix bool) ([]rune, bool) {
 		return nil, true
 	case syntax.OpCapture:
 		return literalAffix(re.Sub[0], suffix)
+	case syntax.OpPlus:
+		a, _ := literalAffix(re.Sub[0], suffix)
+		return a, false
 	case syntax.OpConcat:
 		var out []rune
 		for i := range re.Sub {
@@ -281,7 +284,7 @@ func literalAffixes(re *syntax.Regexp, suffix bool) [][]rune {
 		return [][]rune{a}
 	}
 	switch re.Op {
-	case syntax.OpCapture:
+	case syntax.OpCapture, syntax.OpPlus:
 		return literalAffixes(re.Sub[0], suffix)
 	case syntax.OpConcat:
 		for i := range re.Sub {

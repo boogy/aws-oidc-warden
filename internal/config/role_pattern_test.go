@@ -401,6 +401,9 @@ func TestRolePatternObjectBesideDisjointPatternLoads(t *testing.T) {
 		{"different prefixes", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
       - role_pattern: 'arn:aws:iam::\d{12}:role/app-.+'
         max_session_duration: 30m`},
+		{"different repeated prefixes", `- role_pattern: 'arn:aws:iam::\d{12}:role/(?:ci-)+.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/(?:app-)+.+'
+        max_session_duration: 30m`},
 		{"different suffixes", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-deployer'
       - role_pattern: 'arn:aws:iam::\d{12}:role/.*-reader'
         max_session_duration: 30m`},
