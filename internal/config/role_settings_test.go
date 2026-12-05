@@ -579,6 +579,8 @@ func TestShadowedRoleGrantWarnings(t *testing.T) {
 		{"unscoped distinct literal", grant("acme/api", "") + grant("acme/app", policy), nil},
 		{"unscoped pattern grant outranks scoped literal", pattern("acme/.*", "") + grant("acme/app", policy), []string{shadowed, unscoped}},
 		{"literal grant outranks a later pattern role object", grant("acme/app", "") + pattern("acme/.*", max30), []string{shadowed}},
+		{"unscoped literal under another path outranks a scoped pattern", strings.Replace(grant("acme/.*", ""), "role/Audit", "role/ci/Audit", 1) + pattern("acme/app", policy), []string{shadowed, unscoped}},
+		{"literal under another path outranks a pattern role object", strings.Replace(grant("acme/app", ""), "role/Audit", "role/ci/Audit", 1) + pattern("acme/.*", max30), []string{shadowed}},
 		{"same pattern unscoped first", pattern("acme/.*", "") + pattern("acme/app", policy), []string{shadowed, unscoped}},
 		{"same pattern with disjoint allowed_accounts", inAccount("acme/.*", "111111111111", "") + inAccount("acme/.*", "222222222222", policy), nil},
 		{"same pattern with the same allowed_accounts", inAccount("acme/.*", "111111111111", "") + inAccount("acme/.*", "111111111111", policy), []string{shadowed, unscoped}},

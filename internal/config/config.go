@@ -1699,7 +1699,7 @@ func warnRoleARNAliases(effective []*RoleMapping, covered map[issuerPattern][]li
 		}
 		issuer, _, _ := strings.Cut(key, "\x00")
 		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
-			"one IAM role is granted under several ARN spellings; each is a separate grant with its own settings",
+			"one IAM role is granted under several ARN spellings; a matching role_pattern makes the earliest grant decide its settings",
 			slog.String("warning", "role_arn_alias"),
 			slog.String("issuer", issuer),
 			slog.Any("roleArns", utils.SortedKeys(spellings[key])))
@@ -1765,7 +1765,7 @@ func warnShadowedRoleGrants(effective []*RoleMapping, covered map[issuerPattern]
 		added := make(map[string]bool)
 		for _, p := range m.rolePatterns {
 			for _, l := range covered[issuerPattern{m.Issuer, p}] {
-				if _, dup := own[l.role]; !dup && !added[l.role] && p.path.match(l.ref.path) {
+				if _, dup := own[l.role]; !dup && !added[l.role] {
 					added[l.role] = true
 					key := m.Issuer + "\x00" + l.role
 					grants[key] = append(grants[key], m)
