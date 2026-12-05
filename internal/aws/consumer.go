@@ -453,8 +453,7 @@ func (a *AwsConsumer) IsTargetAccountAllowed(ctx context.Context, roleArn string
 		return false, err
 	}
 	if utils.ARNPartition(roleArn) != hubPartition {
-		cfg := a.cfg()
-		return crossAccountOn(cfg) && len(cfg.CrossAccount.AllowedAccounts) > 0 && accountListed(cfg, account), nil
+		return crossAccountOn(a.cfg()) && accountListed(a.cfg(), account), nil
 	}
 	return targetAllowed(a.cfg(), account, hub), nil
 }

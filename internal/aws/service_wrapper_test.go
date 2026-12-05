@@ -812,7 +812,6 @@ func TestGetRoleTagsReachesOnlyTheHubPartition(t *testing.T) {
 			}
 
 			c := newTagAuthConsumer(m)
-			c.cfg().CrossAccount.AllowedAccounts = []string{"222222222222"}
 			_, err := c.GetRoleTags(context.Background(), "arn:"+tc.role+":iam::222222222222:role/app")
 			if tc.hub == tc.role {
 				require.NoError(t, err)
