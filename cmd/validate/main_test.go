@@ -499,6 +499,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		mappings string
 		override bool
 		listed   bool
+		listedAs string
 		env      bool
 		wantErr  string
 	}{
@@ -509,6 +510,7 @@ func TestRunMappingsFlag(t *testing.T) {
 		{name: "local pin follows the path", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: goodFragment},
 		{name: "local pin still applies", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n" + pinFor("/nonexistent/mappings.yaml"), mappings: edited, wantErr: "failed integrity check"},
 		{name: "local path also a fragment", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listed: true, wantErr: "-mappings: "},
+		{name: "local path also a fragment under another spelling", service: "mappings_file: \"/nonexistent/mappings.yaml\"\n", mappings: goodFragment, listedAs: "./mappings.yaml", wantErr: "-mappings: "},
 		{name: "no mappings_file", mappings: goodFragment, wantErr: "sets no mappings_file"},
 		{name: "local path survives env and overlay", service: "mappings_file: \"/nonexistent/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n", mappings: goodFragment, env: true},
 	}
@@ -523,6 +525,9 @@ func TestRunMappingsFlag(t *testing.T) {
 			path := writeFile(t, dir, "mappings.yaml", tt.mappings)
 			if tt.listed {
 				c.ConfigFragments = append(c.ConfigFragments, path)
+			}
+			if tt.listedAs != "" {
+				c.ConfigFragments = append(c.ConfigFragments, filepath.Join(dir, ".")+"/"+tt.listedAs)
 			}
 			if tt.env {
 				t.Setenv("AOW_MAPPINGS_FILE", "/nonexistent/mappings.yaml")

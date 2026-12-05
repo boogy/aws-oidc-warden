@@ -202,7 +202,7 @@ func useMappings(c *config.Config, ov overrides, path string) error {
 		return errors.New("-mappings: the service config sets no mappings_file")
 	}
 	if !strings.Contains(uri, "://") {
-		if slices.Contains(c.ConfigFragments, path) {
+		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return filepath.Clean(f) == filepath.Clean(path) }) {
 			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
 		}
 		c.MappingsFile = path
