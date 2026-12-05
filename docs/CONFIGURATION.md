@@ -648,7 +648,7 @@ Enabled by default, and a **policy gate**: `false` hard-blocks every cross-accou
 | `AOW_CROSS_ACCOUNT_EXTERNAL_ID`            | `cross_account.external_id`            | Optional external ID for the hub→spoke trust; never sent on the hub→target assume                                                                            |             |
 | `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION` | `cross_account.spoke_session_duration` | Hub→spoke session length; capped at `1h` (the spoke hop is a chained session, which AWS limits to 1 h)                                                       | `15m`       |
 | `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS`       | `cross_account.allowed_accounts`       | Comma-separated member account IDs allowed as assume targets (must be 12 digits; hub always allowed; empty = any account in any partition)                   | (empty)     |
-| `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`        | `cross_account.denied_accounts`        | Comma-separated account IDs never assumed into, even with an empty allow-list (12 digits; never the hub; not also allowed)                                     | (empty)     |
+| `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`        | `cross_account.denied_accounts`        | Comma-separated account IDs never assumed into, even with an empty allow-list (12 digits; never the hub; not also allowed)                                   | (empty)     |
 
 ### IdP Settings
 
