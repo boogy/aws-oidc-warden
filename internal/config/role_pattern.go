@@ -478,7 +478,7 @@ var foldingRunes = sync.OnceValue(func() []rune {
 	return rs
 })
 
-// classFoldClosed reports whether the class holds the case fold of every rune it holds; checking each in-class rune's next fold suffices since fold orbits are cycles.
+// classFoldClosed reports whether the class holds the case fold of every rune it holds.
 func classFoldClosed(ranges []rune) bool {
 	fr := foldingRunes()
 	for i := 0; i+1 < len(ranges); i += 2 {
