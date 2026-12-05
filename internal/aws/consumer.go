@@ -105,9 +105,12 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 	if cfg == nil || cfg.CrossAccount == nil || !cfg.CrossAccount.Enabled {
 		return nil, nil
 	}
-	hub, err := a.AWS.GetCallerAccount(ctx)
+	hubPartition, hub, err := a.hubIdentity(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("resolve hub account: %w", err)
+		return nil, err
+	}
+	if partition != hubPartition {
+		return nil, fmt.Errorf("%w: hub credentials cannot reach partition %s from %s", ErrAccountNotAllowed, partition, hubPartition)
 	}
 	if account == hub {
 		return nil, nil
@@ -306,6 +309,13 @@ func (a *AwsConsumer) AssumeRole(ctx context.Context, roleArn, sessionName strin
 	if err != nil {
 		return nil, fmt.Errorf("resolve caller identity: %w", err)
 	}
+	hubPartition, err := a.AWS.GetCallerPartition(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolve hub partition: %w", err)
+	}
+	if partition := utils.ARNPartition(roleArn); partition != hubPartition {
+		return nil, fmt.Errorf("%w: %s is in partition %s; hub credentials reach only %s, so enable the IdP for this role", ErrAccountNotAllowed, roleArn, partition, hubPartition)
+	}
 
 	if !targetAllowed(a.cfg(), account, hub) {
 		return nil, fmt.Errorf("%w: %s", ErrAccountNotAllowed, roleArn)
@@ -423,14 +433,13 @@ func accountAllowed(cfg *gtvcfg.Config, account, hub string) bool {
 	if cfg == nil {
 		return true
 	}
-	if account == hub {
-		return true
-	}
+	return account == hub || accountListed(cfg, account)
+}
+
+// accountListed reports whether the cross_account allow-list admits account; an empty list admits any.
+func accountListed(cfg *gtvcfg.Config, account string) bool {
 	ca := cfg.CrossAccount
-	if ca == nil || len(ca.AllowedAccounts) == 0 {
-		return true
-	}
-	return slices.Contains(ca.AllowedAccounts, account)
+	return ca == nil || len(ca.AllowedAccounts) == 0 || slices.Contains(ca.AllowedAccounts, account)
 }
 
 // IsTargetAccountAllowed reports whether roleArn's account passes the cross_account rule.
@@ -439,16 +448,34 @@ func (a *AwsConsumer) IsTargetAccountAllowed(ctx context.Context, roleArn string
 	if err != nil {
 		return false, err
 	}
-	hub, err := a.AWS.GetCallerAccount(ctx)
+	hubPartition, hub, err := a.hubIdentity(ctx)
 	if err != nil {
-		return false, fmt.Errorf("resolve hub account: %w", err)
+		return false, err
+	}
+	if utils.ARNPartition(roleArn) != hubPartition {
+		return crossAccountOn(a.cfg()) && accountListed(a.cfg(), account), nil
 	}
 	return targetAllowed(a.cfg(), account, hub), nil
 }
 
+// hubIdentity returns the partition and account of the warden's own credentials.
+func (a *AwsConsumer) hubIdentity(ctx context.Context) (partition, account string, err error) {
+	if account, err = a.AWS.GetCallerAccount(ctx); err != nil {
+		return "", "", fmt.Errorf("resolve hub account: %w", err)
+	}
+	if partition, err = a.AWS.GetCallerPartition(ctx); err != nil {
+		return "", "", fmt.Errorf("resolve hub partition: %w", err)
+	}
+	return partition, account, nil
+}
+
+func crossAccountOn(cfg *gtvcfg.Config) bool {
+	return cfg != nil && cfg.CrossAccount != nil && cfg.CrossAccount.Enabled
+}
+
 // targetAllowed is the cross_account rule: disabled means hub-only.
 func targetAllowed(cfg *gtvcfg.Config, account, hub string) bool {
-	if cfg == nil || cfg.CrossAccount == nil || !cfg.CrossAccount.Enabled {
+	if !crossAccountOn(cfg) {
 		return account == hub
 	}
 	return accountAllowed(cfg, account, hub)

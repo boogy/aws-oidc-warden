@@ -4,6 +4,7 @@ package aws
 // keying that decides when a client or object may be reused.
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ import (
 // MockAwsServiceWrapper implements AwsServiceWrapperInterface for testing
 type MockAwsServiceWrapper struct {
 	mock.Mock
+	partition string // hub partition; empty means aws
 }
 
 func (m *MockAwsServiceWrapper) GetS3Object(ctx context.Context, bucket, key string, maxBytes int) (io.ReadCloser, error) {
@@ -76,6 +78,10 @@ func (m *MockAwsServiceWrapper) GetRole(ctx context.Context, input *iam.GetRoleI
 func (m *MockAwsServiceWrapper) GetCallerAccount(ctx context.Context) (string, error) {
 	args := m.Called(ctx)
 	return args.String(0), args.Error(1)
+}
+
+func (m *MockAwsServiceWrapper) GetCallerPartition(context.Context) (string, error) {
+	return cmp.Or(m.partition, "aws"), nil
 }
 
 func (m *MockAwsServiceWrapper) GetCallerIdentityInfo(ctx context.Context) (string, bool, error) {
@@ -786,46 +792,42 @@ func TestGetS3Object_EmptyObjectReadsEmpty(t *testing.T) {
 	assert.Empty(t, data)
 }
 
-func TestGetRoleTagsAssumesSpokeInRolePartition(t *testing.T) {
-	for _, partition := range []string{"aws", "aws-us-gov", "aws-cn"} {
-		t.Run(partition, func(t *testing.T) {
-			m := new(MockAwsServiceWrapper)
+func TestGetRoleTagsReachesOnlyTheHubPartition(t *testing.T) {
+	cases := []struct{ hub, role string }{
+		{"aws", "aws"}, {"aws-us-gov", "aws-us-gov"}, {"aws", "aws-us-gov"}, {"aws", "aws-cn"}, {"aws-us-gov", "aws"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.hub+"->"+tc.role, func(t *testing.T) {
+			m := &MockAwsServiceWrapper{partition: tc.hub}
 			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
-			exp := time.Now().Add(time.Hour)
-			m.On("AssumeRole", mock.Anything, mock.MatchedBy(func(in *sts.AssumeRoleInput) bool {
-				return *in.RoleArn == "arn:"+partition+":iam::222222222222:role/aow-spoke"
-			})).Return(&sts.AssumeRoleOutput{Credentials: &ststypes.Credentials{
-				AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"),
-				SessionToken: aws.String("ST"), Expiration: &exp,
-			}}, nil).Once()
-			m.On("GetRoleAs", mock.Anything, mock.Anything, mock.Anything).Return(&iam.GetRoleOutput{Role: &iamtypes.Role{}}, nil).Once()
+			if tc.hub == tc.role {
+				exp := time.Now().Add(time.Hour)
+				m.On("AssumeRole", mock.Anything, mock.MatchedBy(func(in *sts.AssumeRoleInput) bool {
+					return *in.RoleArn == "arn:"+tc.role+":iam::222222222222:role/aow-spoke"
+				})).Return(&sts.AssumeRoleOutput{Credentials: &ststypes.Credentials{
+					AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"),
+					SessionToken: aws.String("ST"), Expiration: &exp,
+				}}, nil).Once()
+				m.On("GetRoleAs", mock.Anything, mock.Anything, mock.Anything).Return(&iam.GetRoleOutput{Role: &iamtypes.Role{}}, nil).Once()
+			}
 
 			c := newTagAuthConsumer(m)
-			_, err := c.GetRoleTags(context.Background(), "arn:"+partition+":iam::222222222222:role/app")
-			require.NoError(t, err)
+			_, err := c.GetRoleTags(context.Background(), "arn:"+tc.role+":iam::222222222222:role/app")
+			if tc.hub == tc.role {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrAccountNotAllowed)
+			}
 			m.AssertExpectations(t)
 		})
 	}
 }
 
-func TestSpokeCacheKeepsEachPartitionApart(t *testing.T) {
+func TestSpokeCredsHubShortcutStaysInHubPartition(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
-	exp := time.Now().Add(time.Hour)
-	for _, partition := range []string{"aws", "aws-us-gov"} {
-		m.On("AssumeRole", mock.Anything, mock.MatchedBy(func(in *sts.AssumeRoleInput) bool {
-			return *in.RoleArn == "arn:"+partition+":iam::222222222222:role/aow-spoke"
-		})).Return(&sts.AssumeRoleOutput{Credentials: &ststypes.Credentials{
-			AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"),
-			SessionToken: aws.String("ST"), Expiration: &exp,
-		}}, nil).Once()
-	}
 	c := newTagAuthConsumer(m)
-	for range 2 {
-		for _, partition := range []string{"aws", "aws-us-gov"} {
-			_, err := c.spokeCredsFor(context.Background(), partition, "222222222222")
-			require.NoError(t, err)
-		}
-	}
-	m.AssertExpectations(t)
+	creds, err := c.spokeCredsFor(context.Background(), "aws-us-gov", "111111111111")
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	assert.Nil(t, creds)
 }

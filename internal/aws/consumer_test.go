@@ -1315,3 +1315,50 @@ func TestCrossAccountChecksUseOneConfigSnapshot(t *testing.T) {
 		})
 	}
 }
+
+func TestAssumeRoleRefusesAnotherPartition(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	m.On("GetCallerIdentityInfo", mock.Anything).Return("111111111111", false, nil)
+	c := newTagAuthConsumer(m)
+	_, err := c.AssumeRole(context.Background(), "arn:aws-cn:iam::111111111111:role/app", "sess", nil, nil, nil)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	m.AssertNotCalled(t, "AssumeRole", mock.Anything, mock.Anything)
+}
+
+func TestIsTargetAccountAllowedAnotherPartition(t *testing.T) {
+	cases := []struct {
+		name    string
+		enabled bool
+		allowed []string
+		account string
+		want    bool
+	}{
+		{"cross-account disabled, hub account number", false, nil, "111111111111", false},
+		{"cross-account disabled", false, nil, "222222222222", false},
+		{"listed", true, []string{"222222222222"}, "222222222222", true},
+		{"not listed", true, []string{"333333333333"}, "222222222222", false},
+		{"hub account number not listed", true, []string{"222222222222"}, "111111111111", false},
+		{"empty list admits any", true, nil, "222222222222", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := new(MockAwsServiceWrapper)
+			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+			c := consumerWithAllowed(m, tc.allowed)
+			c.cfg().CrossAccount.Enabled = tc.enabled
+			ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws-us-gov:iam::"+tc.account+":role/app")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, ok)
+		})
+	}
+}
+
+func TestGetRoleTagsCrossAccountDisabledRefusesHubAccountInAnotherPartition(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+	c := NewAwsConsumer(&gtvcfg.Config{TagAuth: &gtvcfg.TagAuth{Enabled: true, TagPrefix: "aow/"}})
+	c.AWS = m
+	_, err := c.GetRoleTags(context.Background(), "arn:aws-us-gov:iam::111111111111:role/app")
+	require.Error(t, err)
+	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
+}

@@ -272,3 +272,49 @@ func TestProductionSTSClientIsUnsigned(t *testing.T) {
 		})
 	}
 }
+
+func TestSTSForRolePicksPartitionClient(t *testing.T) {
+	w := &AwsServiceWrapper{stsClient: sts.New(sts.Options{Region: "us-east-1"}), getCallerIdentityFn: hubIdentity}
+
+	hub, err := w.stsForRole(context.Background(), testRoleARN)
+	require.NoError(t, err)
+	assert.Same(t, w.stsClient, hub)
+
+	gov, err := w.stsForRole(context.Background(), "arn:aws-us-gov:iam::222222222222:role/app")
+	require.NoError(t, err)
+	assert.Equal(t, "us-gov-west-1", gov.Options().Region)
+	again, err := w.stsForRole(context.Background(), "arn:aws-us-gov:iam::333333333333:role/app")
+	require.NoError(t, err)
+	assert.Same(t, gov, again)
+
+	_, err = w.stsForRole(context.Background(), "arn:aws-bogus:iam::222222222222:role/app")
+	require.Error(t, err)
+}
+
+func TestPartitionRegionsCoverEveryPartition(t *testing.T) {
+	for _, p := range gtvcfg.Partitions() {
+		assert.NotEmpty(t, partitionRegions[p], p)
+	}
+}
+
+func TestAssumeRoleWithWebIdentityCrossPartition(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		assert.Empty(t, r.Header.Get("Authorization"))
+		xmlHandler(webIdentityOK)(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	w := &AwsServiceWrapper{
+		defaultTimeout:      5 * time.Second,
+		cfg:                 aws.Config{BaseEndpoint: aws.String(srv.URL), Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE", "secret", "tok")},
+		stsClient:           sts.New(sts.Options{Region: "us-east-1", BaseEndpoint: aws.String("http://127.0.0.1:1")}),
+		getCallerIdentityFn: hubIdentity,
+	}
+	c := NewAwsConsumer(&gtvcfg.Config{CrossAccount: &gtvcfg.CrossAccount{Enabled: true, AllowedAccounts: []string{"222222222222"}}})
+	c.AWS = w
+	creds, err := c.AssumeRoleWithWebIdentity(context.Background(), "arn:aws-us-gov:iam::222222222222:role/app", "sess", "tok", nil, 3600)
+	require.NoError(t, err)
+	assert.Equal(t, "AKIAEXAMPLE", aws.ToString(creds.AccessKeyId))
+	assert.Equal(t, int32(1), hits.Load())
+}

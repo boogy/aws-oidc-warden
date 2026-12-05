@@ -1056,7 +1056,8 @@ func (f *stsFake) GetRole(context.Context, *iam.GetRoleInput) (*iam.GetRoleOutpu
 func (f *stsFake) GetRoleAs(context.Context, *iam.GetRoleInput, aws.CredentialsProvider) (*iam.GetRoleOutput, error) {
 	return &iam.GetRoleOutput{}, nil
 }
-func (f *stsFake) GetCallerAccount(context.Context) (string, error) { return "123456789012", nil }
+func (f *stsFake) GetCallerAccount(context.Context) (string, error)   { return "123456789012", nil }
+func (f *stsFake) GetCallerPartition(context.Context) (string, error) { return "aws", nil }
 func (f *stsFake) GetCallerIdentityInfo(context.Context) (string, bool, error) {
 	return "123456789012", false, nil
 }

@@ -29,6 +29,8 @@ type gatedSTS struct {
 
 func (g *gatedSTS) GetCallerAccount(context.Context) (string, error) { return "111111111111", nil }
 
+func (g *gatedSTS) GetCallerPartition(context.Context) (string, error) { return "aws", nil }
+
 func (g *gatedSTS) AssumeRole(_ context.Context, in *sts.AssumeRoleInput) (*sts.AssumeRoleOutput, error) {
 	g.calls.Add(1)
 	if g.gated != "" && strings.Contains(*in.RoleArn, ":"+g.gated+":") {
