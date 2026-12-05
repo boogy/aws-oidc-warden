@@ -223,9 +223,10 @@ func FuzzTagAuthMayGrantMappedRole(f *testing.F) {
 		if err != nil {
 			return
 		}
-		mapped := account == "123456789012" && strings.ToLower(name) == "name"
-		if cfg.TagAuthMayGrant(role) == mapped {
-			t.Fatalf("TagAuthMayGrant(%q) = %v for account %q name %q", role, !mapped, account, name)
+		_, valid := ParseRoleARN(role)
+		want := valid && (account != "123456789012" || strings.ToLower(name) != "name")
+		if cfg.TagAuthMayGrant(role) != want {
+			t.Fatalf("TagAuthMayGrant(%q) = %v for account %q name %q", role, !want, account, name)
 		}
 	})
 }

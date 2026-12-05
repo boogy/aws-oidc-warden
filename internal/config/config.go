@@ -1965,14 +1965,14 @@ func (c *Config) TagAuthMayGrantRef(role RoleRef) bool {
 	if !c.TagAuthOn() || c.mappedRoles == nil {
 		return false
 	}
+	if !role.valid {
+		return false
+	}
 	if _, mapped := c.mappedRoles[mappedRoleKey(role.arn)]; mapped {
 		return false
 	}
 	if c.tagPatterns == nil {
 		return true
-	}
-	if !role.valid {
-		return false
 	}
 	return !c.tagPatterns.find(role.ref, func(p *rolePattern) bool { return p.coversName(role.ref) })
 }

@@ -210,7 +210,7 @@ func (l *localSources) GetS3Object(ctx context.Context, bucket, key string) (io.
 func useMappings(c *config.Config, ov overrides, path string) error {
 	uri := c.MappingsFile
 	if uri == "" {
-		return errors.New("-mappings: the service config sets no mappings_file")
+		return errors.New("-mappings: the base config sets no mappings_file (one set by the S3 overlay cannot be replaced)")
 	}
 	if !strings.Contains(uri, "://") {
 		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool { return filepath.Clean(f) == filepath.Clean(path) }) {

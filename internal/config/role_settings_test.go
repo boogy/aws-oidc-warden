@@ -715,6 +715,7 @@ func TestMappedRoleNeverTagAuthorized(t *testing.T) {
 		{"arn:aws:iam::111122223333:role/ci/apply", false},
 		{"arn:aws-cn:iam::111122223333:role/Apply", false},
 		{"arn:aws:iam::444455556666:role/Apply", true},
+		{"arn:aws-bogus:iam::444455556666:role/Apply", false},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			assert.Equal(t, tc.want, cfg.TagAuthMayGrant(tc.role))
