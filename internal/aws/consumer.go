@@ -508,7 +508,7 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 		return nil, err
 	}
 	if !allowed {
-		return nil, fmt.Errorf("refusing to read tags for role %s: target account is not allowed", roleARN)
+		return nil, fmt.Errorf("refusing to read tags for role %s: %w", roleARN, ErrAccountNotAllowed)
 	}
 
 	a.mu.Lock()

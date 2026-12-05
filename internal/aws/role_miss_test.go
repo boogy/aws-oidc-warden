@@ -75,7 +75,7 @@ func TestGetRoleTags_NegativeCacheDoesNotBypassAccountCheck(t *testing.T) {
 	c.roleMissCache = map[string]cachedMiss{blocked: {err: errors.New("cached miss"), expires: clock.Add(time.Minute)}}
 
 	_, err := c.GetRoleTags(context.Background(), blocked)
-	require.ErrorContains(t, err, "not allowed")
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
 }
 

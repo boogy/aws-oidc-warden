@@ -983,11 +983,6 @@ func TestAssumeRoleClampBoundary(t *testing.T) {
 	}
 }
 
-// TestGetRoleTagsCrossAccountDisabledFailsClosed verifies GetRoleTags refuses
-// to read a member-account role's tags when cross-account transport is
-// disabled — it must never silently read a same-named role in the hub
-// account. Calling it twice must error both times with zero GetRole calls,
-// confirming nothing was cached on the failure path.
 func TestGetRoleTagsCrossAccountDisabledFailsClosed(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
@@ -995,9 +990,9 @@ func TestGetRoleTagsCrossAccountDisabledFailsClosed(t *testing.T) {
 	c.AWS = m
 
 	_, err := c.GetRoleTags(context.Background(), "arn:aws:iam::222222222222:role/app")
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	_, err = c.GetRoleTags(context.Background(), "arn:aws:iam::222222222222:role/app")
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 
 	m.AssertNotCalled(t, "GetRole", mock.Anything)
 	m.AssertNotCalled(t, "GetRoleAs", mock.Anything, mock.Anything)
