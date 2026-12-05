@@ -817,6 +817,7 @@ func TestGetRoleTagsReachesOnlyTheHubPartition(t *testing.T) {
 				require.NoError(t, err)
 			} else {
 				require.ErrorIs(t, err, ErrAccountNotAllowed)
+				require.ErrorIs(t, err, ErrOtherPartition)
 			}
 			m.AssertExpectations(t)
 		})
@@ -829,5 +830,6 @@ func TestSpokeCredsHubShortcutStaysInHubPartition(t *testing.T) {
 	c := newTagAuthConsumer(m)
 	creds, err := c.spokeCredsFor(context.Background(), "aws-us-gov", "111111111111")
 	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	require.ErrorIs(t, err, ErrOtherPartition)
 	assert.Nil(t, creds)
 }

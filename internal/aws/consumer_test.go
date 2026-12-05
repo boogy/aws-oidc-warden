@@ -1322,6 +1322,7 @@ func TestAssumeRoleRefusesAnotherPartition(t *testing.T) {
 	c := newTagAuthConsumer(m)
 	_, err := c.AssumeRole(context.Background(), "arn:aws-cn:iam::111111111111:role/app", "sess", nil, nil, nil)
 	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	require.ErrorIs(t, err, ErrOtherPartition)
 	m.AssertNotCalled(t, "AssumeRole", mock.Anything, mock.Anything)
 }
 

@@ -110,7 +110,7 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 		return nil, err
 	}
 	if partition != hubPartition {
-		return nil, fmt.Errorf("%w: hub credentials cannot reach partition %s from %s", ErrAccountNotAllowed, partition, hubPartition)
+		return nil, fmt.Errorf("%w: %w: hub credentials cannot reach partition %s from %s", ErrAccountNotAllowed, ErrOtherPartition, partition, hubPartition)
 	}
 	if account == hub {
 		return nil, nil
@@ -314,7 +314,7 @@ func (a *AwsConsumer) AssumeRole(ctx context.Context, roleArn, sessionName strin
 		return nil, fmt.Errorf("resolve hub partition: %w", err)
 	}
 	if partition := utils.ARNPartition(roleArn); partition != hubPartition {
-		return nil, fmt.Errorf("%w: %s is in partition %s; hub credentials reach only %s, so enable the IdP for this role", ErrAccountNotAllowed, roleArn, partition, hubPartition)
+		return nil, fmt.Errorf("%w: %w: %s is in partition %s; hub credentials reach only %s, so enable the IdP for this role", ErrAccountNotAllowed, ErrOtherPartition, roleArn, partition, hubPartition)
 	}
 
 	if !targetAllowed(a.cfg(), account, hub) {

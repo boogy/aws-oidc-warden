@@ -209,7 +209,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	lookupFailed, lookupTransient, unreachable := false, false, false
 	if mayTagAuth {
 		roleTags, terr := r.consumer.GetRoleTags(ctx, requestedRole)
-		if errors.Is(terr, aws.ErrAccountNotAllowed) {
+		if errors.Is(terr, aws.ErrOtherPartition) {
 			unreachable = true
 		} else if terr != nil {
 			lookupFailed = true
@@ -312,7 +312,11 @@ func (r *RequestProcessor) issueAssumeRole(ctx context.Context, o *authzOutcome,
 	}
 	credentials, err := r.consumer.AssumeRole(ctx, requestedRole, sessionName, sessionPolicy, &duration, tags)
 	if errors.Is(err, aws.ErrAccountNotAllowed) {
-		return nil, r.refuse(ctx, o, "account_check", reasonAccountNotAllowed, "Target account not allowed", ErrAccountNotAllowed)
+		reason := reasonAccountNotAllowed
+		if errors.Is(err, aws.ErrOtherPartition) {
+			reason = "role is in another partition; enable the IdP for this role"
+		}
+		return nil, r.refuse(ctx, o, "account_check", reason, "Target account not allowed", ErrAccountNotAllowed)
 	}
 	if err != nil {
 		rec.setErrorReason("assume_role", err)

@@ -733,7 +733,21 @@ func TestProcessRequest_AssumeRoleDenied(t *testing.T) {
 }
 
 func TestProcessRequest_AssumeRoleAccountNotAllowed(t *testing.T) {
-	fc, _ := assumeFailingProc(t, fmt.Errorf("%w: arn:aws:iam::111111111111:role/app", gtvaws.ErrAccountNotAllowed))
+	tests := []struct {
+		name       string
+		err        error
+		wantReason string
+	}{
+		{"account", fmt.Errorf("%w: arn:aws:iam::111111111111:role/app", gtvaws.ErrAccountNotAllowed), "target account not allowed"},
+		{"other partition", fmt.Errorf("%w: %w: in partition aws-us-gov", gtvaws.ErrAccountNotAllowed, gtvaws.ErrOtherPartition), "role is in another partition; enable the IdP for this role"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) { assumeRoleAccountNotAllowed(t, tt.err, tt.wantReason) })
+	}
+}
+
+func assumeRoleAccountNotAllowed(t *testing.T, assumeErr error, wantReason string) {
+	fc, _ := assumeFailingProc(t, assumeErr)
 	sink := &fakeAuditSink{}
 	proc := handler.NewRequestProcessor(config.NewStaticProvider(baseTagCfg(t)), fc, &tagModeExtractor{&types.Claims{
 		Issuer: testIssuer, Subject: "acme/api",
@@ -748,7 +762,7 @@ func TestProcessRequest_AssumeRoleAccountNotAllowed(t *testing.T) {
 	assert.False(t, errors.Is(err, handler.ErrAssumeRoleFailed))
 	rec := sink.last(t)
 	assert.Equal(t, "account_check", rec["stage"])
-	assert.Equal(t, "target account not allowed", rec["reason"])
+	assert.Equal(t, wantReason, rec["reason"])
 }
 
 func TestProcessRequest_AssumeRoleInfraFailure(t *testing.T) {
@@ -897,7 +911,7 @@ func TestProcessRequest_TagAuthUnreachableRoleDeniesWithoutLookupWarning(t *test
 	}
 	fc := &fakeConsumer{
 		tags:         map[string]string{"aow/repo": "acme/api"},
-		tagsErr:      fmt.Errorf("%w: hub credentials cannot reach partition aws-us-gov from aws", gtvaws.ErrAccountNotAllowed),
+		tagsErr:      fmt.Errorf("%w: %w: hub credentials cannot reach partition aws-us-gov from aws", gtvaws.ErrAccountNotAllowed, gtvaws.ErrOtherPartition),
 		allowAccount: true,
 	}
 	var buf bytes.Buffer

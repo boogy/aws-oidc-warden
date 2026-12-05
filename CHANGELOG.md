@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A non-IdP role in another partition is denied with reason "role is in another partition; enable the IdP for this role", not "target account not allowed".
 - `validate -mappings` still redirects a local `mappings_file` that an S3 overlay restates under another spelling.
 - A role in another partition than the warden goes through the IdP, with an STS client in that partition; `AssumeRole` and tag-auth refuse it instead of calling the hub partition. It needs `cross_account` enabled and the account allowed.
 - The STS client for another partition drops the hub's endpoint override, FIPS and dual-stack settings.
