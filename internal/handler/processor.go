@@ -206,10 +206,12 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		rec.MatchedVia = "explicit"
 	}
 	mayTagAuth := !allowed && cfg.TagAuthMayGrantRef(roleRef)
-	lookupFailed, lookupTransient := false, false
+	lookupFailed, lookupTransient, unreachable := false, false, false
 	if mayTagAuth {
 		roleTags, terr := r.consumer.GetRoleTags(ctx, requestedRole)
-		if terr != nil {
+		if errors.Is(terr, aws.ErrAccountNotAllowed) {
+			unreachable = true
+		} else if terr != nil {
 			lookupFailed = true
 			lookupTransient = aws.IsTransient(terr)
 			logevent.Warn(ctx, log, logevent.AuthzTagAuthLookupFailure, "role tag lookup failed",
@@ -226,6 +228,9 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		rec.Reason = "role not allowed for this subject or its conditions are not met"
 		if cfg.TagAuthOn() && !mayTagAuth {
 			rec.Reason = "role is named or covered by a mapping, so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
+		}
+		if unreachable {
+			rec.Reason = "tag-auth cannot read tags of a role outside the warden's partition or allowed accounts"
 		}
 		if lookupFailed {
 			rec.Reason = "tag-auth role tag lookup failed"

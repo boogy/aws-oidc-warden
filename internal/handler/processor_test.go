@@ -887,3 +887,29 @@ func TestProcessRequest_RolePattern(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessRequest_TagAuthUnreachableRoleDeniesWithoutLookupWarning(t *testing.T) {
+	cfg := baseTagCfg(t)
+	claims := &types.Claims{
+		Issuer: testIssuer, Subject: "acme/api",
+		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+		Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+	}
+	fc := &fakeConsumer{
+		tags:         map[string]string{"aow/repo": "acme/api"},
+		tagsErr:      fmt.Errorf("%w: hub credentials cannot reach partition aws-us-gov from aws", gtvaws.ErrAccountNotAllowed),
+		allowAccount: true,
+	}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sink := &fakeAuditSink{}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
+	_, err := proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Token: "t", Role: "arn:aws-us-gov:iam::111111111111:role/app"},
+		validator.ExtractionInput{Token: "t"}, "rid", log)
+
+	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
+	assert.Empty(t, fc.assumed)
+	assert.NotContains(t, buf.String(), `"eventType":"authz.tag_auth.lookup_failure"`)
+	assert.Contains(t, sink.last(t)["reason"], "outside the warden's partition")
+}

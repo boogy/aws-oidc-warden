@@ -231,7 +231,12 @@ func (s *AwsServiceWrapper) stsForRole(ctx context.Context, roleARN string) (*st
 	if c, ok := s.partitionSTS[partition]; ok {
 		return c, nil
 	}
-	c := sts.NewFromConfig(s.cfg, func(o *sts.Options) { o.Region = region })
+	c := sts.NewFromConfig(s.cfg, func(o *sts.Options) {
+		// The hub's endpoint, FIPS and dual-stack settings name hub-partition hosts.
+		o.Region, o.BaseEndpoint = region, nil
+		o.EndpointOptions.UseFIPSEndpoint = aws.FIPSEndpointStateUnset
+		o.EndpointOptions.UseDualStackEndpoint = aws.DualStackEndpointStateUnset
+	})
 	if s.partitionSTS == nil {
 		s.partitionSTS = make(map[string]*sts.Client)
 	}

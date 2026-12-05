@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A role in another partition than the warden goes through the IdP, with an STS client in that partition; `AssumeRole` and tag-auth refuse it instead of calling the hub partition. It needs `cross_account` enabled and the account allowed.
+- The STS client for another partition drops the hub's endpoint override, FIPS and dual-stack settings.
+- Tag-auth for a role it cannot reach (another partition) denies without a `lookup_failure` warning.
 - Two `role_pattern` entries with different fixed paths no longer fail to load as overlapping.
 - A role object with a `null` `role` or `role_pattern` beside the other key loads.
 - `validate -mappings` rejects a fragment naming the `mappings_file` under another spelling.

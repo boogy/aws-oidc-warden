@@ -274,7 +274,11 @@ func TestProductionSTSClientIsUnsigned(t *testing.T) {
 }
 
 func TestSTSForRolePicksPartitionClient(t *testing.T) {
-	w := &AwsServiceWrapper{stsClient: sts.New(sts.Options{Region: "us-east-1"}), getCallerIdentityFn: hubIdentity}
+	w := &AwsServiceWrapper{
+		cfg:                 aws.Config{BaseEndpoint: aws.String("https://vpce.sts.us-east-1.vpce.amazonaws.com"), ConfigSources: []any{fipsOn{}}},
+		stsClient:           sts.New(sts.Options{Region: "us-east-1"}),
+		getCallerIdentityFn: hubIdentity,
+	}
 
 	hub, err := w.stsForRole(context.Background(), testRoleARN)
 	require.NoError(t, err)
@@ -283,6 +287,8 @@ func TestSTSForRolePicksPartitionClient(t *testing.T) {
 	gov, err := w.stsForRole(context.Background(), "arn:aws-us-gov:iam::222222222222:role/app")
 	require.NoError(t, err)
 	assert.Equal(t, "us-gov-west-1", gov.Options().Region)
+	assert.Nil(t, gov.Options().BaseEndpoint, "hub endpoint leaked into another partition")
+	assert.Equal(t, aws.FIPSEndpointStateUnset, gov.Options().EndpointOptions.UseFIPSEndpoint)
 	again, err := w.stsForRole(context.Background(), "arn:aws-us-gov:iam::333333333333:role/app")
 	require.NoError(t, err)
 	assert.Same(t, gov, again)
@@ -298,16 +304,20 @@ func TestPartitionRegionsCoverEveryPartition(t *testing.T) {
 }
 
 func TestAssumeRoleWithWebIdentityCrossPartition(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
+	var hosts []string
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		hosts = append(hosts, r.URL.Host)
 		assert.Empty(t, r.Header.Get("Authorization"))
-		xmlHandler(webIdentityOK)(w, r)
-	}))
-	t.Cleanup(srv.Close)
+		rec := httptest.NewRecorder()
+		xmlHandler(webIdentityOK)(rec, r)
+		return rec.Result(), nil
+	})
 	w := &AwsServiceWrapper{
-		defaultTimeout:      5 * time.Second,
-		cfg:                 aws.Config{BaseEndpoint: aws.String(srv.URL), Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE", "secret", "tok")},
+		defaultTimeout: 5 * time.Second,
+		cfg: aws.Config{
+			HTTPClient:  &http.Client{Transport: rt},
+			Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE", "secret", "tok"),
+		},
 		stsClient:           sts.New(sts.Options{Region: "us-east-1", BaseEndpoint: aws.String("http://127.0.0.1:1")}),
 		getCallerIdentityFn: hubIdentity,
 	}
@@ -316,5 +326,15 @@ func TestAssumeRoleWithWebIdentityCrossPartition(t *testing.T) {
 	creds, err := c.AssumeRoleWithWebIdentity(context.Background(), "arn:aws-us-gov:iam::222222222222:role/app", "sess", "tok", nil, 3600)
 	require.NoError(t, err)
 	assert.Equal(t, "AKIAEXAMPLE", aws.ToString(creds.AccessKeyId))
-	assert.Equal(t, int32(1), hits.Load())
+	assert.Equal(t, []string{"sts.us-gov-west-1.amazonaws.com"}, hosts)
 }
+
+type fipsOn struct{}
+
+func (fipsOn) GetUseFIPSEndpoint(context.Context) (aws.FIPSEndpointState, bool, error) {
+	return aws.FIPSEndpointStateEnabled, true, nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
