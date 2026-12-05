@@ -184,6 +184,7 @@ func fastRoleEntry(raw any) (RoleEntry, bool) {
 			r.Role, ok = v.(string)
 		case "role_pattern":
 			r.RolePattern, ok = v.(string)
+			r.RolePattern = strings.TrimSpace(r.RolePattern)
 		case "allowed_accounts":
 			r.AllowedAccounts, ok = fastList(v, fastString)
 		case "conditions":

@@ -143,6 +143,12 @@ func TestRolePatternAllowedAccountsCommaStringTrimsEntries(t *testing.T) {
 	assert.True(t, cfg.Authorize(vIss, "acme/app", "arn:aws:iam::222222222222:role/ci-build", nil).Allows())
 }
 
+func TestRolePatternStringIsTrimmed(t *testing.T) {
+	cfg, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: ' arn:aws:iam::\\d{12}:role/ci-.+ '\n"), false)
+	require.NoError(t, err)
+	assert.True(t, cfg.Authorize(vIss, "acme/app", "arn:aws:iam::222222222222:role/ci-build", nil).Allows())
+}
+
 func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
 	const literal = `role_mappings:
   - subject: "acme/app"

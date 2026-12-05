@@ -125,6 +125,7 @@ func TestDecodeParity(t *testing.T) {
 		{"mapping not a map", "role_mappings: [s]\n", false},
 		{"null mappings", "role_mappings:\n", true},
 		{"role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: \"arn:aws:iam::1:role/x-.*\", allowed_accounts: []}]\n", true},
+		{"padded role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: \" arn:aws:iam::1:role/x-.* \"}]\n", true},
 		{"role and role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role: r, role_pattern: p}]\n", false},
 		{"blank role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: \" \"}]\n", false},
 		{"null role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: }]\n", false},
