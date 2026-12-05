@@ -632,6 +632,7 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 		}
 		p.accounts = make(map[string]struct{}, len(allowed))
 		for _, acct := range allowed {
+			acct = strings.TrimSpace(acct)
 			if !accountIDPattern.MatchString(acct) {
 				return nil, fmt.Errorf("allowed_accounts entry %q is not a 12-digit AWS account ID", acct)
 			}

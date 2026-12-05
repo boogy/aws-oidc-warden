@@ -132,6 +132,17 @@ func TestRolePatternDecisionKeepsAllowedAccountsApart(t *testing.T) {
 	}, d.RolePatterns)
 }
 
+func TestRolePatternAllowedAccountsCommaStringTrimsEntries(t *testing.T) {
+	cfg, err := rsLoad(t, `role_mappings:
+  - subject: "acme/app"
+    roles:
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        allowed_accounts: "111111111111, 222222222222"
+`, false)
+	require.NoError(t, err)
+	assert.True(t, cfg.Authorize(vIss, "acme/app", "arn:aws:iam::222222222222:role/ci-build", nil).Allows())
+}
+
 func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
 	const literal = `role_mappings:
   - subject: "acme/app"
