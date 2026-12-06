@@ -541,7 +541,7 @@ func inClass(ranges []rune, r rune) bool {
 func compileFolded(field, re, resource string, rc regexCache) (*matcher, error) {
 	if _, err := parsePattern(re); err != nil {
 		if _, whole := parsePattern(resource); whole == nil {
-			return nil, fmt.Errorf("role_pattern %s %q: %w (the last / in %q ends the path, so neither regex may contain /)", field, re, err, resource)
+			return nil, fmt.Errorf("role_pattern %s %q: %w (the last / in %q splits path from name, so it cannot sit inside a group or class)", field, re, err, resource)
 		}
 		return nil, fmt.Errorf("role_pattern %s %q: %w", field, re, err)
 	}
