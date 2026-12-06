@@ -326,6 +326,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"name any hyphenated", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*-.*'`, "too broad"},
 		{"name any digit suffix", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*[0-9]'`, "too broad"},
 		{"name two-character prefix", `- role_pattern: 'arn:aws:iam::\d{12}:role/qa.+'`, "too broad"},
+		{"name wide class after short prefix", `- role_pattern: 'arn:aws:iam::\d{12}:role/ab[a-z]-.*'`, "too broad"},
 		{"name short branch", `- role_pattern: 'arn:aws:iam::\d{12}:role/(deploy-.+|x.*)'`, "too broad"},
 		{"unbalanced name escapes case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-x)|(ci-[^p].*'`, "role_pattern name"},
 		{"unbalanced path escapes case folding", `- role_pattern: 'arn:aws:iam::\d{12}:role/a)|(b/ci-.+'`, "role_pattern path"},
@@ -411,7 +412,7 @@ func TestTagPatternIndexHoldsEachPatternOnce(t *testing.T) {
 }
 
 func TestRolePatternNameAcceptsLiteralEdge(t *testing.T) {
-	for _, name := range []string{"ci-.+", ".*-deployer", "(build|deploy)-.+", "ci-[^p].*", "app-[0-9]+-runner", "(?:svc-)+.+"} {
+	for _, name := range []string{"ci-.+", ".*-deployer", "(build|deploy)-.+", "ci-[^p].*", "app-[0-9]+-runner", "(?:svc-)+.+", "(app|apx)-.+", ".*-(dev|dex)"} {
 		t.Run(name, func(t *testing.T) {
 			_, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: 'arn:aws:iam::\\d{12}:role/"+name+"'\n"), false)
 			require.NoError(t, err)

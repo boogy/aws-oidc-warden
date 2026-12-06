@@ -68,6 +68,9 @@ func Partitions() []string { return slices.Clone(partitions) }
 // minNameLiteral is how many characters at the start or end of every name match the regex must fix.
 const minNameLiteral = 3
 
+// maxFixedClass is the most characters a class may hold and still count as one fixed character.
+const maxFixedClass = 8
+
 func isRoleNameChar(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("_+=,.@-", c) >= 0
 }
@@ -157,6 +160,11 @@ func literalEdge(re *syntax.Regexp, suffix bool) (int, bool) {
 		return len(re.Rune), true
 	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText:
 		return 0, true
+	case syntax.OpCharClass:
+		if smallClass(re.Rune) {
+			return 1, true
+		}
+		return 0, false
 	case syntax.OpCapture:
 		return literalEdge(re.Sub[0], suffix)
 	case syntax.OpPlus:
@@ -185,6 +193,23 @@ func literalEdge(re *syntax.Regexp, suffix bool) (int, bool) {
 		return n, true
 	}
 	return 0, false
+}
+
+// smallClass reports whether a class holds at most maxFixedClass characters, case folded; the parser factors (app|apx) into ap[px].
+func smallClass(ranges []rune) bool {
+	seen := map[rune]struct{}{}
+	for i := 0; i+1 < len(ranges); i += 2 {
+		if ranges[i+1]-ranges[i] >= 2*maxFixedClass {
+			return false
+		}
+		for c := ranges[i]; c <= ranges[i+1]; c++ {
+			seen[unicode.ToLower(c)] = struct{}{}
+			if len(seen) > maxFixedClass {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // literalAffix returns the literal text every match of re starts (or ends) with, and whether that is all of re.
