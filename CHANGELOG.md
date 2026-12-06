@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A tag-auth role tag read refused because a reload turned `cross_account` off is audited as an account refusal, not a lookup failure.
 - A `role_pattern` name whose alternation branches share a prefix, such as `(app|apx)-.+`, loads instead of failing as too broad.
 - A role in another partition than the warden is minted through the IdP with an STS client in that partition; `AssumeRole` refuses it, and it needs `cross_account` to allow the account.
 - Cross-account tag-auth for a warden outside the `aws` partition assumes the spoke role in its own partition, not `arn:aws`.

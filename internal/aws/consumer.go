@@ -541,7 +541,7 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 			return nil, herr
 		}
 		if account != hub {
-			return nil, fmt.Errorf("cross-account is disabled; refusing to read role tags in account %s (would read a same-named hub role)", account)
+			return nil, fmt.Errorf("%w: cross-account is disabled; refusing to read role tags in account %s (would read a same-named hub role)", ErrAccountNotAllowed, account)
 		}
 	}
 
