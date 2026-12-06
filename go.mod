@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/kms v1.63.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.2
-	github.com/aws/smithy-go v1.28.11
+	github.com/aws/smithy-go v1.28.13
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
