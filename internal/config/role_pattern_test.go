@@ -361,6 +361,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"stacked single-character alternations", `- role_pattern: 'arn:aws:iam::\d{12}:role/(?:a|zz|b|zz)(?:a|zz|b|zz)(?:a|zz|b|zz).*'`, "too broad"},
 		{"non-digit literal account", `- role_pattern: 'arn:aws:iam::acme:role/ci-.+'`, "12-digit"},
 		{"colon in account", `- role_pattern: 'arn:aws:iam::\d{12}:x:role/ci-.+'`, "contain no"},
+		{"colon inside a non-capturing account group", `- role_pattern: 'arn:aws:iam::(?:\d{12}:x):role/ci-.+'`, "contain no"},
 		{"slash in account", `- role_pattern: 'arn:aws:iam::\d/{12}:role/ci-.+'`, "contain no"},
 		{"regex partition", `- role_pattern: 'arn:aws.*:iam::\d{12}:role/ci-.+'`, "partition"},
 		{"unofficial partition", `- role_pattern: 'arn:aws-iso-z:iam::\d{12}:role/ci-.+'`, "partition"},
@@ -422,6 +423,13 @@ func TestRolePatternNameAcceptsLiteralEdge(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestRolePatternAccountAcceptsNonCapturingGroup(t *testing.T) {
+	cfg, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: 'arn:aws:iam::(?:111111111111|222222222222):role/deploy-.+'\n"), false)
+	require.NoError(t, err)
+	assert.True(t, cfg.Authorize(vIss, "acme/app", "arn:aws:iam::222222222222:role/deploy-web", nil).Allows())
+	assert.False(t, cfg.Authorize(vIss, "acme/app", "arn:aws:iam::333333333333:role/deploy-web", nil).Allows())
 }
 
 func TestRolePatternObjectBesideDisjointPatternLoads(t *testing.T) {

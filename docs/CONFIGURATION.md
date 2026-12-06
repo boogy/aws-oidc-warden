@@ -478,7 +478,7 @@ roles:
 Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`. Each field is matched on its own and anchored:
 
 - The partition is literal, one of the official AWS partitions (`aws`, `aws-cn`, `aws-eusc`, `aws-iso`, `aws-iso-b`, `aws-iso-e`, `aws-iso-f`, `aws-us-gov`).
-- The account is a 12-digit ID or a regex with no `:` or `/`.
+- The account is a 12-digit ID or a regex with no `:` or `/` (outside `(?:`).
 - The name is the text after the last `/`.
 - Name and path match case-insensitively. AWS documents role names as unique per account and not distinguished by case.
 - A pattern without a path matches only a request without one. With a path, the request path must match too. To match any path, the root path included, use a class that can match nothing, such as `role/[^ ]*/deploy-.+`; `.*` and `.+` fail to load, and `[^ ]+` skips roles without a path.

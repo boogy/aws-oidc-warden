@@ -602,7 +602,7 @@ func parseRolePattern(pattern string, allowed []string, rc regexCache) (*rolePat
 	if !ok {
 		return nil, errors.New("role_pattern must contain :role/ after the account")
 	}
-	if accountRe == "" || strings.ContainsAny(accountRe, ":/") {
+	if accountRe == "" || strings.ContainsAny(strings.ReplaceAll(accountRe, "(?:", ""), ":/") {
 		return nil, fmt.Errorf("role_pattern account %q must be non-empty and contain no : or /", accountRe)
 	}
 	pathRe, nameRe := "", resource
