@@ -40,7 +40,7 @@ Two roles are involved for a plain `role_mappings` setup:
 
 A third role, the **spoke** (`aow-spoke`), is only needed if you enable `tag_auth` for roles in member accounts. IAM has no resource-based policies, so the warden cannot read a role's tags in another account using its own identity — it needs an identity _in_ that account. The spoke is a small role, deployed once per member account, whose only job is `iam:GetRole` for that tag read. **It is never used to assume the target role** — the final `AssumeRole` always goes directly hub → target, in one hop, with the warden's own credentials.
 
-`cross_account.enabled` is a **policy gate**, not a transport choice: `false` (or the `cross_account` block omitted) hard-blocks _every_ cross-account operation — both assumes and tag reads fail closed with an error. Set it `true` and populate `allowed_accounts` to reach member-account roles, whether through `role_mappings` or `tag_auth`.
+`cross_account.enabled` is a **policy gate**, not a transport choice: it defaults to `true`, and `false` hard-blocks _every_ cross-account operation — both assumes and tag reads fail closed with an error. Populate `allowed_accounts` to restrict which member accounts are reachable, whether through `role_mappings` or `tag_auth`.
 
 Adding a new member account = deploying its target role(s) (and the spoke, only if `tag_auth` reads roles in that account) and adding the account ID to `cross_account.allowed_accounts`. No warden redeploy.
 
@@ -211,10 +211,10 @@ Denial checks worth doing once:
 
 ## Operational notes
 
-- **`cross_account.enabled` fails closed.** Leaving it `false` or omitting the block hard-blocks every cross-account operation — assumes _and_ tag reads — with an error. There is no fail-open behavior.
+- **`cross_account.enabled: false` fails closed.** It defaults to `true`; setting it `false` hard-blocks every cross-account operation — assumes _and_ tag reads — with an error. There is no fail-open behavior.
 - **Session duration is about chained credentials, not cross-account.** STS fails (does not clamp) a chained `AssumeRole`'s `DurationSeconds` over 1 hour. The warden's own credentials are always a role session on Lambda, so _any_ assume it performs — same-account included — is clamped to 1 hour. A session over 1 hour, up to 12h, requires IdP mode ([IDP.md](../../IDP.md)).
 - **External ID protects only the hub→spoke tag-read hop.** It defends against a confused-deputy misuse of the hub role reading tags in the wrong account — it has no bearing on the hub→target assume, which the warden performs with no external ID at all. Member target-role trust policies must **not** require `sts:ExternalId`.
-- **`allowed_accounts` fails open only once enabled.** With `cross_account.enabled: true`, an empty list means _any_ account is reachable. Always populate it in production; the hub account is always implicitly allowed and doesn't need listing.
+- **`allowed_accounts` is empty by default**, so _any_ account is reachable. Populate it to restrict targets; the hub account is always implicitly allowed and doesn't need listing.
 - **Caching.** Spoke credentials (when used) are cached until ~5 min before expiry and role tags for ~60 s — tag changes on target roles take up to a minute to apply.
 - **Scoping the spoke.** The `/aow/` role path is the containment boundary in each member account for tag reads: the spoke can only see roles under it. Creating a target role under `/aow/` is the deliberate act that exposes it to tag-based authorization.
 - **Session policies** apply only on the mapping path; tag-authorized roles get no inline session policy — keep them least-privilege at the IAM level.

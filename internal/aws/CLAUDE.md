@@ -13,6 +13,7 @@ This file is a map plus the rules code cannot state. Read `consumer.go` before c
 
 - `AssumeRole` attaches the caller-built tags as given; build them once with `BuildSessionTags`, which formats through `utils.FormatClaimValue`.
 - `AssumeRole` is always direct hub → target with the warden's own credentials; spoke credentials are only for `GetRoleTags`.
+- Hub and spoke credentials stay in the hub's partition; another partition goes only through unsigned `AssumeRoleWithWebIdentity` (`stsForRole`).
 - Cross-account is fail-closed: `cross_account` disabled or account not allowed is an error, in `AssumeRole`, `AssumeRoleWithWebIdentity` and `GetRoleTags` alike.
 - `GetRoleTags` checks the account against live config before its cache.
 - STS fails (does not clamp) a chained `AssumeRole` over 1h; the consumer clamps first.

@@ -178,6 +178,8 @@ func TestPipeline_DenyPathsNeverReachSTS(t *testing.T) {
 		{"role not granted", vE2EClaims("myorg/repo", "refs/heads/main"), "arn:aws:iam::111111111111:role/other", true, handler.ErrRoleNotPermitted},
 		{"condition unmet", vE2EClaims("myorg/repo", "refs/heads/feature"), role, true, handler.ErrRoleNotPermitted},
 		{"account blocked", vE2EClaims("myorg/repo", "refs/heads/main"), role, false, handler.ErrAccountNotAllowed},
+		{"account id not 12 digits", vE2EClaims("myorg/repo", "refs/heads/main"), "arn:aws:iam::11111111111:role/deploy", true, handler.ErrInvalidRoleFormat},
+		{"name IAM cannot hold", vE2EClaims("myorg/repo", "refs/heads/main"), "arn:aws:iam::111111111111:role/de ploy", true, handler.ErrInvalidRoleFormat},
 	}
 	for _, tc := range cases {
 		rec := &vRecorder{allowAccount: tc.allow}

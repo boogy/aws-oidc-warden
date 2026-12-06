@@ -155,7 +155,14 @@ A `304 Not Modified` counts as a successful refresh, so an unchanged file never 
    ```
 
 4. Alarm on `PutObject`/`DeleteObject` for the key (CloudTrail data events).
-5. Upload: `aws s3 cp mappings.yaml s3://octo-aow-config-111122223333/mappings.yaml`.
+5. Validate, then upload:
+
+   ```sh
+   validate -strict -offline -config service.yaml -mappings mappings.yaml
+   aws s3 cp mappings.yaml s3://octo-aow-config-111122223333/mappings.yaml
+   ```
+
+   `-mappings` serves the local file at the `mappings_file` URI, so the owner, staleness and checksum checks still apply.
 
 Full IaC contract: [ARCHITECTURE.md § Infrastructure as code](../../ARCHITECTURE.md).
 

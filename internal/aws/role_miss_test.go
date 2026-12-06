@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	gtvcfg "github.com/boogy/aws-oidc-warden/internal/config"
 )
 
 const missRole = "arn:aws:iam::111111111111:role/gone"
@@ -75,7 +77,26 @@ func TestGetRoleTags_NegativeCacheDoesNotBypassAccountCheck(t *testing.T) {
 	c.roleMissCache = map[string]cachedMiss{blocked: {err: errors.New("cached miss"), expires: clock.Add(time.Minute)}}
 
 	_, err := c.GetRoleTags(context.Background(), blocked)
-	require.ErrorContains(t, err, "not allowed")
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
+}
+
+func TestGetRoleTags_CrossAccountDisabledMidCallIsAccountRefusal(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	c, _ := newMissConsumer(m)
+	enabled, disabled := *c.Config, *c.Config
+	disabled.CrossAccount = &gtvcfg.CrossAccount{}
+	calls := 0
+	c.SetConfigSource(func() *gtvcfg.Config {
+		calls++
+		if calls == 1 {
+			return &enabled
+		}
+		return &disabled
+	})
+
+	_, err := c.GetRoleTags(context.Background(), "arn:aws:iam::222222222222:role/deploy")
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
 }
 

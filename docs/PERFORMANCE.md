@@ -1,121 +1,154 @@
 # Performance at Scale
 
-How the service behaves with a configuration holding thousands of repositories, and which costs grow with config size.
+How the service behaves with a configuration holding thousands to hundreds of thousands of repositories and roles, and which costs grow with config size.
 
-## How to read these numbers
+## How these numbers were measured
 
-Every figure below was measured on this hardware:
+Lambda gives a function CPU in proportion to its memory setting: one full vCPU at 1,769 MB, about 0.29 vCPU at 512 MB, and about 0.07 vCPU at 128 MB. A laptop core says little about that, so every figure on this page comes from the Linux ARM64 test binary running under a CPU quota equal to the Lambda share:
 
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o config.test ./internal/config/
+docker run --rm --platform linux/arm64 --cpus=1.0   -v "$PWD":/b:ro alpine:3 /b/config.test -test.run '^$' -test.bench . -test.benchmem   # 1,769 MB
+docker run --rm --platform linux/arm64 --cpus=0.289 -v "$PWD":/b:ro alpine:3 /b/config.test -test.run '^$' -test.bench . -test.benchmem   # 512 MB
 ```
-goos: darwin  goarch: arm64  cpu: Apple M4 Max  go: 1.27.4
-go test ./internal/config/ -run '^$' -bench 'BenchmarkDecide|BenchmarkValidateLarge|BenchmarkLoadFootprint' -benchmem -count=10
-```
 
-summarized with [benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat); variation across the 10 runs was within ±6% for every row.
+Go 1.27, medians of 6 runs for request benchmarks and 3 runs for load benchmarks, with the container memory limit set to the tier. Source: [`scale_bench_test.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/scale_bench_test.go), [`role_pattern_index_test.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/role_pattern_index_test.go), [`role_pattern_test.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/role_pattern_test.go).
 
-**An M4 Max core is considerably faster than a Lambda ARM64 (Graviton) vCPU, so treat the absolute nanoseconds as a floor, not as a Lambda SLA.** What carries across hardware is the _shape_ of each cost — whether it is flat or linear in config size, and how many allocations it makes. Those are properties of the algorithm, and they are the reason this page exists. Where a conclusion depends on absolute time, it is stated as a bound that still holds if the target core is several times slower.
+**These are estimates, not a Lambda SLA.** The quota reproduces Lambda's CPU _share_, not its cores: the host was an Apple M4 Max under Docker's Linux VM, which already runs about 1.5× slower than the same binary on the bare host. Graviton cores differ again. Confirm anything close to a limit (the 10-second init budget below) on a real deployment. What carries across hardware unchanged is the _shape_ of each cost (flat or linear in config size) and the allocation counts.
 
-The benchmarks measure this service's own work only. They exclude every network round trip (JWKS fetch, STS `AssumeRole`, S3 policy read), which in production dominate everything on this page — see [Perspective](#perspective).
+**Per-request figures are reported at 1 vCPU only.** A sub-microsecond decision does not use up a 0.29 or 0.07 vCPU quota; it runs at full core speed unless init or GC has already spent the quota for the current scheduler period. Microbenchmarks at small quotas measure that throttling, not the code: at the 128 MB share the same benchmark swung between 20 µs and 130 µs depending only on the throttle period. Load cost, which runs for hundreds of milliseconds, is reported per memory tier.
 
-**Two config shapes are measured, and the difference is large.** Both use single-organization subjects (`acme/repo0…repoN`) with a session policy and five condition predicates per mapping including a nested `any_of`. They differ in whether those predicates are _shared_:
+The benchmarks measure this service's own work only. They exclude every network round trip (JWKS fetch, STS `AssumeRole`, S3 policy read), which in production dominate everything on this page. See [Perspective](#perspective).
 
-- **Shared conditions** — every mapping gates on the same patterns (`ref: refs/heads/main`). The common shape, and what `role_groups` produces.
-- **Distinct conditions** — every mapping gates on its own regexes (`ref: refs/heads/(main|release-<N>/.*)`, `actor: release-bot-<N>-.*`). The worst case for load cost and memory. Distinct _literal_ values (`refs/heads/main<N>`) are compared as strings and never compiled, so they cost about the same as the shared shape.
+**Two config shapes are measured, and the difference is large.** Both use single-organization subjects (`acme/repo0…repoN`) with a session policy and five condition predicates per mapping, including a nested `any_of`. They differ in whether those predicates are _shared_:
 
-Per-request cost is identical either way; load time and memory are not. Where only one number is given, the shape does not affect it. Source: [`internal/config/scale_bench_test.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/scale_bench_test.go).
+- **Shared conditions:** every mapping gates on the same patterns (`ref: refs/heads/main`). The common shape, and what `role_groups` produces.
+- **Distinct conditions:** every mapping gates on its own regexes (`ref: refs/heads/(main|release-<N>/.*)`, `actor: release-bot-<N>-.*`). The worst case for load cost and memory. Distinct _literal_ values (`refs/heads/main<N>`) are compared as strings and never compiled, so they cost about the same as the shared shape.
+
+A third family measures [`role_pattern`](#role_pattern-grants) at up to 100,000 literal roles and 2,500 patterns.
 
 ## Per-request authorization
 
-The full per-request decision — subject match, condition evaluation, role union, session-policy and session-name resolution — against configs of increasing size:
+The full decision (subject match, condition evaluation, role union, session-policy and session-name resolution) at 1 vCPU:
 
 | Repositories | Time   | Memory | Allocations |
 | -----------: | ------ | ------ | ----------- |
-|          100 | 243 ns | 64 B   | 1           |
-|        1,000 | 260 ns | 64 B   | 1           |
-|        5,000 | 263 ns | 64 B   | 1           |
-|       10,000 | 262 ns | 64 B   | 1           |
+|          100 | 402 ns | 64 B   | 1           |
+|        1,000 | 427 ns | 64 B   | 1           |
+|        5,000 | 438 ns | 64 B   | 1           |
+|       10,000 | 459 ns | 64 B   | 1           |
 
-**Flat.** A 100× larger configuration costs 8% more per request, and the allocation profile does not move at all. Literal `owner/repo` subjects are bucketed into an exact-match map at load time ([`internal/config/index.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/index.go)), so a decision hashes straight to its candidates instead of scanning the config. Only the mappings that actually match have their conditions evaluated, which is why the shared/distinct distinction does not reach this path.
-
-Adding repositories does not make authorization slower.
+**Flat.** A 100× larger configuration costs about 14% more per request, and the allocation profile does not move. Literal `owner/repo` subjects are bucketed into an exact-match map at load time ([`index.go`](https://github.com/boogy/aws-oidc-warden/blob/main/internal/config/index.go)), so a decision hashes straight to its candidates instead of scanning the config. Only matching mappings have their conditions evaluated, so the shared/distinct split does not reach this path.
 
 ## Wildcard subjects
 
-Wildcard patterns cannot be hashed, so every wildcard sharing the requested owner is scanned and re-matched. Against a fixed 2,000 literal mappings:
+Wildcard patterns cannot be hashed, so every wildcard sharing the requested owner is scanned and re-matched. Against a fixed 2,000 literal mappings, at 1 vCPU:
 
-| Wildcard mappings under the same owner | Time    | Memory  |
-| -------------------------------------: | ------- | ------- |
-|                                     10 | 437 ns  | 64 B    |
-|                                    100 | 2.00 µs | 64 B    |
-|                                    500 | 10.2 µs | 64 B    |
+| Wildcard mappings under the same owner | Time    | Memory |
+| -------------------------------------: | ------- | ------ |
+|                                     10 | 612 ns  | 64 B   |
+|                                    100 | 2.26 µs | 64 B   |
+|                                    500 | 10.7 µs | 64 B   |
 
-**Linear in the wildcard count, not in the config size.** This is the one request-path shape that scales with growth, so prefer literal `owner/repo` subjects and reserve wildcards for genuine patterns. Even the worst row is ~10 µs and stays negligible against a single AWS API call; the reason to keep wildcards few is specificity and reviewability first, speed second.
+**Linear in the wildcard count, not in the config size.** This is the one request-path shape that grows, so prefer literal `owner/repo` subjects and keep wildcards for genuine patterns. Even 500 wildcards under one owner stay far below a single AWS API call; keep them few for specificity and reviewability first, speed second.
+
+## `role_pattern` grants
+
+Checking a requested role against a mapping that grants it by literal ARN, by `role_pattern`, or not at all (1 vCPU):
+
+| Requested role                | Time   | Allocations |
+| ----------------------------- | ------ | ----------- |
+| Literal grant                 | 244 ns | 3           |
+| `role_pattern` grant          | 348 ns | 2           |
+| No grant (`allowed_accounts`) | 211 ns | 2           |
+
+**Tag-auth exclusion is constant-time.** Every tag-authorized request must prove that no `role_pattern` covers the role. Patterns are indexed by account and by the case-folded literal prefix or suffix of their name, so the check probes a few map keys instead of matching every pattern:
+
+| `role_pattern` mappings | Tag-auth exclusion check |
+| ----------------------: | ------------------------ |
+|                     100 | 243 ns                   |
+|                   1,000 | 283 ns                   |
+|                  10,000 | 287 ns                   |
 
 ## Configuration load and hot reload
 
-Parsing and validating a config — compiling every anchored regex, resolving role sets and groups, and building the authorization index:
+Load cost is paid at cold start and again on each remote-config refresh, never on a request that does not trigger a reload. Lambda allows 10 seconds for init. Full load from YAML bytes (parse, decode, validate) under each tier's CPU share and memory limit:
 
-| Repositories | Shared conditions | Distinct conditions |
-| -----------: | ----------------- | ------------------- |
-|        1,000 | 3.58 ms           | 12.3 ms             |
-|        5,000 | 18.3 ms           | 63.9 ms             |
-|       10,000 | 39.2 ms           | 130 ms              |
+| Config                               | 1,769 MB | 512 MB        | 128 MB            |
+| ------------------------------------ | -------- | ------------- | ----------------- |
+| 10,000 mappings, shared conditions   | 0.61 s   | 3.6 s         | out of memory     |
+| 10,000 mappings, distinct conditions | 0.93 s   | 5.0 s         | out of memory     |
+| 10,000 roles, 250 `role_pattern`     | 0.26 s   | 1.7 s         | 13 s (init fails) |
+| 40,000 roles, 1,000 `role_pattern`   | 1.14 s   | 7.4 s         | not run           |
+| 100,000 roles, 2,500 `role_pattern`  | 2.9 s    | out of memory | not run           |
 
-Linear in both shapes, at roughly 4 ms per 1,000 mappings when conditions are shared and roughly 13 ms per 1,000 when every mapping carries its own regexes. Each distinct subject and condition pattern is compiled once per load and then shared, so repetition is close to free while variety is not: at 5,000 mappings the distinct shape costs **3.5× the time and 5.3× the allocation** (136 MiB vs 26 MiB churn) of the shared one.
+**Decoding dominates.** `Validate()` alone (regex compilation, role resolution, indexes) is 88 ms of the 0.61 s for 10,000 shared mappings and 0.76 s of the 2.9 s at 100,000 roles; the rest is YAML parsing and struct decoding, which allocates about 34 KiB per literal role. Validation is linear in every shape, and load-time `role_pattern` warnings (a literal grant shadowed by a pattern, a pattern covering a path variant) use sorted indexes rather than a pattern × role scan.
 
-This cost is paid at cold start and again on each remote-config refresh — never on a request that does not trigger a reload. A 10,000-repository config adds ~39 ms to a Lambda cold start on this hardware in the shared shape, and proportionally more on a slower core.
+Below 1 vCPU, load slows by more than the CPU share: 512 MB is about 6× slower than 1,769 MB for 3.5× less CPU, because the garbage collector competes for the same quota. The out-of-memory rows were killed by the container memory limit during decoding; resident size after load is far smaller (below).
 
-If load time matters at your scale, express repeated gates through `role_groups` rather than repeating them per mapping.
+A refresh runs inside the request that triggers it, so that request pays the load time above.
 
 ## Memory footprint
 
-Resident heap after loading and validating, measured with `runtime.MemStats` around a forced GC (`BenchmarkLoadFootprint`, `heap-MiB`):
+Resident heap after loading, measured with `runtime.MemStats` around a forced GC (`BenchmarkLoadFootprint`). Heap size does not depend on CPU share.
 
-| Repositories | Shared conditions | Distinct conditions |
-| -----------: | ----------------- | ------------------- |
-|        5,000 | 19.6 MiB          | 66.7 MiB            |
-|       10,000 | 39.3 MiB          | 133.7 MiB           |
+| Config                              | Resident heap |
+| ----------------------------------- | ------------- |
+| 5,000 mappings, shared              | 21.3 MiB      |
+| 10,000 mappings, shared             | 42.6 MiB      |
+| 5,000 mappings, distinct            | 68.4 MiB      |
+| 10,000 mappings, distinct           | 137.1 MiB     |
+| 10,000 roles, 250 `role_pattern`    | 13.1 MiB      |
+| 40,000 roles, 1,000 `role_pattern`  | 52.5 MiB      |
+| 100,000 roles, 2,500 `role_pattern` | 129.2 MiB     |
 
-About **4.0 KiB per mapping** with shared conditions and **13.7 KiB per mapping** with distinct regexes — the compiled patterns are the difference, and both scale cleanly linearly.
+About 4.4 KiB per mapping with shared conditions, 14 KiB with distinct regexes, and 1.3 KiB per literal role. Peak memory during load is several times the resident figure, which is why 128 MB fails at 10,000 mappings with only 43 MiB retained.
 
-**Sizing guidance** (arithmetic on the figures above, not separately measured): budget the resident figure, plus the Go runtime and AWS SDK, and _double the config_ for hot reload — a refresh briefly holds the old and new config at once.
+## Sizing Lambda memory
 
-| Config                    | Resident | Reload peak | Suggested Lambda memory |
-| ------------------------- | -------- | ----------- | ----------------------- |
-| 5,000 mappings, shared    | 20 MiB   | ~39 MiB     | 128 MB                  |
-| 10,000 mappings, shared   | 39 MiB   | ~79 MiB     | 256 MB                  |
-| 10,000 mappings, distinct | 134 MiB  | ~267 MiB    | 512 MB                  |
+Memory buys CPU on Lambda, so size for load time, not only heap: init must finish well inside 10 seconds, and a refresh briefly holds the old and new config at once.
 
-The last row is the one to watch: a 10,000-mapping config with per-mapping regex conditions does not fit a 128 MB Lambda at all, and will not survive a hot reload at 256 MB. Lambda also scales CPU with memory, so a larger setting shortens the cold-start validation above as a side effect.
+| Config                              | Smallest measured tier that loads | Recommended | Load at recommended |
+| ----------------------------------- | --------------------------------- | ----------- | ------------------- |
+| Up to ~5,000 mappings               | 512 MB                            | 512 MB      | under 2 s           |
+| 10,000 mappings                     | 512 MB (3.6–5.0 s)                | 1,024 MB+   | about 1–2 s         |
+| 40,000 roles, 1,000 `role_pattern`  | 512 MB (7.4 s)                    | 1,769 MB    | 1.1 s               |
+| 100,000 roles, 2,500 `role_pattern` | 1,769 MB                          | 1,769 MB+   | 2.9 s               |
+
+The 5,000 and 1,024 MB rows are interpolated between measured points. Avoid 128 MB beyond a few thousand mappings.
 
 ## Concurrency
 
-The read path takes no locks — a request evaluates against an immutable config snapshot, and hot reload swaps a new one in atomically. On the same 2,000-literal / 100-wildcard config:
-
-| Mode            | Time per decision |
-| --------------- | ----------------- |
-| Serial          | 2.00 µs           |
-| 16-way parallel | 228 ns            |
-
-About 9× throughput across 16 hardware threads. This matters for the local server mode; a Lambda invocation handles one request per environment, so it reads the serial column.
+The read path takes no locks: a request evaluates against an immutable config snapshot, and hot reload swaps a new one in atomically. A Lambda environment handles one request at a time, so this only matters for the local server mode. On the reference host (Apple M4 Max, 16 threads, no quota), the 2,000-literal / 100-wildcard decision went from 2.00 µs serial to 228 ns per decision 16-way parallel: about 9× throughput across 16 threads.
 
 ## Perspective
 
-A decision against a 10,000-repository config costs **~260 ns** and one 64-byte allocation. Even assuming a target vCPU five times slower than this one, that is ~1.3 µs.
+A decision against a 10,000-repository config costs about 460 ns at 1 vCPU and one 64-byte allocation. The work around it is network-bound and milliseconds-scale: the STS `AssumeRole` call, the JWKS fetch on a cache miss, and the S3 read for a policy file or the audit record. All are three or more orders of magnitude larger than the authorization step.
 
-The work surrounding it is network-bound and milliseconds-scale: the STS `AssumeRole` call, the JWKS fetch on a cache miss, and the S3 read for a policy file or the audit record. None of these are measured here, and all are three or more orders of magnitude larger than the authorization step.
-
-The practical conclusion is that **configuration size is not a request-latency concern for this service.** The costs worth managing at scale are cold-start validation time and heap footprint — both linear, both sensitive to whether conditions are shared, and both documented above.
+**Configuration size is not a request-latency concern for this service.** The costs worth managing at scale are cold-start load time and peak memory during load. Both are linear in config size and both are set by the Lambda memory setting.
 
 ## Reproducing
 
 ```sh
-# Per-request, validation and memory benchmarks
-go test ./internal/config/ -run '^$' -bench 'BenchmarkDecide|BenchmarkValidateLarge|BenchmarkLoadFootprint' -benchmem -count=10
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o config.test ./internal/config/
+
+# Per-request benchmarks at 1 vCPU
+docker run --rm --platform linux/arm64 --cpus=1.0 -v "$PWD":/b:ro alpine:3 /b/config.test -test.run '^$' -test.benchmem -test.count 6 \
+  -test.bench 'BenchmarkDecideLiteral|BenchmarkDecideMixed|BenchmarkAuthorizeRolePattern|BenchmarkTagAuthMayGrantPatterns'
+
+# Full load per tier: repeat with --cpus=0.289 --memory=512m and --cpus=0.0724 --memory=128m
+docker run --rm --platform linux/arm64 --cpus=1.0 --memory=1769m --memory-swap=1769m -v "$PWD":/b:ro alpine:3 \
+  /b/config.test -test.run '^$' -test.benchmem -test.count 3 -test.benchtime 1x -test.bench 'BenchmarkLoad/'
+
+# Validate() only, without decoding
+docker run --rm --platform linux/arm64 --cpus=1.0 -v "$PWD":/b:ro alpine:3 /b/config.test -test.run '^$' -test.benchmem -test.count 4 -test.benchtime 2x \
+  -test.bench 'BenchmarkValidateLarge|BenchmarkValidateRolePatterns'
+
+# Resident heap (CPU-independent, runs natively)
+go test ./internal/config/ -run '^$' -bench BenchmarkLoadFootprint -count 3
 
 # Compare a change against a baseline
-go test ./internal/config/ -run '^$' -bench . -benchmem -count=10 > new.txt
 benchstat old.txt new.txt
 ```
 
-Report benchmark results with the `goos`/`goarch`/`cpu` header the Go tool prints. A number without its hardware is not a measurement.
+Report results with the `goos`/`goarch`/`cpu` header the Go tool prints and the `--cpus` value used. A number without its hardware is not a measurement.

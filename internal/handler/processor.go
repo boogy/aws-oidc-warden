@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
@@ -91,18 +90,11 @@ func (r *RequestProcessor) refuse(ctx context.Context, o *authzOutcome, stage, r
 	return r.deny(ctx, o, msg, ret)
 }
 
-// authorizeRequest runs refresh, extraction, account check and authorization; it records the deny itself on failure.
+// authorizeRequest runs role parsing, refresh, extraction, account check and authorization; it records the deny itself on failure.
 func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *RequestData, input validator.ExtractionInput, requestID string, log *slog.Logger) (*authzOutcome, error) {
 	startTime, _ := ctx.Value(StartTimeContextKey).(time.Time)
 
-	r.provider.RefreshIfDue(ctx)
-	cfg := r.provider.Get()
-
-	// One config generation for both extraction and authorization.
-	input.Config = cfg
-
 	jwtMode := inputMode(input)
-	logevent.Debug(ctx, log, logevent.TokenExtract, "extracting claims", slog.String("jwtMode", jwtMode))
 
 	rec := &auditRecord{
 		RequestID:     requestID,
@@ -121,8 +113,20 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		return time.Since(startTime).Milliseconds()
 	}
 
-	o := &authzOutcome{cfg: cfg, rec: rec, log: log, elapsed: elapsed}
+	o := &authzOutcome{cfg: r.provider.Get(), rec: rec, log: log, elapsed: elapsed}
 
+	roleRef, rerr := requestData.roleRef()
+	if rerr != nil {
+		rec.preAuth = true
+		return nil, r.refuse(ctx, o, "request", "requested role is not a valid IAM role ARN", "Invalid role", rerr)
+	}
+
+	r.provider.RefreshIfDue(ctx)
+	cfg := r.provider.Get()
+	// One config generation for both extraction and authorization.
+	input.Config, o.cfg = cfg, cfg
+
+	logevent.Debug(ctx, log, logevent.TokenExtract, "extracting claims", slog.String("jwtMode", jwtMode))
 	claims, err := r.extractor.Extract(ctx, input)
 	if err != nil {
 		rec.setErrorReason("extract", err)
@@ -192,20 +196,24 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		logevent.Debug(ctx, log, logevent.TokenClaims, "validated claims", slog.Any("claims", claims))
 	}
 
-	decision := cfg.Authorize(claims.Issuer, claims.Subject, requestedRole, claimsMap)
+	decision := cfg.AuthorizeRef(claims.Issuer, claims.Subject, roleRef, claimsMap)
 	o.decision = decision
 	roles := decision.Roles
-	explicitlyAllowed := decision.Matched && slices.Contains(roles, requestedRole)
+	explicitlyAllowed := decision.Allows()
 
 	allowed := explicitlyAllowed
 	if explicitlyAllowed {
 		rec.MatchedVia = "explicit"
 	}
-	mayTagAuth := !allowed && cfg.TagAuthMayGrant(requestedRole)
-	lookupFailed, lookupTransient := false, false
+	mayTagAuth := !allowed && cfg.TagAuthMayGrantRef(roleRef)
+	lookupFailed, lookupTransient, unreachable := false, false, false
 	if mayTagAuth {
 		roleTags, terr := r.consumer.GetRoleTags(ctx, requestedRole)
-		if terr != nil {
+		if errors.Is(terr, aws.ErrOtherPartition) {
+			unreachable = true
+		} else if errors.Is(terr, aws.ErrAccountNotAllowed) {
+			return nil, r.refuse(ctx, o, "account_check", reasonAccountNotAllowed, "Target account not allowed", ErrAccountNotAllowed)
+		} else if terr != nil {
 			lookupFailed = true
 			lookupTransient = aws.IsTransient(terr)
 			logevent.Warn(ctx, log, logevent.AuthzTagAuthLookupFailure, "role tag lookup failed",
@@ -221,7 +229,10 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		rec.Stage = "authorize"
 		rec.Reason = "role not allowed for this subject or its conditions are not met"
 		if cfg.TagAuthOn() && !mayTagAuth {
-			rec.Reason = "role is named by a mapping, so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
+			rec.Reason = "role is named or covered by a mapping, so tag-auth is not consulted; no mapping allowed it for this subject or its conditions"
+		}
+		if unreachable {
+			rec.Reason = "tag-auth cannot read tags of a role in another partition"
 		}
 		if lookupFailed {
 			rec.Reason = "tag-auth role tag lookup failed"
@@ -230,6 +241,9 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 			rec.Reason = "tag-auth role tag lookup failed transiently"
 		}
 		denyAttrs := []slog.Attr{slog.Any("allowedRoles", roles)}
+		if len(decision.RolePatterns) > 0 {
+			denyAttrs = append(denyAttrs, slog.Any("rolePatterns", decision.RolePatterns))
+		}
 		if cfg.LogClaimValues {
 			denyAttrs = append(denyAttrs, identityAttrs(claims)...)
 		}
@@ -300,7 +314,11 @@ func (r *RequestProcessor) issueAssumeRole(ctx context.Context, o *authzOutcome,
 	}
 	credentials, err := r.consumer.AssumeRole(ctx, requestedRole, sessionName, sessionPolicy, &duration, tags)
 	if errors.Is(err, aws.ErrAccountNotAllowed) {
-		return nil, r.refuse(ctx, o, "account_check", reasonAccountNotAllowed, "Target account not allowed", ErrAccountNotAllowed)
+		reason := reasonAccountNotAllowed
+		if errors.Is(err, aws.ErrOtherPartition) {
+			reason = "role is in another partition; enable the IdP for this role"
+		}
+		return nil, r.refuse(ctx, o, "account_check", reason, "Target account not allowed", ErrAccountNotAllowed)
 	}
 	if err != nil {
 		rec.setErrorReason("assume_role", err)

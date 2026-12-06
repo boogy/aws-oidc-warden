@@ -60,7 +60,8 @@ func (f *vFake) GetRoleAs(context.Context, *iam.GetRoleInput, aws.CredentialsPro
 	f.getRoleAsUsed = true
 	return &iam.GetRoleOutput{Role: &iamtypes.Role{Tags: f.roleTags}}, nil
 }
-func (f *vFake) GetCallerAccount(context.Context) (string, error) { return hubAcct, nil }
+func (f *vFake) GetCallerAccount(context.Context) (string, error)   { return hubAcct, nil }
+func (f *vFake) GetCallerPartition(context.Context) (string, error) { return "aws", nil }
 func (f *vFake) GetCallerIdentityInfo(context.Context) (string, bool, error) {
 	return hubAcct, f.isRoleSession, nil
 }

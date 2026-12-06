@@ -100,8 +100,8 @@ type bootstrapConsumer interface {
 }
 
 // CheckConfig runs the cold start on cfg without its network warm-ups, which never reject a config, and returns the merged config.
-func CheckConfig(cfg *config.Config, consumer aws.AwsConsumerInterface) (*config.Config, error) {
-	b, err := newBootstrap("validate", slog.Default(), cfg, sourceless{consumer}, func() idp.KMSAPI { return nil }, false)
+func CheckConfig(cfg *config.Config, consumer aws.AwsConsumerInterface, opts ...config.ProviderOption) (*config.Config, error) {
+	b, err := newBootstrap("validate", slog.Default(), cfg, sourceless{consumer}, func() idp.KMSAPI { return nil }, false, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,7 @@ type sourceless struct{ aws.AwsConsumerInterface }
 func (sourceless) SetConfigSource(func() *config.Config) {}
 
 // newBootstrap wires every component from the already-loaded base config and AWS consumer; warm runs the network warm-ups.
-func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consumer bootstrapConsumer, kms func() idp.KMSAPI, warm bool) (*Bootstrap, error) {
+func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consumer bootstrapConsumer, kms func() idp.KMSAPI, warm bool, opts ...config.ProviderOption) (*Bootstrap, error) {
 	ctx := context.Background()
 
 	jwksCache, err := cache.NewCache(cfg)
@@ -126,7 +126,7 @@ func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consu
 		return nil, fmt.Errorf("failed to initialize cache: %w", err)
 	}
 
-	provider, err := BuildConfigProvider(cfg, consumer)
+	provider, err := BuildConfigProvider(cfg, consumer, opts...)
 	if err != nil {
 		logevent.Error(ctx, logger, logevent.AppInitFailure, "startup failed",
 			slog.String("component", "remote_config"), slog.String("error", err.Error()))
@@ -216,8 +216,8 @@ func newClaimsExtractor(mode string, provider *config.Provider, v validator.Toke
 }
 
 // BuildConfigProvider builds the config provider; any reload source triggers a fail-fast initial refresh.
-func BuildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface) (*config.Provider, error) {
-	provider, err := buildConfigProvider(cfg, consumer)
+func BuildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface, opts ...config.ProviderOption) (*config.Provider, error) {
+	provider, err := buildConfigProvider(cfg, consumer, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -228,14 +228,14 @@ func BuildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface) 
 	return provider, nil
 }
 
-func buildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface) (*config.Provider, error) {
+func buildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface, opts ...config.ProviderOption) (*config.Provider, error) {
 	ctx := context.Background()
-	opt := config.WithFragmentFetcher(s3FragmentFetcher(consumer))
+	opts = append(opts, config.WithFragmentFetcher(s3FragmentFetcher(consumer)))
 	if !cfg.HasS3Overlay() {
 		if cfg.MappingsFile == "" && len(cfg.ConfigFragments) == 0 {
 			return config.NewStaticProvider(cfg), nil
 		}
-		provider := config.NewProvider(cfg, cfg.ConfigReloadInterval, "", nil, opt)
+		provider := config.NewProvider(cfg, cfg.ConfigReloadInterval, "", nil, opts...)
 		if err := provider.Refresh(ctx); err != nil {
 			return nil, err
 		}
@@ -284,7 +284,7 @@ func buildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface) 
 		}
 	}
 
-	provider := config.NewProvider(cfg, cfg.ConfigReloadInterval, config.FormatFromPath(key), fetch, opt)
+	provider := config.NewProvider(cfg, cfg.ConfigReloadInterval, config.FormatFromPath(key), fetch, opts...)
 
 	if err := provider.Refresh(ctx); err != nil {
 		return nil, err

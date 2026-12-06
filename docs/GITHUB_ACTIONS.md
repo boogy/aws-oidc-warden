@@ -68,7 +68,7 @@ The status code tells your client whether retrying is worth anything:
 
 | Status                            | Meaning                                                                                                        | Retry or fail over?                                  |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `400 invalid_request`             | Malformed body, token over 16384 bytes, or a `role` that is not an IAM role ARN                                | **No** — deterministic                               |
+| `400 invalid_request`             | Malformed body, token over 16384 bytes, or a `role` ARN that IAM cannot hold                                   | **No** — deterministic                               |
 | `401 token_invalid`               | Signature, issuer, audience or time bounds failed                                                              | **No** — deterministic                               |
 | `403 permission_denied`           | _This service_ refused: no mapping matched, a condition failed, or `cross_account` excludes the role's account | **No** — deterministic                               |
 | `403 assume_role_denied`          | _AWS STS_ refused a role this service authorized (trust policy)                                                | **No** — deterministic                               |

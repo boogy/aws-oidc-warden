@@ -54,7 +54,7 @@ type AwsConsumer struct {
 	configSource  func() *gtvcfg.Config // live-config getter; nil falls back to Config
 	now           func() time.Time
 	mu            sync.Mutex
-	spokeCache    map[string]cachedCreds // keyed by account
+	spokeCache    map[string]cachedCreds // keyed by partition and account
 	spokeFlight   singleflight.Group     // keyed by spokeCacheKey
 	roleTagCache  map[string]cachedTags  // keyed by role ARN
 	roleMissCache map[string]cachedMiss  // keyed by role ARN
@@ -99,26 +99,30 @@ func (a *AwsConsumer) SessionName(ctx context.Context, name string) string {
 	return utils.FitSanitizedSTSName(sanitized)
 }
 
-// spokeCredsFor returns cached spoke-role credentials for account; (nil, nil) for the hub or with cross-account off.
-func (a *AwsConsumer) spokeCredsFor(ctx context.Context, account string) (aws.CredentialsProvider, error) {
+// spokeCredsFor returns cached spoke-role credentials for account in partition; (nil, nil) for the hub or with cross-account off.
+func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account string) (aws.CredentialsProvider, error) {
 	cfg := a.cfg()
 	if cfg == nil || cfg.CrossAccount == nil || !cfg.CrossAccount.Enabled {
 		return nil, nil
 	}
-	hub, err := a.AWS.GetCallerAccount(ctx)
+	hubPartition, hub, err := a.hubIdentity(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("resolve hub account: %w", err)
+		return nil, err
+	}
+	if partition != hubPartition {
+		return nil, fmt.Errorf("%w: %w: hub credentials cannot reach partition %s from %s", ErrAccountNotAllowed, ErrOtherPartition, partition, hubPartition)
 	}
 	if account == hub {
 		return nil, nil
 	}
 	if !accountAllowed(cfg, account, hub) {
-		return nil, fmt.Errorf("target account %s is not in cross_account.allowed_accounts", account)
+		return nil, fmt.Errorf("%w: %s", ErrAccountNotAllowed, account)
 	}
 
-	key := spokeCacheKey(account, cfg.CrossAccount)
+	key := spokeCacheKey(partition, account, cfg.CrossAccount)
+	slot := partition + "\x00" + account
 	a.mu.Lock()
-	c, ok := a.spokeCache[account]
+	c, ok := a.spokeCache[slot]
 	a.mu.Unlock()
 	if ok && c.key == key && a.now().Before(c.expires) {
 		return c.provider, nil
@@ -128,12 +132,12 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, account string) (aws.Cr
 	flightCtx := context.WithoutCancel(ctx)
 	ch := a.spokeFlight.DoChan(key, func() (any, error) {
 		a.mu.Lock()
-		c, ok := a.spokeCache[account]
+		c, ok := a.spokeCache[slot]
 		a.mu.Unlock()
 		if ok && c.key == key && a.now().Before(c.expires) {
 			return c.provider, nil
 		}
-		return a.assumeSpoke(flightCtx, cfg, account, key)
+		return a.assumeSpoke(flightCtx, cfg, partition, account, key)
 	})
 	select {
 	case res := <-ch:
@@ -147,14 +151,14 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, account string) (aws.Cr
 }
 
 // spokeCacheKey binds cached spoke credentials to the role and external ID they were assumed with.
-func spokeCacheKey(account string, ca *gtvcfg.CrossAccount) string {
-	return account + "\x00" + ca.SpokeRoleName + "\x00" + ca.ExternalID
+func spokeCacheKey(partition, account string, ca *gtvcfg.CrossAccount) string {
+	return partition + "\x00" + account + "\x00" + ca.SpokeRoleName + "\x00" + ca.ExternalID
 }
 
 // assumeSpoke assumes the convention-named spoke role in account and caches it unless a reload has superseded key.
-func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, account, key string) (aws.CredentialsProvider, error) {
+func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, partition, account, key string) (aws.CredentialsProvider, error) {
 	ca := cfg.CrossAccount
-	spokeArn := fmt.Sprintf("arn:aws:iam::%s:role/%s", account, ca.SpokeRoleName)
+	spokeArn := fmt.Sprintf("arn:%s:iam::%s:role/%s", partition, account, ca.SpokeRoleName)
 	sessionName := "aow-broker"
 	dur := max(int32(ca.SpokeSessionDuration.Seconds()), utils.MinSTSSessionSecs)
 	// STS fails rather than clamps a chained session over 1h.
@@ -194,8 +198,8 @@ func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, accou
 		slog.Time("expires", expires))
 
 	a.mu.Lock()
-	if live := a.cfg(); live != nil && live.CrossAccount != nil && spokeCacheKey(account, live.CrossAccount) == key {
-		a.spokeCache[account] = cachedCreds{key: key, provider: provider, expires: expires}
+	if live := a.cfg(); live != nil && live.CrossAccount != nil && spokeCacheKey(partition, account, live.CrossAccount) == key {
+		a.spokeCache[partition+"\x00"+account] = cachedCreds{key: key, provider: provider, expires: expires}
 	}
 	a.mu.Unlock()
 	return provider, nil
@@ -304,6 +308,13 @@ func (a *AwsConsumer) AssumeRole(ctx context.Context, roleArn, sessionName strin
 	hub, isRoleSession, err := a.AWS.GetCallerIdentityInfo(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolve caller identity: %w", err)
+	}
+	hubPartition, err := a.AWS.GetCallerPartition(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolve hub partition: %w", err)
+	}
+	if partition := utils.ARNPartition(roleArn); partition != hubPartition {
+		return nil, fmt.Errorf("%w: %w: %s is in partition %s; hub credentials reach only %s, so enable the IdP for this role", ErrAccountNotAllowed, ErrOtherPartition, roleArn, partition, hubPartition)
 	}
 
 	if !targetAllowed(a.cfg(), account, hub) {
@@ -417,19 +428,21 @@ func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map
 	return tags
 }
 
-// accountAllowed reports whether account is the hub or allow-listed; an empty list permits any.
+// accountAllowed reports whether account is the hub or admitted by accountListed.
 func accountAllowed(cfg *gtvcfg.Config, account, hub string) bool {
 	if cfg == nil {
 		return true
 	}
-	if account == hub {
-		return true
-	}
+	return account == hub || accountListed(cfg, account)
+}
+
+// accountListed reports whether cross_account admits account: not denied, and allow-listed or the allow-list empty.
+func accountListed(cfg *gtvcfg.Config, account string) bool {
 	ca := cfg.CrossAccount
-	if ca == nil || len(ca.AllowedAccounts) == 0 {
+	if ca == nil {
 		return true
 	}
-	return slices.Contains(ca.AllowedAccounts, account)
+	return !slices.Contains(ca.DeniedAccounts, account) && (len(ca.AllowedAccounts) == 0 || slices.Contains(ca.AllowedAccounts, account))
 }
 
 // IsTargetAccountAllowed reports whether roleArn's account passes the cross_account rule.
@@ -438,16 +451,34 @@ func (a *AwsConsumer) IsTargetAccountAllowed(ctx context.Context, roleArn string
 	if err != nil {
 		return false, err
 	}
-	hub, err := a.AWS.GetCallerAccount(ctx)
+	hubPartition, hub, err := a.hubIdentity(ctx)
 	if err != nil {
-		return false, fmt.Errorf("resolve hub account: %w", err)
+		return false, err
+	}
+	if utils.ARNPartition(roleArn) != hubPartition {
+		return crossAccountOn(a.cfg()) && accountListed(a.cfg(), account), nil
 	}
 	return targetAllowed(a.cfg(), account, hub), nil
 }
 
+// hubIdentity returns the partition and account of the warden's own credentials.
+func (a *AwsConsumer) hubIdentity(ctx context.Context) (partition, account string, err error) {
+	if account, err = a.AWS.GetCallerAccount(ctx); err != nil {
+		return "", "", fmt.Errorf("resolve hub account: %w", err)
+	}
+	if partition, err = a.AWS.GetCallerPartition(ctx); err != nil {
+		return "", "", fmt.Errorf("resolve hub partition: %w", err)
+	}
+	return partition, account, nil
+}
+
+func crossAccountOn(cfg *gtvcfg.Config) bool {
+	return cfg != nil && cfg.CrossAccount != nil && cfg.CrossAccount.Enabled
+}
+
 // targetAllowed is the cross_account rule: disabled means hub-only.
 func targetAllowed(cfg *gtvcfg.Config, account, hub string) bool {
-	if cfg == nil || cfg.CrossAccount == nil || !cfg.CrossAccount.Enabled {
+	if !crossAccountOn(cfg) {
 		return account == hub
 	}
 	return accountAllowed(cfg, account, hub)
@@ -477,7 +508,7 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 		return nil, err
 	}
 	if !allowed {
-		return nil, fmt.Errorf("refusing to read tags for role %s: target account is not allowed", roleARN)
+		return nil, fmt.Errorf("refusing to read tags for role %s: %w", roleARN, ErrAccountNotAllowed)
 	}
 
 	a.mu.Lock()
@@ -500,7 +531,7 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	creds, err := a.spokeCredsFor(ctx, account)
+	creds, err := a.spokeCredsFor(ctx, utils.ARNPartition(roleARN), account)
 	if err != nil {
 		return nil, err
 	}
@@ -510,7 +541,7 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 			return nil, herr
 		}
 		if account != hub {
-			return nil, fmt.Errorf("cross-account is disabled; refusing to read role tags in account %s (would read a same-named hub role)", account)
+			return nil, fmt.Errorf("%w: cross-account is disabled; refusing to read role tags in account %s (would read a same-named hub role)", ErrAccountNotAllowed, account)
 		}
 	}
 

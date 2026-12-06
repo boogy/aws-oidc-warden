@@ -68,6 +68,9 @@ func IsTransient(err error) bool {
 // ErrAccountNotAllowed marks a target account refused by cross_account.
 var ErrAccountNotAllowed = errors.New("target account is not allowed by cross_account")
 
+// ErrOtherPartition marks a role outside the hub's partition, which hub credentials cannot reach; it travels with ErrAccountNotAllowed.
+var ErrOtherPartition = errors.New("role is outside the hub's partition")
+
 var (
 	// ErrWebIdentityDenied marks an AssumeRoleWithWebIdentity refusal that a retry will not fix.
 	ErrWebIdentityDenied = errors.New("sts:AssumeRoleWithWebIdentity denied by AWS")
