@@ -490,7 +490,7 @@ The path narrows a pattern but is not a security boundary. AWS documents role na
 These fail to load:
 
 - both `role` and `role_pattern`, or `allowed_accounts` without `role_pattern`;
-- a name regex whose matches do not all start or end with at least 3 characters taken from its literals (`.+`, `\w+`, `.*-.*`, `qa.+`, `(a|bb)(c|dd)(e|ff).*`: an alternation counts its shortest branch and ends the count; a class of up to 8 characters counts as one); `ci-.+`, `(build|deploy)-.+`, `(app|apx)-.+` and `.*-deployer` load;
+- a name regex whose matches do not all start or end with at least 3 characters taken from its literals (`.+`, `\w+`, `.*-.*`, `qa.+`, `(a|bb)(c|dd)(e|ff).*`: an alternation counts its shortest branch and ends the count; one class of up to 8 characters counts as one character); `ci-.+`, `(build|deploy)-.+`, `(app|apx)-.+` and `.*-deployer` load;
 - a path regex that matches every string (`.*`, `.+`, `(?s).*`); narrow it (`ci/.*`). Other broad paths load: the path is not a security boundary;
 - unbalanced parentheses in the path or name regex;
 - a path or name regex that turns case folding off (`(?-i)`, `(?-i:…)`);

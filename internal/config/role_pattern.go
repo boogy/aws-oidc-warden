@@ -155,44 +155,51 @@ func (p *rolePattern) coversAccount(account string) bool {
 
 // literalEdge returns how many leading (or trailing) characters re fixes in every match, and whether it fixes all of them.
 func literalEdge(re *syntax.Regexp, suffix bool) (int, bool) {
+	n, whole, _ := edge(re, suffix, true)
+	return n, whole
+}
+
+// edge is literalEdge counting at most one small class, so classes cannot stand in for literals.
+func edge(re *syntax.Regexp, suffix, classOK bool) (n int, whole, usedClass bool) {
 	switch re.Op {
 	case syntax.OpLiteral:
-		return len(re.Rune), true
+		return len(re.Rune), true, false
 	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText:
-		return 0, true
+		return 0, true, false
 	case syntax.OpCharClass:
-		if smallClass(re.Rune) {
-			return 1, true
+		if classOK && smallClass(re.Rune) {
+			return 1, true, true
 		}
-		return 0, false
+		return 0, false, false
 	case syntax.OpCapture:
-		return literalEdge(re.Sub[0], suffix)
+		return edge(re.Sub[0], suffix, classOK)
 	case syntax.OpPlus:
-		n, _ := literalEdge(re.Sub[0], suffix)
-		return n, false
+		n, _, used := edge(re.Sub[0], suffix, classOK)
+		return n, false, used
 	case syntax.OpAlternate:
-		n := math.MaxInt
+		n = math.MaxInt
 		for _, sub := range re.Sub {
-			sn, _ := literalEdge(sub, suffix)
+			sn, _, su := edge(sub, suffix, classOK)
 			n = min(n, sn)
+			usedClass = usedClass || su
 		}
-		return n, false // stacked alternations fix no characters in common
+		return n, false, usedClass // stacked alternations fix no characters in common
 	case syntax.OpConcat:
-		n := 0
 		for i := range re.Sub {
 			sub := re.Sub[i]
 			if suffix {
 				sub = re.Sub[len(re.Sub)-1-i]
 			}
-			sn, sw := literalEdge(sub, suffix)
+			sn, sw, su := edge(sub, suffix, classOK && !usedClass)
 			n += sn
+			usedClass = usedClass || su
 			if !sw {
-				return n, false
+				return n, false, usedClass
 			}
 		}
-		return n, true
+		return n, true, usedClass
 	}
-	return 0, false
+	return 0, false, false
 }
 
 // smallClass reports whether a class holds at most maxFixedClass characters, case folded; the parser factors (app|apx) into ap[px].
