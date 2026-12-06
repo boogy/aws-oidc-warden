@@ -137,9 +137,13 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 
 	var unused []string
 	for uri := range ov {
-		if !local.used[uri] {
-			unused = append(unused, uri)
+		if local.used[uri] {
+			continue
 		}
+		if !strings.Contains(uri, "://") {
+			return nil, fmt.Errorf("-mappings: the S3 overlay moved mappings_file away from %s", uri)
+		}
+		unused = append(unused, uri)
 	}
 	if len(unused) > 0 {
 		slices.Sort(unused)
