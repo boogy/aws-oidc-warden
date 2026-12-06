@@ -77,8 +77,10 @@ func main() {
 		fail("config", err)
 	}
 
+	var mappingsKey string
 	if *mappings != "" {
-		if err := useMappings(c, ov, *mappings); err != nil {
+		var err error
+		if mappingsKey, err = useMappings(c, ov, *mappings); err != nil {
 			fail("flags", err)
 		}
 	}
@@ -87,7 +89,7 @@ func main() {
 	if !*offline && *sources == "" {
 		consumer = aws.NewAwsConsumer(c)
 	}
-	cfg, err := run(c, ov, *sources, *offline, consumer)
+	cfg, err := run(c, ov, *sources, *offline, consumer, mappingsKey)
 	if err != nil {
 		fail("config", err)
 	}
@@ -102,7 +104,7 @@ func main() {
 }
 
 // run runs the service's cold start on the config, reading S3 objects from local files where given.
-func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.AwsConsumerInterface) (*config.Config, error) {
+func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.AwsConsumerInterface, mappingsKey string) (*config.Config, error) {
 	if dir != "" {
 		consumer = nil
 	} else if offline {
@@ -140,7 +142,7 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 		if local.used[uri] {
 			continue
 		}
-		if !strings.Contains(uri, "://") {
+		if uri == mappingsKey {
 			return nil, fmt.Errorf("-mappings: the S3 overlay moved mappings_file away from %s", uri)
 		}
 		unused = append(unused, uri)
@@ -210,31 +212,31 @@ func (l *localSources) GetS3Object(ctx context.Context, bucket, key string) (io.
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
-// useMappings validates path in place of c's mappings_file: an s3:// source gets an override, a local one a read redirect.
-func useMappings(c *config.Config, ov overrides, path string) error {
+// useMappings validates path in place of c's mappings_file: an s3:// source gets an override, a local one a read redirect. It returns the key it added.
+func useMappings(c *config.Config, ov overrides, path string) (string, error) {
 	uri := c.MappingsFile
 	if uri == "" {
-		return errors.New("-mappings: the base config sets no mappings_file (one set by the S3 overlay cannot be replaced)")
+		return "", errors.New("-mappings: the base config sets no mappings_file (one set by the S3 overlay cannot be replaced)")
 	}
 	if !strings.Contains(uri, "://") {
 		if slices.ContainsFunc(c.ConfigFragments, func(f string) bool {
 			return config.SameSource(f, path) || config.SameSource(f, uri)
 		}) {
-			return fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
+			return "", fmt.Errorf("-mappings: %s is also listed in config_fragments", path)
 		}
 		ov[config.SourceKey(uri)] = path
-		return nil
+		return config.SourceKey(uri), nil
 	}
 	bucket, key, err := handler.ParseS3URI(uri)
 	if err != nil {
-		return fmt.Errorf("-mappings: mappings_file: %w", err)
+		return "", fmt.Errorf("-mappings: mappings_file: %w", err)
 	}
 	uri = s3URI(bucket, key)
 	if _, dup := ov[uri]; dup {
-		return fmt.Errorf("-mappings: %s is also given with -override", uri)
+		return "", fmt.Errorf("-mappings: %s is also given with -override", uri)
 	}
 	ov[uri] = path
-	return nil
+	return uri, nil
 }
 
 func overlayURI(c *config.Config) string {
