@@ -536,9 +536,12 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 		return nil, err
 	}
 	if creds == nil {
-		hub, herr := a.AWS.GetCallerAccount(ctx)
+		hubPartition, hub, herr := a.hubIdentity(ctx)
 		if herr != nil {
 			return nil, herr
+		}
+		if partition := utils.ARNPartition(roleARN); partition != hubPartition {
+			return nil, fmt.Errorf("%w: %w: hub credentials cannot reach partition %s from %s", ErrAccountNotAllowed, ErrOtherPartition, partition, hubPartition)
 		}
 		if account != hub {
 			return nil, fmt.Errorf("%w: cross-account is disabled; refusing to read role tags in account %s (would read a same-named hub role)", ErrAccountNotAllowed, account)

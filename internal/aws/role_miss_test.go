@@ -82,22 +82,33 @@ func TestGetRoleTags_NegativeCacheDoesNotBypassAccountCheck(t *testing.T) {
 }
 
 func TestGetRoleTags_CrossAccountDisabledMidCallIsAccountRefusal(t *testing.T) {
-	m := new(MockAwsServiceWrapper)
-	c, _ := newMissConsumer(m)
-	enabled, disabled := *c.Config, *c.Config
-	disabled.CrossAccount = &gtvcfg.CrossAccount{}
-	calls := 0
-	c.SetConfigSource(func() *gtvcfg.Config {
-		calls++
-		if calls == 1 {
-			return &enabled
-		}
-		return &disabled
-	})
+	for _, tc := range []struct {
+		name, arn string
+		want      error
+	}{
+		{"other account", "arn:aws:iam::222222222222:role/deploy", ErrAccountNotAllowed},
+		{"hub account in other partition", "arn:aws-cn:iam::111111111111:role/deploy", ErrOtherPartition},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := new(MockAwsServiceWrapper)
+			c, _ := newMissConsumer(m)
+			enabled, disabled := *c.Config, *c.Config
+			disabled.CrossAccount = &gtvcfg.CrossAccount{}
+			calls := 0
+			c.SetConfigSource(func() *gtvcfg.Config {
+				calls++
+				if calls == 1 {
+					return &enabled
+				}
+				return &disabled
+			})
 
-	_, err := c.GetRoleTags(context.Background(), "arn:aws:iam::222222222222:role/deploy")
-	require.ErrorIs(t, err, ErrAccountNotAllowed)
-	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
+			_, err := c.GetRoleTags(context.Background(), tc.arn)
+			require.ErrorIs(t, err, ErrAccountNotAllowed)
+			require.ErrorIs(t, err, tc.want)
+			m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
+		})
+	}
 }
 
 func TestGetRoleTags_NegativeCacheIsBounded(t *testing.T) {
