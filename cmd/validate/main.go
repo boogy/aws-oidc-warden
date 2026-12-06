@@ -212,7 +212,7 @@ func (l *localSources) GetS3Object(ctx context.Context, bucket, key string) (io.
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
-// useMappings validates path in place of c's mappings_file: an s3:// source gets an override, a local one a read redirect. It returns the key it added.
+// useMappings substitutes path for c's mappings_file and returns the override key it added.
 func useMappings(c *config.Config, ov overrides, path string) (string, error) {
 	uri := c.MappingsFile
 	if uri == "" {
