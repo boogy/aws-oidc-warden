@@ -111,6 +111,26 @@ func TestGetRoleTags_CrossAccountDisabledMidCallIsAccountRefusal(t *testing.T) {
 	}
 }
 
+func TestIsTargetAccountAllowed_OtherPartitionReadsOneConfig(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	c, _ := newMissConsumer(m)
+	denying, disabled := *c.Config, *c.Config
+	denying.CrossAccount = &gtvcfg.CrossAccount{Enabled: true, DeniedAccounts: []string{"222222222222"}}
+	disabled.CrossAccount = &gtvcfg.CrossAccount{}
+	calls := 0
+	c.SetConfigSource(func() *gtvcfg.Config {
+		calls++
+		if calls == 1 {
+			return &denying
+		}
+		return &disabled
+	})
+
+	ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws-cn:iam::222222222222:role/x")
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
 func TestGetRoleTags_NegativeCacheIsBounded(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	c, clock := newMissConsumer(m)

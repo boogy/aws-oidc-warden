@@ -455,10 +455,11 @@ func (a *AwsConsumer) IsTargetAccountAllowed(ctx context.Context, roleArn string
 	if err != nil {
 		return false, err
 	}
+	cfg := a.cfg()
 	if utils.ARNPartition(roleArn) != hubPartition {
-		return crossAccountOn(a.cfg()) && accountListed(a.cfg(), account), nil
+		return crossAccountOn(cfg) && accountListed(cfg, account), nil
 	}
-	return targetAllowed(a.cfg(), account, hub), nil
+	return targetAllowed(cfg, account, hub), nil
 }
 
 // hubIdentity returns the partition and account of the warden's own credentials.
