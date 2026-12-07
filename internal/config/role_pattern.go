@@ -257,7 +257,7 @@ func literalAffix(re *syntax.Regexp, suffix bool) ([]rune, bool) {
 func satisfiable(re *syntax.Regexp) bool {
 	prog, err := syntax.Compile(re)
 	if err != nil {
-		return true
+		return false
 	}
 	type state struct {
 		pc              uint32
