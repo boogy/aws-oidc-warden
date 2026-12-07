@@ -334,7 +334,7 @@ Both features are opt-in and default to `false`:
 **Flow:**
 
 1. Parse the account ID out of the requested role ARN. If it isn't the hub's and `cross_account.enabled` isn't true, fail closed.
-2. `IsTargetAccountAllowed` checks that account against `cross_account.allowed_accounts` — before any tag read or assumption. With `cross_account` disabled only the hub is allowed; with it enabled the hub is always implicitly allowed, and an **empty list permits any account** (logged as a warning). Non-12-digit IDs are rejected at config load.
+2. `IsTargetAccountAllowed` checks that account against `cross_account.allowed_accounts` — before any tag read or assumption. With `cross_account` disabled only the hub is allowed; with it enabled the hub is always implicitly allowed, and an **empty list permits any account**. Non-12-digit IDs are rejected at config load.
 3. _(tag-auth only, cross-account only)_ Assume the convention-named spoke role (`aow-spoke` by default, optional `ExternalID`) just to call `iam:GetRole` and read the target role's tags. Short-lived (`SpokeSessionDuration`, default 15 min), cached in-process per account.
 4. `TagAuth.Authorize` evaluates the tags — see the rules below.
 5. Assume the target role directly with the hub's credentials. Because those are themselves a role session on Lambda, the assume is clamped to 1 hour; a longer session requires IdP mode.
