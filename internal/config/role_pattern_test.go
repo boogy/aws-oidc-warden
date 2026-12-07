@@ -19,6 +19,7 @@ const rpMappings = `role_mappings:
         allowed_accounts: ["111111111111", "222222222222"]
       - role_pattern: 'arn:aws:iam::(333333333333|444444444444):role/team-a/deploy-.+'
       - role_pattern: 'arn:aws:iam::555555555555:role/svc/[a-z]+/runner-.+'
+      - role_pattern: 'arn:aws:iam::121212121212:role/[^ ]*/anypath-.+'
       - role_pattern: 'arn:aws:iam::666666666666:role/app-.+'
         session_policy: '{"Version":"2012-10-17"}'
 `
@@ -43,6 +44,8 @@ func TestRolePatternAuthorize(t *testing.T) {
 		{"kelvin sign in name", "arn:aws:iam::999988887777:role/ci-Key", false},
 		{"name over 64 chars", "arn:aws:iam::999988887777:role/ci-" + strings.Repeat("a", 62), false},
 		{"pathless pattern vs request path", "arn:aws:iam::999988887777:role/x/ci-build", false},
+		{"any-path pattern vs root path", "arn:aws:iam::121212121212:role/anypath-x", true},
+		{"any-path pattern vs nested path", "arn:aws:iam::121212121212:role/a/b/anypath-x", true},
 		{"listed account", "arn:aws:iam::222222222222:role/github-deploy", true},
 		{"unlisted account the regex matches", "arn:aws:iam::777777777777:role/github-deploy", false},
 		{"account alternation", "arn:aws:iam::444444444444:role/team-a/deploy-web", true},
@@ -364,6 +367,7 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"colon inside a non-capturing account group", `- role_pattern: 'arn:aws:iam::(?:\d{12}:x):role/ci-.+'`, "contain no"},
 		{"slash in account", `- role_pattern: 'arn:aws:iam::\d/{12}:role/ci-.+'`, "contain no"},
 		{"regex partition", `- role_pattern: 'arn:aws.*:iam::\d{12}:role/ci-.+'`, "partition"},
+		{"universal path", `- role_pattern: 'arn:aws:iam::\d{12}:role/.*/deploy-app'`, "matches every value"},
 		{"unofficial partition", `- role_pattern: 'arn:aws-iso-z:iam::\d{12}:role/ci-.+'`, "partition"},
 		{"not iam", `- role_pattern: 'arn:aws:sts::\d{12}:role/ci-.+'`, "iam::"},
 		{"control character", `- role_pattern: "arn:aws:iam::\\d{12}:role/ci-.+|\0x"`, "control characters"},
