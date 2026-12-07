@@ -375,6 +375,10 @@ func TestRolePatternLoadErrors(t *testing.T) {
 		{"duplicate pattern with settings", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
       - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
         max_session_duration: 30m`, "more than once"},
+		{"duplicate pattern beside conditioned copy", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+      - role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
+        conditions:
+          ref: "refs/heads/main"`, "more than once"},
 		{"empty allowed_accounts", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
         allowed_accounts: []`, "must not be empty"},
 		{"bad allowed account", `- role_pattern: 'arn:aws:iam::\d{12}:role/ci-.+'
