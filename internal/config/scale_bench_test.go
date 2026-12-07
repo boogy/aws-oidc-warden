@@ -177,7 +177,6 @@ var loadShapes = []loadShape{
 	{"role_pattern/roles=100000,patterns=2500", func() string { return rpScaleYAML(100000, 2500) }},
 }
 
-// Full load from YAML bytes: parse, decode and Validate, as at cold start.
 func BenchmarkLoad(b *testing.B) {
 	for _, s := range loadShapes {
 		b.Run(s.name, func(b *testing.B) {
