@@ -316,6 +316,9 @@ func (s *AwsServiceWrapper) GetCallerIdentityInfo(ctx context.Context) (account 
 	if out.Account == nil || out.Arn == nil {
 		return "", false, fmt.Errorf("sts GetCallerIdentity returned incomplete identity")
 	}
+	if utils.ARNPartition(*out.Arn) == "" {
+		return "", false, fmt.Errorf("sts GetCallerIdentity returned an ARN with no partition")
+	}
 
 	s.callerAccount = *out.Account
 	s.callerArn = *out.Arn

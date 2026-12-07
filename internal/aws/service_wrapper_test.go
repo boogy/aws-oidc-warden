@@ -195,6 +195,27 @@ func TestGetCallerIdentityInfo_ArnDetection(t *testing.T) {
 	}
 }
 
+func TestGetCallerPartitionRejectsARNWithoutPartition(t *testing.T) {
+	for _, arn := range []string{"", "not-an-arn", "arn::sts::111111111111:assumed-role/w/s"} {
+		t.Run(arn, func(t *testing.T) {
+			calls := 0
+			w := &AwsServiceWrapper{
+				defaultTimeout: time.Second,
+				getCallerIdentityFn: func(ctx context.Context) (*sts.GetCallerIdentityOutput, error) {
+					calls++
+					return &sts.GetCallerIdentityOutput{Account: aws.String("111111111111"), Arn: aws.String(arn)}, nil
+				},
+			}
+			for range 2 {
+				p, err := w.GetCallerPartition(context.Background())
+				assert.Error(t, err)
+				assert.Empty(t, p)
+			}
+			assert.Equal(t, 2, calls)
+		})
+	}
+}
+
 // ---------- cache keying ----------
 
 // TestAudit_RoleTagCacheNoCrossAccountCollision is the central claim of this
