@@ -2234,7 +2234,6 @@ func (c *Config) AuthorizeRef(issuer, subject string, r RoleRef, claims map[stri
 		}
 	}
 
-	// once a pattern matches, literals naming the same role compete by mapping order unless the earliest grant lists this exact spelling
 	d.authorizing = exact
 	if byPattern && (exact == nil || !slices.Contains(exact.grantedRoles, role)) {
 		d.authorizing = folded
