@@ -1,8 +1,8 @@
 package config
 
 import (
-	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
@@ -13,7 +13,7 @@ import (
 //
 // Requires at least one identity tag (`subject`, or legacy `repo`/
 // `repo-owner`) that matches; every other present dimension tag must also
-// match (AND). Space-separated values within one tag are OR'd.
+// match (AND). Values within one tag separated by spaces or `+` are OR'd.
 //
 // With >1 issuer configured, a role must also carry a matching `issuer` tag
 // or it fails closed (no cross-issuer identity collision).
@@ -196,13 +196,21 @@ func (t *TagAuth) prefixFor(verifiedIssuer string) string {
 	return t.TagPrefix
 }
 
-// valueInList reports whether claimVal exactly equals one of the
-// space-separated values in tagVal. Empty claimVal never matches.
+// tagValueSep reports whether r separates the OR'd values of one tag.
+func tagValueSep(r rune) bool { return r == '+' || unicode.IsSpace(r) }
+
+// valueInList reports whether claimVal exactly equals one of the values in
+// tagVal. Empty claimVal never matches.
 func valueInList(claimVal, tagVal string) bool {
 	if claimVal == "" {
 		return false
 	}
-	return slices.Contains(strings.Fields(tagVal), claimVal)
+	for v := range strings.FieldsFuncSeq(tagVal, tagValueSep) {
+		if v == claimVal {
+			return true
+		}
+	}
+	return false
 }
 
 // repoMatches reports whether claimRepo matches the aow/repo tag value. A
@@ -212,7 +220,7 @@ func repoMatches(claimRepo, tagVal, defaultOrg string) bool {
 	if claimRepo == "" {
 		return false
 	}
-	for want := range strings.FieldsSeq(tagVal) {
+	for want := range strings.FieldsFuncSeq(tagVal, tagValueSep) {
 		if !strings.Contains(want, "/") {
 			if defaultOrg == "" {
 				continue

@@ -37,6 +37,11 @@ func TestTagAuth_Authorize(t *testing.T) {
 	}{
 		{"exact repo", map[string]string{"aow/repo": "acme/api"}, true},
 		{"repo space-list", map[string]string{"aow/repo": "acme/web acme/api"}, true},
+		{"repo plus-list", map[string]string{"aow/repo": "acme/web+acme/api"}, true},
+		{"repo plus-list no match -> deny", map[string]string{"aow/repo": "acme/web+acme/ops"}, false},
+		{"mixed separators", map[string]string{"aow/repo": "acme/api", "aow/event-name": "pull_request + push"}, true},
+		{"each tag ANDs across plus-lists", map[string]string{"aow/repo": "acme/web+acme/api", "aow/actor": "alice+bob"}, false},
+		{"plus-list never joins its parts", map[string]string{"aow/repo": "acme/api", "aow/ref": "refs/heads/ma+in"}, false},
 		{"owner match", map[string]string{"aow/repo-owner": "acme"}, true},
 		{"no identity tag -> deny", map[string]string{"aow/branch": "refs/heads/main"}, false},
 		{"wrong repo -> deny", map[string]string{"aow/repo": "acme/web"}, false},
@@ -77,6 +82,26 @@ func TestTagAuth_Authorize_Disabled(t *testing.T) {
 	assert.False(t, ta.Authorize(map[string]string{"aow/repo": "acme/api"}, map[string]any{"repository": "acme/api"}, "https://issuer.example", "acme/api"))
 }
 
+func TestValueInListSeparators(t *testing.T) {
+	cases := []struct {
+		claim, tag string
+		want       bool
+	}{
+		{"push", "push", true},
+		{"push", "pull_request push", true},
+		{"push", "pull_request+push", true},
+		{"push", "pull_request +\tpush", true},
+		{"pull_request", "pull_request++push", true},
+		{"a+b", "a+b", false},
+		{"a b", "a b", false},
+		{"", "+", false},
+		{"push", "+", false},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, valueInList(c.claim, c.tag), "%q in %q", c.claim, c.tag)
+	}
+}
+
 func TestTagAuth_Authorize_DefaultOrg(t *testing.T) {
 	const iss = "https://issuer.example"
 	ta := &TagAuth{Enabled: true, TagPrefix: "aow/", DefaultOrg: "acme"}
@@ -89,6 +114,7 @@ func TestTagAuth_Authorize_DefaultOrg(t *testing.T) {
 		{"bare expands to default org", map[string]string{"aow/repo": "api"}, true},
 		{"bare wrong repo", map[string]string{"aow/repo": "web"}, false},
 		{"bare list one matches", map[string]string{"aow/repo": "web api"}, true},
+		{"bare plus-list one matches", map[string]string{"aow/repo": "web+api"}, true},
 		{"full form still works", map[string]string{"aow/repo": "acme/api"}, true},
 		{"full form other org allowed", map[string]string{"aow/repo": "beta/web acme/api"}, true},
 		{"bare 'org/' token never matches", map[string]string{"aow/repo": "acme/"}, false},

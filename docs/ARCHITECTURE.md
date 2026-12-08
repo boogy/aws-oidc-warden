@@ -343,7 +343,7 @@ Both features are opt-in and default to `false`:
 
 - The role must carry at least one identity tag matching the verified subject — canonical `aow/subject`, or the legacy `aow/repo` / `aow/repo-owner` aliases.
 - With more than one configured issuer, a matching `aow/issuer` tag is also required.
-- Every _other_ dimension tag present must also match — AND across tags, OR within one tag's space-separated values. `aow/claim.<name>` matches the raw verified claim and can only ever narrow the decision.
+- Every _other_ dimension tag present must also match — AND across tags, OR within one tag's values separated by spaces or `+`. `aow/claim.<name>` matches the raw verified claim and can only ever narrow the decision.
 - `tag_auth.default_org` expands a bare `aow/repo` value (no `/`) to `<default_org>/<name>`, so tags can read `my-service` instead of `org/my-service`.
 
 **Session tags and chaining.** When `session_tags_transitive` is true (**recommended**), every attached session tag is marked transitive and propagates immutably through later role chaining. Without it the tags are dropped at the first hop and any ABAC policy past it loses the caller's identity.

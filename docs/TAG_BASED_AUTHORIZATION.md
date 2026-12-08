@@ -58,7 +58,7 @@ The combining rules:
 ![Tag matching: AND across tags, OR within a tag](img/tag-auth-matching.svg)
 
 - **AND across tags** — every `aow/*` tag present on the role must match its corresponding claim. Add more tags to narrow access.
-- **OR within a tag** — a tag value is a single value or a **space-separated list**; the claim must equal one of them.
+- **OR within a tag** — a tag value is a single value or a list separated by **spaces or `+`** (`main+release`, `main release`); the claim must equal one of them. Each tag is ANDed with the others.
 - **Identity gate** — the role must carry at least one identity tag — the canonical `aow/subject`, or the legacy `aow/repo` / `aow/repo-owner` aliases (GitHub-shaped subjects, retained through the v2 migration window) — and match it. A role with no identity tag is never assumable via tag-auth (prevents an untagged role from being broadly assumable).
 - **Issuer gate (multi-issuer)** — once **more than one** issuer is configured, a role must also carry a matching `aow/issuer` tag or tag-auth fails closed for it: without the tag, tag-auth cannot tell which issuer's identity namespace the role trusts, and one issuer's subject could collide with another's. With a single issuer the tag is optional, but still checked if present.
 - **Exact matching** — unlike `role_mappings` (which compile anchored regex), tag values are matched **exactly**. AWS tag values allow only letters, digits, spaces, and `_ . : / = + - @` — no regex metacharacters. Use a space-list for several specific values, or `aow/repo-owner` for a whole org.
@@ -198,7 +198,7 @@ Rules:
 
 - **AND with everything else.** Each `aow/claim.*` tag is one more condition on top of the issuer gate, the identity gate, and any named dimension tags.
 - **Never grants, only narrows.** `aow/claim.*` is not an identity tag: a role carrying only `aow/claim.*` tags and no `aow/subject` / `aow/repo` / `aow/repo-owner` is denied by the identity gate before these are read.
-- **Exact match, space-list = OR** — same as every other tag.
+- **Exact match, list = OR** (spaces or `+`) — same as every other tag.
 - **List claims match any element**; scalars (string, bool, number) compare by their canonical text; objects, `null` and absent claims never match.
 - **Case-sensitive**, because IAM preserves tag-key case.
 
@@ -255,7 +255,7 @@ With that config a role tagged `gh/subject` is reachable only by a GitHub token,
 - **The tag is compared to the claim VALUE, not its JSON type.** A scalar claim is rendered to its canonical text first — the same rendering conditions, audit records, and session tags use — so `aow/claim.email_verified = true` matches whether the issuer mints the bool `true` or the string `"true"`, and `aow/claim.seats = 42` matches the JSON number `42`. List elements are read the same way. A shape with no readable text — an object, `null`, or an absent claim — still never matches; since `aow/claim.*` can only narrow, that is fail-closed. Before v3.0.0 this form read strings only, so a tag naming a bool or numeric claim silently denied every caller instead of narrowing as written.
 - **Unknown key under the prefix → deny.** Every tag under the prefix must name a dimension or `claim.<name>`, a value the issuer sets in the token; a miscased or misspelled key (`aow/Branch`, `aow/brnach`) denies instead of being skipped, logged as `authz.tag_auth.unknown_key` with the offending `tagKey`. Keys under another issuer's longer, nested prefix (`aow/gh/…` beside `aow/`) are that issuer's and are not counted.
 - **Prefix collisions.** Only keys under the prefix in force for the verifying issuer are inspected; unrelated tags (cost-center, team, …) are ignored. A prefix without a trailing separator (`gh`) also claims unrelated keys that start with it (`ghost-team`), which now deny. Changing a prefix changes which keys are read — keep it consistent with how roles are tagged.
-- **Tag charset.** `*`, `(`, `)`, `[`, `]`, `|`, `^`, `$`, `\`, `?`, `,` are rejected by AWS in tag values. Lists are **space**-separated, not comma.
+- **Tag charset.** `*`, `(`, `)`, `[`, `]`, `|`, `^`, `$`, `\`, `?`, `,` are rejected by AWS in tag values. Lists are separated by spaces or `+`, not comma, so a value containing `+` or a space cannot be matched literally.
 - **`aow/branch` vs `aow/ref`.** `aow/branch` is forgiving (matches the full ref _or_ the short name); `aow/ref` is strict (full ref only). Prefer `aow/ref` when you need an exact ref including tags like `refs/tags/v1.2.3`.
 - **A transient tag read failure is 503, not 403.** Throttling, an AWS server fault, a network error or a timeout answers `503 role_tags_unavailable`; access denied, a missing role or spoke, or an account `cross_account` refuses stays `403 permission_denied`.
 - **Caching.** Spoke credentials are cached until ~5 min before expiry; role tags are cached ~60 s. A tag change can take up to ~60 s to take effect.
