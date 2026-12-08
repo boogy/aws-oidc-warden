@@ -58,10 +58,10 @@ The combining rules:
 ![Tag matching: AND across tags, OR within a tag](img/tag-auth-matching.svg)
 
 - **AND across tags** — every `aow/*` tag present on the role must match its corresponding claim. Add more tags to narrow access.
-- **OR within a tag** — a tag value is a single value or a list separated by **spaces or `+`** (`main+release`, `main release`); the claim must equal one of them. Each tag is ANDed with the others.
+- **OR within a tag** — a tag value is a single value or a list separated by **spaces or `+`** (`main+release`, `main release`); the claim must equal one of them.
 - **Identity gate** — the role must carry at least one identity tag — the canonical `aow/subject`, or the legacy `aow/repo` / `aow/repo-owner` aliases (GitHub-shaped subjects, retained through the v2 migration window) — and match it. A role with no identity tag is never assumable via tag-auth (prevents an untagged role from being broadly assumable).
 - **Issuer gate (multi-issuer)** — once **more than one** issuer is configured, a role must also carry a matching `aow/issuer` tag or tag-auth fails closed for it: without the tag, tag-auth cannot tell which issuer's identity namespace the role trusts, and one issuer's subject could collide with another's. With a single issuer the tag is optional, but still checked if present.
-- **Exact matching** — unlike `role_mappings` (which compile anchored regex), tag values are matched **exactly**. AWS tag values allow only letters, digits, spaces, and `_ . : / = + - @` — no regex metacharacters. Use a space-list for several specific values, or `aow/repo-owner` for a whole org.
+- **Exact matching** — unlike `role_mappings` (which compile anchored regex), tag values are matched **exactly**. AWS tag values allow only letters, digits, spaces, and `_ . : / = + - @` — no regex metacharacters. Use a value list (spaces or `+`) for several specific values, or `aow/repo-owner` for a whole org.
 - **Any claim, any issuer** — every named suffix below (`ref`, `actor`, `workflow-ref`, …) spells a GitHub Actions claim. `aow/claim.<name>` reaches any other verified claim by its raw name, so a non-GitHub issuer is not limited to `aow/subject`: `aow/claim.project_path: acme/api` for GitLab, `aow/claim.groups: platform` for an OIDC provider that mints group lists. It ANDs with everything else and, because it is not an identity tag, it can only narrow access. See [Constraining any claim](#constraining-any-claim-aowclaimname).
 
 ### Equivalence with `role_mappings.conditions`
@@ -77,7 +77,7 @@ Every tag suffix is its claim name with underscores written as dashes, so a tag 
 | `workflow_ref` (regex) | `aow/workflow-ref`       | `workflow_ref`       | exact                                              |
 | `environment`          | `aow/environment`        | `environment`        | exact; the deployment environment a job declares   |
 | `runner_environment`   | `aow/runner-environment` | `runner_environment` | exact; `github-hosted` / `self-hosted`             |
-| `actor` (regex list)   | `aow/actor`              | `actor`              | exact; space-list = OR                             |
+| `actor` (regex list)   | `aow/actor`              | `actor`              | exact; value list = OR                             |
 | _any claim name_       | `aow/claim.<name>`       | `<name>`             | exact; issuer-agnostic; **new in 3.0.0**           |
 
 > **Changed in 3.0.0** — `aow/environment` checked `runner_environment` in v2, while `conditions.environment` checked it too; both now check the deployment-environment claim, and the runner type has its own key on each side. A role still tagged `aow/environment: github-hosted` no longer matches (fail-closed) — retag it `aow/runner-environment`. There is no `aow/branch` equivalent under `conditions:`; write `ref` with a regex.
@@ -90,19 +90,19 @@ Tag keys use a configurable prefix (`tag_auth.tag_prefix`, default `aow/`). An i
 
 | Tag (default prefix)     | Claim checked                    | Notes                                                              |
 | ------------------------ | -------------------------------- | ------------------------------------------------------------------ |
-| `aow/subject`            | canonical subject (any issuer)   | **canonical identity tag**; exact or space-list                    |
+| `aow/subject`            | canonical subject (any issuer)   | **canonical identity tag**; exact or value list                    |
 | `aow/issuer`             | verified `iss`                   | **required with >1 configured issuer**; optional with a single one |
-| `aow/repo`               | `repository` (e.g. `acme/api`)   | legacy identity alias (GitHub); exact or space-list                |
+| `aow/repo`               | `repository` (e.g. `acme/api`)   | legacy identity alias (GitHub); exact or value list                |
 | `aow/repo-owner`         | `repository_owner` (e.g. `acme`) | legacy identity alias; whole org; OR with `aow/repo`/`aow/subject` |
 | `aow/branch`             | `ref` **or** short branch name   | `main` or `refs/heads/main`                                        |
 | `aow/ref`                | `ref`                            | exact full ref                                                     |
-| `aow/ref-type`           | `ref_type` (`branch`/`tag`)      | exact or space-list                                                |
-| `aow/event-name`         | `event_name` (`push`, …)         | exact or space-list                                                |
+| `aow/ref-type`           | `ref_type` (`branch`/`tag`)      | exact or value list                                                |
+| `aow/event-name`         | `event_name` (`push`, …)         | exact or value list                                                |
 | `aow/workflow-ref`       | `workflow_ref`                   | exact full `owner/repo/.github/workflows/x.yml@ref`                |
 | `aow/environment`        | `environment`                    | deployment environment a job declares; **changed in 3.0.0**        |
 | `aow/runner-environment` | `runner_environment`             | `github-hosted` / `self-hosted`; **new in 3.0.0**                  |
-| `aow/actor`              | `actor`                          | exact or space-list                                                |
-| `aow/claim.<name>`       | the raw claim `<name>`           | any issuer, any claim; exact or space-list; **new in 3.0.0**       |
+| `aow/actor`              | `actor`                          | exact or value list                                                |
+| `aow/claim.<name>`       | the raw claim `<name>`           | any issuer, any claim; exact or value list; **new in 3.0.0**       |
 
 ### Example
 
