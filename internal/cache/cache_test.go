@@ -3,12 +3,16 @@ package cache
 // Covers the Cache interface, NewCache backend selection, and the
 // cross-issuer isolation property every backend must hold.
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/logevent"
 )
 
 func TestNewCacheBackendSelection(t *testing.T) {
@@ -181,4 +185,41 @@ func TestS3CacheFormatKeyNoTraversalEscape(t *testing.T) {
 	}
 	// S3 doesn't collapse "..", so IAM policies scoped by ARN prefix
 	// (e.g. arn:aws:s3:::bucket/jwks/*) aren't bypassed by this key.
+}
+
+func TestNewCacheS3OwnerPin(t *testing.T) {
+	tests := []struct {
+		name       string
+		owner      string
+		wantWarned int
+	}{
+		{"owner set is pinned and quiet", "111122223333", 0},
+		{"owner unset warns", "", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AWS_REGION", "us-east-1")
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(logevent.NewHandler(slog.NewJSONHandler(&buf, nil))))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			c, err := NewCache(&config.Config{Cache: &config.Cache{
+				Type: "s3", S3Bucket: "b", S3Prefix: "jwks", S3BucketOwner: tt.owner,
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s3c, ok := c.(*s3Cache)
+			if !ok {
+				t.Fatalf("expected *s3Cache, got %T", c)
+			}
+			if s3c.expectedOwner != tt.owner {
+				t.Fatalf("expectedOwner = %q, want %q", s3c.expectedOwner, tt.owner)
+			}
+			if got := strings.Count(buf.String(), `"cache.s3_owner_unpinned"`); got != tt.wantWarned {
+				t.Fatalf("cache.s3_owner_unpinned logged %d times, want %d", got, tt.wantWarned)
+			}
+		})
+	}
 }

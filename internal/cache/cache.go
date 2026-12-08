@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/types"
 )
 
@@ -112,13 +113,17 @@ func NewCache(cfg *config.Config) (Cache, error) {
 		)
 
 	case "s3":
-		// Configure the S3 cache with TTL and local cache size from config
+		if cfg.Cache.S3BucketOwner == "" {
+			logevent.Warn(context.Background(), nil, logevent.CacheS3OwnerUnpinned, "s3 jwks cache is not pinned to a bucket owner",
+				slog.String("bucket", cfg.Cache.S3Bucket))
+		}
 		return NewS3Cache(
 			cfg.Cache.S3Bucket,
 			cfg.Cache.S3Prefix,
 			WithDefaultTTL(GetConfiguredTTL(cfg)),
 			WithMaxLocalSize(GetConfiguredMaxLocalSize(cfg)),
 			WithS3Cleanup(cfg.Cache.S3Cleanup),
+			WithS3ExpectedBucketOwner(cfg.Cache.S3BucketOwner),
 		)
 
 	default:

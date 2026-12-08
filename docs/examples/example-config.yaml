@@ -102,6 +102,7 @@ cache:
   # s3_bucket: "arn:aws:s3:::aws-oidc-warden-cache" # type: s3
   # s3_prefix: "jwks-cache"                     # type: s3
   # s3_cleanup: true                            # type: s3
+  # s3_bucket_owner: "111122223333"             # type: s3; account that must own s3_bucket
 
 ####################################################################################
 # S3 CONFIG — docs/CONFIGURATION.md#split-configuration, #hot-reloading

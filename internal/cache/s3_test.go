@@ -24,11 +24,13 @@ type mockS3 struct {
 	deleteCalls int
 	lastPutKey  string
 	lastDelKey  string
+	owners      []*string
 }
 
 func (m *mockS3) GetObject(_ context.Context, params *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 	m.mu.Lock()
 	m.getCalls++
+	m.owners = append(m.owners, params.ExpectedBucketOwner)
 	fn := m.getFn
 	m.mu.Unlock()
 	if fn == nil {
@@ -40,6 +42,7 @@ func (m *mockS3) GetObject(_ context.Context, params *s3.GetObjectInput, _ ...fu
 func (m *mockS3) PutObject(_ context.Context, params *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
 	m.mu.Lock()
 	m.putCalls++
+	m.owners = append(m.owners, params.ExpectedBucketOwner)
 	m.lastPutKey = *params.Key
 	m.mu.Unlock()
 	return &s3.PutObjectOutput{}, nil
@@ -48,6 +51,7 @@ func (m *mockS3) PutObject(_ context.Context, params *s3.PutObjectInput, _ ...fu
 func (m *mockS3) DeleteObject(_ context.Context, params *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
 	m.mu.Lock()
 	m.deleteCalls++
+	m.owners = append(m.owners, params.ExpectedBucketOwner)
 	m.lastDelKey = *params.Key
 	m.mu.Unlock()
 	return &s3.DeleteObjectOutput{}, nil
@@ -250,5 +254,41 @@ func TestS3CacheFormatKey(t *testing.T) {
 	c.prefix = ""
 	if got := c.formatKey("key1"); got != "key1" {
 		t.Fatalf("formatKey without prefix = %q, want key1", got)
+	}
+}
+
+func TestS3CacheExpectedBucketOwner(t *testing.T) {
+	tests := []struct {
+		name  string
+		owner string
+	}{
+		{"owner set is sent on every call", "111122223333"},
+		{"owner unset is omitted", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := &mockS3{}
+			mock.getFn = func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
+				return &s3.GetObjectOutput{Body: s3ObjectBody(t, testJWKS("kid1"), time.Now().Add(-time.Minute))}, nil
+			}
+			c := newTestS3Cache(mock)
+			c.cleanup = true
+			c.expectedOwner = tt.owner
+
+			c.Get(context.Background(), "key1")
+			c.Set(context.Background(), "key2", testJWKS("kid2"), time.Minute)
+
+			if mock.getCalls != 1 || mock.deleteCalls != 1 || mock.putCalls != 1 {
+				t.Fatalf("calls get=%d delete=%d put=%d, want 1 each", mock.getCalls, mock.deleteCalls, mock.putCalls)
+			}
+			for i, got := range mock.owners {
+				switch {
+				case tt.owner == "" && got != nil:
+					t.Errorf("call %d sent ExpectedBucketOwner %q, want none", i, *got)
+				case tt.owner != "" && (got == nil || *got != tt.owner):
+					t.Errorf("call %d ExpectedBucketOwner = %v, want %q", i, got, tt.owner)
+				}
+			}
+		})
 	}
 }
