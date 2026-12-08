@@ -230,7 +230,7 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 		return nil, fmt.Errorf("x-amzn-oidc-data header is absent: request may have bypassed ALB OIDC")
 	}
 
-	unverified, _, err := jwt.NewParser().ParseUnverified(input.ALBOIDCData, jwt.MapClaims{})
+	unverified, _, err := jwt.NewParser(jwt.WithPaddingAllowed()).ParseUnverified(input.ALBOIDCData, jwt.MapClaims{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse ALB OIDC JWT: %w", err)
 	}
@@ -267,6 +267,7 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 		jwt.MapClaims{},
 		func(t *jwt.Token) (any, error) { return ecKey, nil },
 		jwt.WithValidMethods([]string{"ES256"}),
+		jwt.WithPaddingAllowed(),
 		jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(),
 		jwt.WithLeeway(bounds.leeway),

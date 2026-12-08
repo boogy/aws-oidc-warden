@@ -8,11 +8,14 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,6 +140,68 @@ func TestALBExtractor_Extract(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "org/repo", claims.Repository)
 	assert.Equal(t, "octocat", claims.Actor)
+}
+
+func padSegment(s string) string { return s + strings.Repeat("=", (4-len(s)%4)%4) }
+
+// makePaddedALBJWT signs over the padded header.payload, as the ALB does.
+func makePaddedALBJWT(t *testing.T, key *ecdsa.PrivateKey, kid, signer string, claims map[string]any) string {
+	t.Helper()
+	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims(claims))
+	tok.Header["kid"] = kid
+	tok.Header["signer"] = signer
+	h, err := json.Marshal(tok.Header)
+	require.NoError(t, err)
+	c, err := json.Marshal(claims)
+	require.NoError(t, err)
+	input := padSegment(base64.RawURLEncoding.EncodeToString(h)) + "." + padSegment(base64.RawURLEncoding.EncodeToString(c))
+	sig, err := jwt.SigningMethodES256.Sign(input, key)
+	require.NoError(t, err)
+	return input + "." + padSegment(base64.RawURLEncoding.EncodeToString(sig))
+}
+
+func TestALBExtractor_PaddedBase64URL(t *testing.T) {
+	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	const kid = "padded-kid"
+	pubDER, _ := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(pubPEM) }))
+	defer srv.Close()
+
+	claims := func() map[string]any {
+		return map[string]any{
+			"iss": "https://token.actions.githubusercontent.com", "sub": "repo:org/repo:ref:refs/heads/main",
+			"aud": "sts.amazonaws.com", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
+			"repository": "org/repo",
+		}
+	}
+	good := makeALBJWT(t, priv, kid, testALBSigner, claims())
+	padded := makePaddedALBJWT(t, priv, kid, testALBSigner, claims())
+	forged := makePaddedALBJWT(t, other, kid, testALBSigner, claims())
+	require.True(t, strings.HasSuffix(padded, "="), "ES256 signature must need padding")
+
+	tests := []struct {
+		name    string
+		token   string
+		wantErr bool
+	}{
+		{"unpadded token verifies", good, false},
+		{"padded token verifies", padded, false},
+		{"padded token with foreign signature is rejected", forged, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ex := newTestALBExtractor(testALBSigner, githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com"), 30*time.Second, 0, 0, validator.WithALBKeyEndpoint(srv.URL+"/%s"), validator.WithALBHTTPClient(srv.Client()))
+			got, err := ex.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: tt.token, AWSRegion: "us-east-1"})
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "org/repo", got.Repository)
+		})
+	}
 }
 
 func TestALBExtractor_MissingHeader(t *testing.T) {
