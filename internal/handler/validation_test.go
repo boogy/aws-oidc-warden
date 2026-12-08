@@ -16,6 +16,13 @@ func TestValidateRole(t *testing.T) {
 		{"arn:aws:iam::123456789012:role/path/to/MyRole", nil},
 		{"arn:aws-us-gov:iam::123456789012:role/MyRole", nil},
 		{"arn:aws-cn:iam::123456789012:role/MyRole", nil},
+		{"arn:aws-eusc:iam::123456789012:role/MyRole", nil},
+		{"arn:aws-iso:iam::123456789012:role/MyRole", nil},
+		{"arn:aws-iso-b:iam::123456789012:role/MyRole", nil},
+		{"arn:aws-iso-e:iam::123456789012:role/MyRole", nil},
+		{"arn:aws-iso-f:iam::123456789012:role/MyRole", nil},
+		{"arn:aws-iso-z:iam::123456789012:role/MyRole", ErrInvalidRoleFormat},
+		{"arn:AWS:iam::123456789012:role/MyRole", ErrInvalidRoleFormat},
 		{"", ErrEmptyRole},
 		{"arn:aws:s3:::bucket", ErrInvalidRoleFormat},
 		{"arn:aws:iam::123456789012:user/ci", ErrInvalidRoleFormat},
@@ -23,10 +30,16 @@ func TestValidateRole(t *testing.T) {
 		{"arn:aws:iam::123456789012:role/", ErrInvalidRoleFormat},
 		{"arn:aws:iam:::role/MyRole", ErrInvalidRoleFormat},
 		{"arn:aws:iam::123456789012", ErrInvalidRoleFormat},
+		{"arn:aws:iam::12345678901:role/MyRole", ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role/" + strings.Repeat("a", 65), ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role/My Role", ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role//MyRole", ErrInvalidRoleFormat},
+		{"arn:aws:iam:us-east-1:123456789012:role/MyRole", ErrInvalidRoleFormat},
+		{"arn:aws:iam::123456789012:role/" + strings.Repeat("a", 64), nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {
-			err := validateRole(tc.role)
+			_, err := validateRole(tc.role)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("validateRole(%q) = %v, want %v", tc.role, err, tc.wantErr)
 			}

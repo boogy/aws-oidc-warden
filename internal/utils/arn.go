@@ -7,6 +7,16 @@ import (
 	awsarn "github.com/aws/aws-sdk-go-v2/aws/arn"
 )
 
+// ARNPartition returns the partition of a well-formed ARN, or "" when it has none.
+func ARNPartition(arn string) string {
+	rest, ok := strings.CutPrefix(arn, "arn:")
+	if !ok {
+		return ""
+	}
+	p, _, _ := strings.Cut(rest, ":")
+	return p
+}
+
 // ParseRoleARN returns the account ID and role name (final path segment) of an IAM role ARN.
 func ParseRoleARN(roleARN string) (account, roleName string, err error) {
 	a, err := awsarn.Parse(roleARN)

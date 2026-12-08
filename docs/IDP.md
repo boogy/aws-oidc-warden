@@ -63,6 +63,7 @@ Under [`idp.only`](#idp-only-mode) every authorized request takes the IdP path: 
 - The limit is still `max_session_duration` (1h when unset, so a tag grant is capped at 1h); over it answers 400 `duration_exceeds_cap`. See [Session lifetime](CONFIGURATION.md#session-lifetime).
 - `idp_token: false` on a `roles` item is a load error while `only` is true; at mapping or `role_groups` level it is indistinguishable from unset and is ignored.
 - `only` is live like `enabled`. To leave IdP-only mode, set `only: false`.
+- Target roles need only the IdP trust; drop their hub-role trust. The one exception is the cross-account [spoke role](TAG_BASED_AUTHORIZATION.md#spoke-role-one-per-member-account-tag-auth-only): `tag_auth` reads a role's tags through it, and the hub assumes it with `AssumeRole`, so it keeps its hub trust. Without cross-account tag-auth no role trusts the hub.
 - A reload that removes the whole `idp` block while `only` is true is rejected and the running config stays; set `only: false` first. A cold start has no running config to compare: it loads the config as it then stands.
 - A reload that sets `only` while no `idp` block existed at startup is rejected and the running config stays: no IdP was built to serve it. Ship `idp` and `only` in a function deploy, which cold-starts every environment, not a remote config push.
 - `AOW_IDP_ONLY=true` with no `idp` block once every layer is merged fails the load, and a reload that removes the block is rejected; an unparseable value always fails. Set it in the environment, not only in the S3 overlay, to hold every cold start to IdP-only.
@@ -302,7 +303,8 @@ Full key reference: [CONFIGURATION.md](CONFIGURATION.md#idp-optional-identity-pr
 
 - `max_session_duration` is set per mapping (or in `role_groups[].defaults`) and applies to every role that mapping grants unless a role [sets its own](CONFIGURATION.md#per-role-settings): 15m to 12h, default `1h`. There is no service-wide ceiling; each role's trust policy and IAM `MaxSessionDuration` are the hard limits.
 - `idp` is base-only: config fragments and the mappings file cannot carry it.
-- A role in another account needs `cross_account.enabled: true` and, when `allowed_accounts` is non-empty, that account listed in it, as for `AssumeRole`; otherwise the request is refused with 403 `permission_denied`. The exchange never uses the spoke role.
+- A role in another account needs `cross_account.enabled: true`, the account not in `denied_accounts` and, when `allowed_accounts` is non-empty, listed in it, as for `AssumeRole`; otherwise the request is refused with 403 `permission_denied`. The exchange never uses the spoke role.
+- A role in another partition than the warden (e.g. `aws-us-gov` from `aws`) is reachable only through the IdP: the exchange uses an STS client in the role's partition, without the hub's endpoint override, FIPS or dual-stack settings. `AssumeRole` refuses it ("role is in another partition; enable the IdP for this role"), and tag-auth never grants it.
 
 ## Session duration
 

@@ -128,7 +128,7 @@ func TestProcessRequest_TokenValidationErrorIsSentinel(t *testing.T) {
 
 	_, err := proc.ProcessRequest(
 		context.Background(),
-		&handler.RequestData{Token: "t", Role: "r"},
+		&handler.RequestData{Token: "t", Role: testRoleARN},
 		validator.ExtractionInput{Token: "t"},
 		"req-id",
 		slog.Default(),
@@ -387,6 +387,30 @@ func TestProcessRequest_TagAuthReadFailureDenies(t *testing.T) {
 			assert.Equal(t, tt.wantReason, sink.last(t)["reason"])
 		})
 	}
+}
+
+func TestProcessRequest_TagAuthUnknownKeyLogsKey(t *testing.T) {
+	cfg := baseTagCfg(t)
+	claims := &types.Claims{
+		Issuer: testIssuer, Subject: "acme/api",
+		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+		Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+	}
+	fc := &fakeConsumer{tags: map[string]string{"aow/repo": "acme/api", "aow/Branch": "main", "aow/zz": "x"}, allowAccount: true}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sink := &fakeAuditSink{}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
+	_, err := proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Token: "t", Role: "arn:aws:iam::111111111111:role/app"},
+		validator.ExtractionInput{Token: "t"},
+		"rid", log)
+
+	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
+	assert.Empty(t, fc.assumed)
+	assert.Contains(t, buf.String(), `"eventType":"authz.tag_auth.unknown_key"`)
+	assert.Contains(t, buf.String(), `"tagKey":"aow/Branch"`)
+	assert.Equal(t, "tag-auth role carries a tag key that names no dimension", sink.last(t)["reason"])
 }
 
 // The audit record must attribute a tag-authorized grant to tag-auth, not to an
@@ -733,7 +757,21 @@ func TestProcessRequest_AssumeRoleDenied(t *testing.T) {
 }
 
 func TestProcessRequest_AssumeRoleAccountNotAllowed(t *testing.T) {
-	fc, _ := assumeFailingProc(t, fmt.Errorf("%w: arn:aws:iam::111111111111:role/app", gtvaws.ErrAccountNotAllowed))
+	tests := []struct {
+		name       string
+		err        error
+		wantReason string
+	}{
+		{"account", fmt.Errorf("%w: arn:aws:iam::111111111111:role/app", gtvaws.ErrAccountNotAllowed), "target account not allowed"},
+		{"other partition", fmt.Errorf("%w: %w: in partition aws-us-gov", gtvaws.ErrAccountNotAllowed, gtvaws.ErrOtherPartition), "role is in another partition; enable the IdP for this role"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) { assumeRoleAccountNotAllowed(t, tt.err, tt.wantReason) })
+	}
+}
+
+func assumeRoleAccountNotAllowed(t *testing.T, assumeErr error, wantReason string) {
+	fc, _ := assumeFailingProc(t, assumeErr)
 	sink := &fakeAuditSink{}
 	proc := handler.NewRequestProcessor(config.NewStaticProvider(baseTagCfg(t)), fc, &tagModeExtractor{&types.Claims{
 		Issuer: testIssuer, Subject: "acme/api",
@@ -748,7 +786,7 @@ func TestProcessRequest_AssumeRoleAccountNotAllowed(t *testing.T) {
 	assert.False(t, errors.Is(err, handler.ErrAssumeRoleFailed))
 	rec := sink.last(t)
 	assert.Equal(t, "account_check", rec["stage"])
-	assert.Equal(t, "target account not allowed", rec["reason"])
+	assert.Equal(t, wantReason, rec["reason"])
 }
 
 func TestProcessRequest_AssumeRoleInfraFailure(t *testing.T) {
@@ -835,4 +873,106 @@ func TestProcessRequest_MappingSessionTagsReachAssumeRole(t *testing.T) {
 			assert.Equal(t, len(tc.wantTags), len(rec["sessionTags"].(map[string]any)))
 		})
 	}
+}
+
+func TestProcessRequest_RolePattern(t *testing.T) {
+	tests := []struct {
+		name         string
+		role         string
+		allowAccount bool
+		tagRepo      string
+		wantErr      error
+	}{
+		{"pattern grant", "arn:aws:iam::111111111111:role/deploy-web", true, "", nil},
+		{"name mismatch", "arn:aws:iam::111111111111:role/admin", true, "", handler.ErrRoleNotPermitted},
+		{"account outside allowed_accounts", "arn:aws:iam::333333333333:role/deploy-web", true, "", handler.ErrRoleNotPermitted},
+		{"unlisted account falls to tag-auth", "arn:aws:iam::333333333333:role/deploy-web", true, "acme/api", nil},
+		{"covered name under a path is never tag-authorized", "arn:aws:iam::111111111111:role/x/deploy-web", true, "acme/api", handler.ErrRoleNotPermitted},
+		{"global account guard first", "arn:aws:iam::111111111111:role/deploy-web", false, "", handler.ErrAccountNotAllowed},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{
+				Issuers:         []config.IssuerConfig{{Issuer: testIssuer, Provider: "github", Audiences: []string{"sts.amazonaws.com"}}},
+				RoleSessionName: "test",
+				Cache:           &config.Cache{TTL: 0},
+				TagAuth:         &config.TagAuth{Enabled: true, TagPrefix: "aow/"},
+				CrossAccount:    &config.CrossAccount{Enabled: true},
+				RoleMappings: []config.RoleMapping{{Subject: config.Patterns{"acme/api"}, Roles: []config.RoleEntry{{
+					RolePattern:     `arn:aws:iam::\d{12}:role/deploy-.+`,
+					AllowedAccounts: []string{"111111111111", "222222222222"},
+				}}}},
+			}
+			require.NoError(t, cfg.Validate())
+			claims := &types.Claims{Issuer: testIssuer, Subject: "acme/api", Raw: map[string]any{"repository": "acme/api"}}
+			exp := time.Now()
+			fc := &fakeConsumer{
+				tags:         map[string]string{"aow/repo": tc.tagRepo},
+				assumeOut:    &ststypes.Credentials{AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"), SessionToken: aws.String("ST"), Expiration: &exp},
+				allowAccount: tc.allowAccount,
+			}
+			proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, nil, "test")
+			_, err := proc.ProcessRequest(context.Background(),
+				&handler.RequestData{Token: "t", Role: tc.role},
+				validator.ExtractionInput{Token: "t"}, "rid", slog.Default())
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+				assert.Equal(t, tc.role, fc.assumed)
+				return
+			}
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Zero(t, fc.assumeCalls)
+		})
+	}
+}
+
+func TestProcessRequest_TagAuthAccountRevokedMidRequestRefusesAtAccountCheck(t *testing.T) {
+	cfg := baseTagCfg(t)
+	claims := &types.Claims{
+		Issuer: testIssuer, Subject: "acme/api",
+		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+		Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+	}
+	fc := &fakeConsumer{
+		tagsErr:      fmt.Errorf("refusing to read tags for role r: %w", gtvaws.ErrAccountNotAllowed),
+		allowAccount: true,
+	}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sink := &fakeAuditSink{}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
+	_, err := proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Token: "t", Role: "arn:aws:iam::222222222222:role/app"},
+		validator.ExtractionInput{Token: "t"}, "rid", log)
+
+	require.ErrorIs(t, err, handler.ErrAccountNotAllowed)
+	assert.Empty(t, fc.assumed)
+	assert.NotContains(t, buf.String(), `"eventType":"authz.tag_auth.lookup_failure"`)
+	assert.Equal(t, "account_check", sink.last(t)["stage"])
+}
+
+func TestProcessRequest_TagAuthUnreachableRoleDeniesWithoutLookupWarning(t *testing.T) {
+	cfg := baseTagCfg(t)
+	claims := &types.Claims{
+		Issuer: testIssuer, Subject: "acme/api",
+		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+		Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+	}
+	fc := &fakeConsumer{
+		tags:         map[string]string{"aow/repo": "acme/api"},
+		tagsErr:      fmt.Errorf("%w: %w: hub credentials cannot reach partition aws-us-gov from aws", gtvaws.ErrAccountNotAllowed, gtvaws.ErrOtherPartition),
+		allowAccount: true,
+	}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sink := &fakeAuditSink{}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
+	_, err := proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Token: "t", Role: "arn:aws-us-gov:iam::111111111111:role/app"},
+		validator.ExtractionInput{Token: "t"}, "rid", log)
+
+	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
+	assert.Empty(t, fc.assumed)
+	assert.NotContains(t, buf.String(), `"eventType":"authz.tag_auth.lookup_failure"`)
+	assert.Contains(t, sink.last(t)["reason"], "in another partition")
 }

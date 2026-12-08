@@ -52,17 +52,17 @@ func TestGetRoleTags_PathAndCaseVariantsShareOneLookup(t *testing.T) {
 
 func TestGetRoleTags_PartitionsDoNotShareEntries(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
-	c, _ := newMissConsumer(m)
-	m.On("GetRole", mock.Anything, mock.Anything).Return(&iam.GetRoleOutput{Role: &iamtypes.Role{}}, nil)
-	for _, arn := range []string{
-		"arn:aws:iam::111111111111:role/deploy",
-		"arn:aws-cn:iam::111111111111:role/deploy",
-		"arn:aws-us-gov:iam::111111111111:role/deploy",
-	} {
-		_, err := c.GetRoleTags(context.Background(), arn)
-		require.NoError(t, err)
+	c, clock := newMissConsumer(m)
+	key, err := roleCacheKey("arn:aws:iam::111111111111:role/deploy")
+	require.NoError(t, err)
+	c.roleTagCache.put(key, map[string]string{"k": "v"}, clock.Add(time.Hour), *clock, maxRoleTags)
+
+	for _, arn := range []string{"arn:aws-cn:iam::111111111111:role/deploy", "arn:aws-us-gov:iam::111111111111:role/deploy"} {
+		tags, err := c.GetRoleTags(context.Background(), arn)
+		require.ErrorIs(t, err, ErrOtherPartition, arn)
+		assert.Nil(t, tags, arn)
 	}
-	m.AssertNumberOfCalls(t, "GetRole", 3)
+	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
 }
 
 func TestGetRoleTags_ConcurrentLookupsCoalesce(t *testing.T) {

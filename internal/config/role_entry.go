@@ -1,10 +1,12 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,9 +18,11 @@ import (
 )
 
 // RoleEntry is one item of a roles list: a bare role ARN or @role_set, or an
-// object whose non-nil settings replace the entry's value for that role.
+// object (role or role_pattern) whose non-nil settings replace the entry's value for that role.
 type RoleEntry struct {
 	Role               string            `mapstructure:"role"                 json:"role"`
+	RolePattern        string            `mapstructure:"role_pattern"         json:"role_pattern,omitempty"`
+	AllowedAccounts    []string          `mapstructure:"allowed_accounts"     json:"allowed_accounts"` // nil = no list; an empty list must survive the clone
 	Conditions         *Condition        `mapstructure:"conditions"           json:"conditions,omitempty"`
 	SessionPolicy      *string           `mapstructure:"session_policy"       json:"session_policy,omitempty"`
 	SessionPolicyFile  *string           `mapstructure:"session_policy_file"  json:"session_policy_file,omitempty"`
@@ -52,11 +56,20 @@ func roleEntryHookFunc() mapstructure.DecodeHookFuncType {
 		case string:
 			return map[string]any{"role": v}, nil
 		case map[string]any:
-			if _, ok := v["role"]; !ok {
-				return nil, errors.New("role object has no `role` key")
+			hasRole, hasPattern := v["role"] != nil, v["role_pattern"] != nil
+			if hasRole == hasPattern {
+				return nil, errors.New("role object needs exactly one of `role` or `role_pattern`")
+			}
+			if s, ok := v["role_pattern"].(string); ok {
+				if s = strings.TrimSpace(s); s == "" {
+					return nil, errors.New("role_pattern must not be empty")
+				}
+				v = maps.Clone(v)
+				v["role_pattern"] = s
+				data = v
 			}
 			for _, key := range utils.SortedKeys(v) {
-				if v[key] == nil {
+				if v[key] == nil && key != "role" && key != "role_pattern" {
 					return nil, fmt.Errorf("role setting %q is present but empty", key)
 				}
 			}
@@ -108,6 +121,8 @@ func (r RoleEntry) hasOverride() bool {
 // validate rejects a present-but-empty override; allow_session_name: false is not empty and clears an inherited name.
 func (r RoleEntry) validate() error {
 	switch {
+	case r.AllowedAccounts != nil && r.RolePattern == "":
+		return errors.New("allowed_accounts requires role_pattern")
 	case r.SessionPolicy != nil && *r.SessionPolicy == "":
 		return errors.New("session_policy must not be empty")
 	case r.SessionPolicyFile != nil && *r.SessionPolicyFile == "":
@@ -173,17 +188,39 @@ func (m RoleMapping) entrySets() [groupCount]bool {
 	}
 }
 
+func (e RoleEntry) label() string {
+	return cmp.Or(e.Role, e.RolePattern)
+}
+
 // expandRoles resolves m.Roles into effective mappings: one per role with overrides, one for the rest.
-func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField string) ([]RoleMapping, error) {
+func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField string, rc regexCache) ([]RoleMapping, error) {
 	wrap := func(err error) error {
 		return fmt.Errorf("%s[%d]: %w", source, i, err)
 	}
 
 	resolved := make([][]string, len(m.Roles))
+	patterns := make([]*rolePattern, len(m.Roles))
 	counts := make(map[string]int)
+	firstPattern := make(map[string]int)
 	for ri, e := range m.Roles {
 		if err := e.validate(); err != nil {
 			return nil, wrap(fmt.Errorf("%s[%d]: %w", rolesField, ri, err))
+		}
+		if e.RolePattern != "" {
+			p, err := parseRolePattern(e.RolePattern, e.AllowedAccounts, rc)
+			if err != nil {
+				return nil, wrap(fmt.Errorf("%s[%d]: %w", rolesField, ri, err))
+			}
+			key := "\x00pattern\x00" + p.label + "\x00" + strings.Join(p.accountKeys(), ",")
+			if first, dup := firstPattern[key]; dup {
+				if e.hasOverride() || m.Roles[first].hasOverride() {
+					return nil, wrap(fmt.Errorf("%s[%d]: role_pattern %q has its own settings and appears more than once in this entry", rolesField, ri, e.RolePattern))
+				}
+				continue
+			}
+			firstPattern[key] = ri
+			patterns[ri] = p
+			continue
 		}
 		arns, err := c.resolveRoleSet([]string{e.Role})
 		if err != nil {
@@ -192,26 +229,51 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 		resolved[ri] = arns
 		keys := make([]string, len(arns))
 		for ai, arn := range arns {
-			keys[ai] = mappedRoleKey(arn)
+			keys[ai] = roleIdentityKey(arn)
 		}
 		for _, key := range slices.Compact(slices.Sorted(slices.Values(keys))) {
 			counts[key]++
 		}
 	}
 
+	for ri, e := range m.Roles {
+		for _, arn := range resolved[ri] {
+			ref, ok := parseRoleRef(arn)
+			if !ok {
+				continue
+			}
+			for pi, p := range patterns {
+				if p != nil && (e.hasOverride() || m.Roles[pi].hasOverride()) && ref.partition == p.partition && p.coversName(ref) {
+					return nil, wrap(fmt.Errorf("role %q is also covered by role_pattern %q in this entry, and one of them has its own settings", arn, p.label))
+				}
+			}
+		}
+	}
+	for pi, p := range patterns {
+		for pj := pi + 1; p != nil && pj < len(patterns); pj++ {
+			if q := patterns[pj]; q != nil && (m.Roles[pi].hasOverride() || m.Roles[pj].hasOverride()) && !p.disjoint(q) {
+				return nil, wrap(fmt.Errorf("role_pattern %q and role_pattern %q may cover the same role in this entry, and one of them has its own settings", p.label, q.label))
+			}
+		}
+	}
+
 	var plain []string
+	var plainPatterns []*rolePattern
 	var overridden []int
 	inherits := [groupCount]bool{}
 	for ri, e := range m.Roles {
 		if e.hasOverride() {
 			overridden = append(overridden, ri)
 			for _, arn := range resolved[ri] {
-				if counts[mappedRoleKey(arn)] > 1 {
+				if counts[roleIdentityKey(arn)] > 1 {
 					return nil, wrap(fmt.Errorf("role %q has its own settings and appears more than once in this entry", arn))
 				}
 			}
 		} else {
 			plain = append(plain, resolved[ri]...)
+			if patterns[ri] != nil {
+				plainPatterns = append(plainPatterns, patterns[ri])
+			}
 		}
 		for g, set := range e.overrides() {
 			if !set {
@@ -227,20 +289,23 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 	}
 
 	var pieces []RoleMapping
-	if len(plain) > 0 {
+	if len(plain) > 0 || len(plainPatterns) > 0 {
 		base := m
-		base.Roles, base.grantedRoles = nil, plain
+		base.Roles, base.grantedRoles, base.rolePatterns = nil, plain, plainPatterns
 		pieces = append(pieces, base)
 	}
 	for _, ri := range overridden {
 		e := m.Roles[ri]
 		piece := e.overlay(m)
-		piece.Roles, piece.grantedRoles, piece.roleLabel = nil, resolved[ri], e.Role
+		piece.Roles, piece.grantedRoles, piece.roleLabel = nil, resolved[ri], e.label()
+		if patterns[ri] != nil {
+			piece.rolePatterns = []*rolePattern{patterns[ri]}
+		}
 		if e.IDPToken != nil && !*e.IDPToken && piece.MaxSessionDuration > IdPDefaultMaxSessionDuration {
-			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but max_session_duration over 1h requires the IdP", e.Role))
+			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but max_session_duration over 1h requires the IdP", e.label()))
 		}
 		if e.IDPToken != nil && !*e.IDPToken && c.IdP != nil && c.IdP.Only {
-			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but idp.only routes every role through the IdP", e.Role))
+			return nil, wrap(fmt.Errorf("role %q sets idp_token: false but idp.only routes every role through the IdP", e.label()))
 		}
 		pieces = append(pieces, piece)
 	}
@@ -250,12 +315,16 @@ func (c *Config) expandRoles(m RoleMapping, source string, i int, rolesField str
 			if e.Conditions != nil {
 				continue
 			}
-			for _, arn := range resolved[ri] {
+			roles, roleAttr := resolved[ri], "roleArn"
+			if patterns[ri] != nil {
+				roles, roleAttr = []string{e.RolePattern}, "rolePattern"
+			}
+			for _, arn := range roles {
 				logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 					"role has no conditions while other roles in the same entry do; any matching subject can assume it",
 					slog.String("warning", "unconditional_role_beside_conditioned"),
 					slog.String("source", fmt.Sprintf("%s[%d]", source, i)),
-					slog.String("roleArn", arn))
+					slog.String(roleAttr, arn))
 			}
 		}
 	}

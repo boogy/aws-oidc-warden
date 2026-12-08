@@ -297,7 +297,7 @@ There is deliberately no `not`, `xor`, or `n_of` operator: `all_of` / `any_of` /
 
 `Config.AuthorizeRoles(issuer, subject, claims)` unions the roles of every `(issuer, subject)`-matching, condition-satisfying mapping.
 
-Everything else a mapping can specify — session policy, `role_session_name`, extra `session_tags` — then resolves through the **same** `(issuer, subject, role, conditions)` match. That is the point: a role's scoping always travels with the grant that authorized it, and can never be supplied by an unrelated mapping that merely shares the subject. Where several mappings qualify, the first-declared (config order) wins. The same rule picks `max_session_duration`, `session_duration` and `idp_token`, so an earlier broad mapping can cap a later narrow one; a load that hides a later role object's settings this way warns `role_override_shadowed`. An earlier unconditional mapping with the same subject, or a pattern matching a literal subject, ends the comparison: nothing declared after it can win. Neither this nor `unscoped_mapping_outranks_scoped` fires between two different literal subjects, or between a literal subject and a pattern that does not match it: neither pair can match the same token. Matching is by exact ARN, so one IAM role granted under two spellings (path or case, e.g. `role/Deploy` and `role/ci/deploy`) is two separate grants; the load warns `role_arn_alias`.
+Everything else a mapping can specify — session policy, `role_session_name`, extra `session_tags` — then resolves through the **same** `(issuer, subject, role, conditions)` match. That is the point: a role's scoping always travels with the grant that authorized it, and can never be supplied by an unrelated mapping that merely shares the subject. Where several mappings qualify, the first-declared (config order) wins. The same rule picks `max_session_duration`, `session_duration` and `idp_token`, so an earlier broad mapping can cap a later narrow one; a load that hides a later role object's settings this way warns `role_override_shadowed`. An earlier unconditional mapping with the same subject, or a pattern matching a literal subject, ends the comparison: nothing declared after it can win. Neither this nor `unscoped_mapping_outranks_scoped` fires between two different literal subjects, or between a literal subject and a pattern that does not match it: neither pair can match the same token. Literal roles match by exact ARN, so one IAM role granted under two spellings (path or case, e.g. `role/Deploy` and `role/ci/deploy`) is two separate grants; once a `role_pattern` matches the request, the earliest of them decides ([Role patterns](#role-patterns)). The load warns `role_arn_alias`. The same name in another account or partition is another role: no warning, no shared settings. A literal role IAM cannot hold (account not 12 digits, name over 64 characters or outside IAM's charset, region set, unofficial partition) warns `role_unrequestable`: requests for it get 400.
 
 ![How a role is authorized: union of mappings, then tags for an unmapped role, then 403](img/authorization-resolution.svg)
 
@@ -437,7 +437,8 @@ role_mappings:
 
 | Key                                       | Rule                                                                                                           |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `role`                                    | Required. An ARN or `@set`; the block applies to every member of the set                                       |
+| `role`                                    | An ARN or `@set`; the block applies to every member of the set. Exactly one of `role` or `role_pattern`        |
+| `role_pattern`, `allowed_accounts`        | A regex grant; see [Role patterns](#role-patterns)                                                             |
 | `conditions`                              | Full condition tree, same limits. Replaces the entry's conditions                                              |
 | `session_policy`, `session_policy_file`   | Setting either replaces both                                                                                   |
 | `role_session_name`, `allow_session_name` | Setting either replaces both; `allow_session_name: false` is valid and clears an inherited `role_session_name` |
@@ -459,6 +460,52 @@ These fail to load:
 - anything the entry-level rules already reject, applied to the effective values.
 
 `config.warning` code: `unconditional_role_beside_conditioned` (a role with no conditions beside conditioned roles).
+
+#### Role patterns
+
+`role_pattern` grants every role whose ARN matches a regex, for example one role name in many accounts. It is a `roles` object key in place of `role` and takes the same per-role settings.
+
+```yaml
+roles:
+  - role_pattern: 'arn:aws:iam::\d{12}:role/github-deploy'
+    allowed_accounts: ["111111111111", "222222222222"] # checked before the regex
+  - role_pattern: "arn:aws:iam::123456789012:role/ci-.+"
+  - role_pattern: "arn:aws:iam::(111111111111|222222222222):role/team-a/deploy-.+"
+    conditions:
+      ref: "refs/heads/main"
+```
+
+Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`. Each field is matched on its own and anchored:
+
+- The partition is literal, one of the official AWS partitions (`aws`, `aws-cn`, `aws-eusc`, `aws-iso`, `aws-iso-b`, `aws-iso-e`, `aws-iso-f`, `aws-us-gov`).
+- The account is a 12-digit ID or a regex with no `:` or `/` (outside `(?:`).
+- The name is the text after the last `/`.
+- Name and path match case-insensitively. AWS documents role names as unique per account and not distinguished by case.
+- A pattern without a path matches only a request without one. With a path, the request path must match too. To match any path, the root path included, use a class that can match nothing, such as `role/[^ ]*/deploy-.+`; `.*` and `.+` fail to load, and `[^ ]+` skips roles without a path.
+
+A request is checked in this order: the global [`cross_account`](#cross-account-settings) deny- and allow-lists, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
+
+The path narrows a pattern but is not a security boundary. AWS documents role names as unique per account, independent of path, so the name regex must be specific on its own. A request whose name is outside IAM's documented charset (`[A-Za-z0-9_+=,.@-]`, at most 64 characters) or whose path has a character outside `!` to DEL (U+0021–U+007F) is denied before any regex runs. Role trust policies stay the last gate.
+
+These fail to load:
+
+- both `role` and `role_pattern`, or `allowed_accounts` without `role_pattern`;
+- a name regex whose matches do not all start or end with at least 3 characters taken from its literals (`.+`, `\w+`, `.*-.*`, `qa.+`, `(a|bb)(c|dd)(e|ff).*`: an alternation counts its shortest branch and ends the count; one class of up to 8 characters counts as one character); `ci-.+`, `(build|deploy)-.+`, `(app|apx)-.+` and `.*-deployer` load;
+- a path regex that matches every string (`.*`, `.+`, `(?s).*`); narrow it (`ci/.*`). Other broad paths load: the path is not a security boundary;
+- unbalanced parentheses in the path or name regex;
+- a path or name regex that turns case folding off (`(?-i)`, `(?-i:…)`);
+- a name regex that can match no name in IAM's charset (`$deploy.*`, `deploy .*`); length is checked per request;
+- a `/` inside a regex (`deploy-[^/]+`): the last `/` always ends the path;
+- a pattern with no regex in any field (use `role:`);
+- a regex partition or one not official, a service other than `iam`, an empty path or name;
+- an `allowed_accounts` list that is empty, has a duplicate or non-12-digit entry, or lists an account the account regex cannot match;
+- when either has its own settings: the same pattern with the same `allowed_accounts` twice in one entry (a plain repeat is ignored), a pattern covering a `role` of the same entry, or a second pattern that may cover the same roles (patterns count as separate only with different partitions, disjoint accounts, different fixed paths, or conflicting literal name prefixes or suffixes).
+
+When a pattern grants a request, literal `role`s naming the same role (same partition, account and name, in any case or path) compete with it by mapping order: the earliest decides the request's settings unless the earliest granting mapping lists the exact spelling. A literal IAM cannot hold (`role_unrequestable`, e.g. one with a region) never competes. A pattern covering a literal role's name under another path warns `role_arn_alias`.
+
+Shadowed-grant warnings compare a pattern with literal roles and with the same pattern in other mappings, not with different overlapping patterns.
+
+A role name any pattern covers in an account is never tag-authorized there, under any path ([Tag-based authorization](TAG_BASED_AUTHORIZATION.md#precedence-mappings--tags-together)). A pattern deny logs the pattern list as `rolePatterns`, each with its `allowed_accounts` when set.
 
 #### Multi-subject entries share one policy
 
@@ -595,15 +642,16 @@ Optional, disabled by default. When enabled, a role may be assumed via its IAM t
 
 ### Cross-Account Settings
 
-Optional, disabled by default, and a **policy gate**: `false` (the default) hard-blocks every cross-account operation — both role assumption and, for `tag_auth`, IAM tag reads — regardless of `role_mappings` or `tag_auth` settings. Role assumption is always **direct**, hub → target, one hop, using the warden's own credentials; the per-account spoke role is used only so `tag_auth` can read a target role's IAM tags cross-account (`iam:GetRole`) — it never assumes the target role itself. Cross-account sessions are capped at 1h whenever the warden's own credentials are a role session (always true on Lambda, same-account assumes included) — see [Session Security](ARCHITECTURE.md#3-aws-integration-security). See [TAG_BASED_AUTHORIZATION.md](TAG_BASED_AUTHORIZATION.md#cross-account) and the worked example in [examples/cross-account/](examples/cross-account/).
+Enabled by default, and a **policy gate**: `false` hard-blocks every cross-account operation — both role assumption and, for `tag_auth`, IAM tag reads — regardless of `role_mappings` or `tag_auth` settings. Role assumption is always **direct**, hub → target, one hop, using the warden's own credentials; the per-account spoke role is used only so `tag_auth` can read a target role's IAM tags cross-account (`iam:GetRole`) — it never assumes the target role itself. Cross-account sessions are capped at 1h whenever the warden's own credentials are a role session (always true on Lambda, same-account assumes included) — see [Session Security](ARCHITECTURE.md#3-aws-integration-security). See [TAG_BASED_AUTHORIZATION.md](TAG_BASED_AUTHORIZATION.md#cross-account) and the worked example in [examples/cross-account/](examples/cross-account/).
 
 | Environment Variable                       | Config File Key                        | Description                                                                                                                                                  | Default     |
 | ------------------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
-| `AOW_CROSS_ACCOUNT_ENABLED`                | `cross_account.enabled`                | Policy gate: required `true` for any cross-account operation (assumes and tag reads); `false` fails closed                                                   | `false`     |
+| `AOW_CROSS_ACCOUNT_ENABLED`                | `cross_account.enabled`                | Policy gate: required `true` for any cross-account operation (assumes and tag reads); `false` fails closed                                                   | `true`      |
 | `AOW_CROSS_ACCOUNT_SPOKE_ROLE_NAME`        | `cross_account.spoke_role_name`        | Role assumed in each member account, used only for cross-account tag reads (`tag_auth`)                                                                      | `aow-spoke` |
 | `AOW_CROSS_ACCOUNT_EXTERNAL_ID`            | `cross_account.external_id`            | Optional external ID for the hub→spoke trust; never sent on the hub→target assume                                                                            |             |
 | `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION` | `cross_account.spoke_session_duration` | Hub→spoke session length; capped at `1h` (the spoke hop is a chained session, which AWS limits to 1 h)                                                       | `15m`       |
-| `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS`       | `cross_account.allowed_accounts`       | Comma-separated member account IDs allowed as assume targets (must be 12 digits; hub always allowed; empty = any once enabled — a startup warning is logged) | (empty)     |
+| `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS`       | `cross_account.allowed_accounts`       | Comma-separated member account IDs allowed as assume targets (must be 12 digits; hub always allowed; empty = any account in any partition)                   | (empty)     |
+| `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`        | `cross_account.denied_accounts`        | Comma-separated account IDs never assumed into, even with an empty allow-list (12 digits; never the hub; not also allowed)                                   | (empty)     |
 
 ### IdP Settings
 
@@ -765,13 +813,14 @@ Rules enforced on every merge:
 
 `cmd/validate` (`make build-validate`) runs the service's own cold start (service config, then S3 overlay, mappings file and fragments merged, then cache, claims extractor, audit logger and IdP wiring) and exits 1 on any error. Only the network warm-ups are skipped (JWKS prefetch, STS caller identity, IdP key load); they log and never reject a config. A check added to the service's startup therefore runs in `validate` with no change to it. It starts no server. Run it in CI on every change to the service config, the mappings file or a fragment, before deploying or uploading.
 
-| Flag                 | Meaning                                                                                                                                                                                                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-config PATH`       | Service config file. Required; a missing file is an error, never a silent fallback to defaults                                                                                                                                                                  |
-| `-override URI=PATH` | Serve a local file wherever the service reads the `s3://` URI (S3 overlay, `mappings_file` or a fragment, including ones the overlay adds), parsed by the URI's extension. Repeatable; checksum pins still apply; an override the build never reads is an error |
-| `-sources DIR`       | Read every `s3://BUCKET/KEY` source from `DIR/KEY` instead of S3, whatever the bucket, so a config repo laid out like the bucket validates with no AWS access. A missing file is an error; `-override` still wins                                                   |
-| `-offline`           | Fail, naming each one, if any remote source has no `-override`, instead of fetching it. Needs no AWS credentials                                                                                                                                                |
-| `-strict`            | Exit 1 if loading logs any warning (`config.warning` and other warn-level events): an ignored unknown or removed key, a shadowed role grant, an inactive audit trail, an unpinned bucket owner. The `apigw`/`alb` delegation notice is not counted. Use it in CI                                                    |
+| Flag                 | Meaning                                                                                                                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-config PATH`       | Service config file. Required; a missing file is an error, never a silent fallback to defaults                                                                                                                                                                   |
+| `-override URI=PATH` | Serve a local file wherever the service reads the `s3://` URI (S3 overlay, `mappings_file` or a fragment, including ones the overlay adds), parsed by the URI's extension. Repeatable; checksum pins still apply; an override the build never reads is an error  |
+| `-mappings PATH`     | Local copy of the service config's `mappings_file`, validated in its place. An `s3://` mappings file keeps its URI (same as `-override URI=PATH`); a local one is read in its place, checksum pin unchanged. Fails if an overlay moves `mappings_file`. Requires `mappings_file` |
+| `-sources DIR`       | Read every `s3://BUCKET/KEY` source from `DIR/KEY` instead of S3, whatever the bucket, so a config repo laid out like the bucket validates with no AWS access. A missing file is an error; `-override` still wins                                                |
+| `-offline`           | Fail, naming each one, if any remote source has no `-override`, instead of fetching it. Needs no AWS credentials                                                                                                                                                 |
+| `-strict`            | Exit 1 if loading logs any warning (`config.warning` and other warn-level events): an ignored unknown or removed key, a shadowed role grant, an inactive audit trail, an unpinned bucket owner. The `apigw`/`alb` delegation notice is not counted. Use it in CI |
 
 The check covers the merged result, not each file alone: a `role_sets` name defined in two layers, or a fragment `default_issuer` that is not a base issuer, only fails once every layer is loaded. A source without an override is fetched from S3, which needs read access; with every source in git, use `-sources` or `-offline`.
 
@@ -852,12 +901,11 @@ An `s3://` mappings file is checked from the copy in the repo before upload:
 
 ```sh
 # service.yaml: mappings_file: "s3://acme-warden-config/mappings.yaml"
-validate -offline -config service.yaml \
-  -override s3://acme-warden-config/mappings.yaml=./mappings.yaml
+validate -offline -config service.yaml -mappings ./mappings.yaml
 aws s3 cp ./mappings.yaml s3://acme-warden-config/mappings.yaml
 ```
 
-The override URI must name the same S3 object as `mappings_file` (`%2B` and `+` are the same key; `s3://b//k` and `s3://b/k` are not). Write `=` in a key as `%3D`, since the first `=` ends the URI. The overlay's `s3_config_path` is a raw key, so percent-encode it in the override URI (`a%2Bb.yaml` → `s3://cfg/a%252Bb.yaml`); an unmatched source is reported in that form. Upload only after `validate` succeeds: the running service picks the file up within `config_reload_interval`, and an invalid one fails every refresh (see [Blast radius](#blast-radius)).
+`-mappings ./mappings.yaml` is shorthand for `-override s3://acme-warden-config/mappings.yaml=./mappings.yaml`. An explicit override URI must name the same S3 object as `mappings_file` (`%2B` and `+` are the same key; `s3://b//k` and `s3://b/k` are not). Write `=` in a key as `%3D`, since the first `=` ends the URI. The overlay's `s3_config_path` is a raw key, so percent-encode it in the override URI (`a%2Bb.yaml` → `s3://cfg/a%252Bb.yaml`); an unmatched source is reported in that form. Upload only after `validate` succeeds: the running service picks the file up within `config_reload_interval`, and an invalid one fails every refresh (see [Blast radius](#blast-radius)).
 
 ### Fragments
 

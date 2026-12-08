@@ -652,19 +652,26 @@ func TestIsTargetAccountAllowed(t *testing.T) {
 	cases := []struct {
 		name    string
 		allowed []string
+		denied  []string
 		arn     string
 		want    bool
 	}{
-		{"hub always allowed", []string{"222222222222"}, "arn:aws:iam::111111111111:role/app", true},
-		{"member in list", []string{"222222222222"}, "arn:aws:iam::222222222222:role/app", true},
-		{"member not in list", []string{"333333333333"}, "arn:aws:iam::222222222222:role/app", false},
-		{"empty list allows any", nil, "arn:aws:iam::222222222222:role/app", true},
+		{"hub always allowed", []string{"222222222222"}, nil, "arn:aws:iam::111111111111:role/app", true},
+		{"member in list", []string{"222222222222"}, nil, "arn:aws:iam::222222222222:role/app", true},
+		{"member not in list", []string{"333333333333"}, nil, "arn:aws:iam::222222222222:role/app", false},
+		{"empty list allows any", nil, nil, "arn:aws:iam::222222222222:role/app", true},
+		{"denied with empty allow-list", nil, []string{"222222222222"}, "arn:aws:iam::222222222222:role/app", false},
+		{"other account with denied list", nil, []string{"333333333333"}, "arn:aws:iam::222222222222:role/app", true},
+		{"hub never denied", nil, []string{"111111111111"}, "arn:aws:iam::111111111111:role/app", true},
+		{"denied in another partition", nil, []string{"222222222222"}, "arn:aws-us-gov:iam::222222222222:role/app", false},
+		{"hub account number denied in another partition", nil, []string{"111111111111"}, "arn:aws-us-gov:iam::111111111111:role/app", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := new(MockAwsServiceWrapper)
 			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 			c := consumerWithAllowed(m, tc.allowed)
+			c.cfg().CrossAccount.DeniedAccounts = tc.denied
 			ok, err := c.IsTargetAccountAllowed(context.Background(), tc.arn)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, ok)
@@ -672,11 +679,6 @@ func TestIsTargetAccountAllowed(t *testing.T) {
 	}
 }
 
-// TestIsTargetAccountAllowed_EmptyListFailsOpen documents (and locks in) the
-// fail-open default: cross-account enabled with an empty allowed_accounts
-// permits ANY non-hub member account. Config validation only warns; operators
-// must populate allowed_accounts in production. A future change must not
-// silently flip this.
 func TestIsTargetAccountAllowed_EmptyListFailsOpen(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
@@ -723,7 +725,7 @@ func TestSpokeCredsFor_BlockedAccount(t *testing.T) {
 	mHub.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 	cHub := NewAwsConsumer(cfg)
 	cHub.AWS = mHub
-	creds, err := cHub.spokeCredsFor(context.Background(), "111111111111")
+	creds, err := cHub.spokeCredsFor(context.Background(), "aws", "111111111111")
 	require.NoError(t, err)
 	assert.Nil(t, creds)
 
@@ -732,8 +734,8 @@ func TestSpokeCredsFor_BlockedAccount(t *testing.T) {
 	mBlocked.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 	cBlocked := NewAwsConsumer(cfg)
 	cBlocked.AWS = mBlocked
-	creds, err = cBlocked.spokeCredsFor(context.Background(), "222222222222")
-	require.Error(t, err)
+	creds, err = cBlocked.spokeCredsFor(context.Background(), "aws", "222222222222")
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	assert.Nil(t, creds)
 
 	// Allowed member proceeds to assume the spoke role.
@@ -748,7 +750,7 @@ func TestSpokeCredsFor_BlockedAccount(t *testing.T) {
 	}}, nil).Once()
 	cAllowed := NewAwsConsumer(cfg)
 	cAllowed.AWS = mAllowed
-	creds, err = cAllowed.spokeCredsFor(context.Background(), "333333333333")
+	creds, err = cAllowed.spokeCredsFor(context.Background(), "aws", "333333333333")
 	require.NoError(t, err)
 	require.NotNil(t, creds)
 	mAllowed.AssertExpectations(t)
@@ -773,7 +775,7 @@ func TestSpokeCredsFor_SameAccount_ReturnsNil(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 	c := newTagAuthConsumer(m)
-	creds, err := c.spokeCredsFor(context.Background(), "111111111111")
+	creds, err := c.spokeCredsFor(context.Background(), "aws", "111111111111")
 	require.NoError(t, err)
 	assert.Nil(t, creds)
 }
@@ -790,11 +792,11 @@ func TestSpokeCredsFor_CrossAccount_AssumesSpokeAndCaches(t *testing.T) {
 	}}, nil).Once()
 
 	c := newTagAuthConsumer(m)
-	creds1, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds1, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, creds1)
 	// Second call served from cache → AssumeRole still called Once.
-	creds2, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds2, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, creds2)
 	m.AssertExpectations(t)
@@ -804,7 +806,7 @@ func TestSpokeCredsFor_Disabled_ReturnsNil(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	c := NewAwsConsumer(&gtvcfg.Config{}) // CrossAccount nil
 	c.AWS = m
-	creds, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	assert.Nil(t, creds)
 }
@@ -829,7 +831,7 @@ func TestSpokeCredsFor_CrossAccountOnly_TagAuthDisabled(t *testing.T) {
 		},
 	})
 	c.AWS = m
-	creds, err := c.spokeCredsFor(context.Background(), "222222222222")
+	creds, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, creds)
 	m.AssertExpectations(t)
@@ -920,7 +922,7 @@ func TestSpokeCredsFor_ClampsDurationOver1h(t *testing.T) {
 		},
 	})
 	c.AWS = m
-	_, err := c.spokeCredsFor(context.Background(), "222222222222")
+	_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	assert.Equal(t, int32(3600), *captured.DurationSeconds)
@@ -981,11 +983,6 @@ func TestAssumeRoleClampBoundary(t *testing.T) {
 	}
 }
 
-// TestGetRoleTagsCrossAccountDisabledFailsClosed verifies GetRoleTags refuses
-// to read a member-account role's tags when cross-account transport is
-// disabled — it must never silently read a same-named role in the hub
-// account. Calling it twice must error both times with zero GetRole calls,
-// confirming nothing was cached on the failure path.
 func TestGetRoleTagsCrossAccountDisabledFailsClosed(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
@@ -993,9 +990,9 @@ func TestGetRoleTagsCrossAccountDisabledFailsClosed(t *testing.T) {
 	c.AWS = m
 
 	_, err := c.GetRoleTags(context.Background(), "arn:aws:iam::222222222222:role/app")
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	_, err = c.GetRoleTags(context.Background(), "arn:aws:iam::222222222222:role/app")
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 
 	m.AssertNotCalled(t, "GetRole", mock.Anything)
 	m.AssertNotCalled(t, "GetRoleAs", mock.Anything, mock.Anything)
@@ -1207,7 +1204,7 @@ func TestSpokeCredsFor_ReloadDuringAssumeIsNotCached(t *testing.T) {
 	c.AWS = m
 	c.SetConfigSource(func() *gtvcfg.Config { return live })
 
-	p, err := c.spokeCredsFor(context.Background(), "222222222222")
+	p, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	assert.NotNil(t, p, "the in-flight caller still gets its credentials")
 	assert.Empty(t, c.spokeCache, "credentials assumed under a superseded config are not cached")
@@ -1245,16 +1242,16 @@ func TestSpokeCredsFor_ReloadedSpokeSettingsReassume(t *testing.T) {
 			c.AWS = m
 			c.SetConfigSource(func() *gtvcfg.Config { return live })
 
-			_, err := c.spokeCredsFor(context.Background(), "333333333333")
+			_, err := c.spokeCredsFor(context.Background(), "aws", "333333333333")
 			require.NoError(t, err)
-			_, err = c.spokeCredsFor(context.Background(), "222222222222")
+			_, err = c.spokeCredsFor(context.Background(), "aws", "222222222222")
 			require.NoError(t, err)
 			calls = calls[1:]
 
 			reloaded := base
 			tc.reload(&reloaded)
 			live = &gtvcfg.Config{CrossAccount: &reloaded}
-			_, err = c.spokeCredsFor(context.Background(), "222222222222")
+			_, err = c.spokeCredsFor(context.Background(), "aws", "222222222222")
 			require.NoError(t, err)
 
 			require.Len(t, calls, tc.wantAssume)
@@ -1262,7 +1259,7 @@ func TestSpokeCredsFor_ReloadedSpokeSettingsReassume(t *testing.T) {
 			assert.Equal(t, "arn:aws:iam::222222222222:role/"+tc.wantRole, *last.RoleArn)
 			assert.Equal(t, tc.wantExtID, *last.ExternalId)
 			assert.Len(t, c.spokeCache, 2)
-			assert.Contains(t, c.spokeCache, "333333333333")
+			assert.Contains(t, c.spokeCache, "aws\x00333333333333")
 		})
 	}
 }
@@ -1279,7 +1276,7 @@ func TestCrossAccountChecksUseOneConfigSnapshot(t *testing.T) {
 		call func(*AwsConsumer) error
 	}{
 		{"spokeCredsFor", func(c *AwsConsumer) error {
-			_, err := c.spokeCredsFor(context.Background(), "222222222222")
+			_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 			return err
 		}},
 		{"IsTargetAccountAllowed", func(c *AwsConsumer) error {
@@ -1314,4 +1311,52 @@ func TestCrossAccountChecksUseOneConfigSnapshot(t *testing.T) {
 			require.NoError(t, tc.call(c))
 		})
 	}
+}
+
+func TestAssumeRoleRefusesAnotherPartition(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	m.On("GetCallerIdentityInfo", mock.Anything).Return("111111111111", false, nil)
+	c := newTagAuthConsumer(m)
+	_, err := c.AssumeRole(context.Background(), "arn:aws-cn:iam::111111111111:role/app", "sess", nil, nil, nil)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	require.ErrorIs(t, err, ErrOtherPartition)
+	m.AssertNotCalled(t, "AssumeRole", mock.Anything, mock.Anything)
+}
+
+func TestIsTargetAccountAllowedAnotherPartition(t *testing.T) {
+	cases := []struct {
+		name    string
+		enabled bool
+		allowed []string
+		account string
+		want    bool
+	}{
+		{"cross-account disabled, hub account number", false, nil, "111111111111", false},
+		{"cross-account disabled", false, nil, "222222222222", false},
+		{"listed", true, []string{"222222222222"}, "222222222222", true},
+		{"not listed", true, []string{"333333333333"}, "222222222222", false},
+		{"hub account number not listed", true, []string{"222222222222"}, "111111111111", false},
+		{"empty list admits any", true, nil, "222222222222", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := new(MockAwsServiceWrapper)
+			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+			c := consumerWithAllowed(m, tc.allowed)
+			c.cfg().CrossAccount.Enabled = tc.enabled
+			ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws-us-gov:iam::"+tc.account+":role/app")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, ok)
+		})
+	}
+}
+
+func TestGetRoleTagsCrossAccountDisabledRefusesHubAccountInAnotherPartition(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+	c := NewAwsConsumer(&gtvcfg.Config{TagAuth: &gtvcfg.TagAuth{Enabled: true, TagPrefix: "aow/"}})
+	c.AWS = m
+	_, err := c.GetRoleTags(context.Background(), "arn:aws-us-gov:iam::111111111111:role/app")
+	require.Error(t, err)
+	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
 }

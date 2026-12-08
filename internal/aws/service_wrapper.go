@@ -34,6 +34,7 @@ type AwsServiceWrapperInterface interface {
 	GetRole(ctx context.Context, input *iam.GetRoleInput) (*iam.GetRoleOutput, error)
 	GetCallerAccount(ctx context.Context) (string, error)
 	GetCallerIdentityInfo(ctx context.Context) (account string, isRoleSession bool, err error)
+	GetCallerPartition(ctx context.Context) (string, error)
 	GetRoleAs(ctx context.Context, input *iam.GetRoleInput, creds aws.CredentialsProvider) (*iam.GetRoleOutput, error)
 }
 
@@ -63,6 +64,9 @@ type AwsServiceWrapper struct {
 	callerMu      sync.Mutex
 	callerAccount string
 	callerArn     string
+
+	partitionMu  sync.Mutex
+	partitionSTS map[string]*sts.Client // AssumeRoleWithWebIdentity clients for partitions other than the hub's
 
 	// getCallerIdentityFn overrides stsClient.GetCallerIdentity in tests.
 	getCallerIdentityFn func(ctx context.Context) (*sts.GetCallerIdentityOutput, error)
@@ -199,9 +203,57 @@ func (s *AwsServiceWrapper) AssumeRole(ctx context.Context, input *sts.AssumeRol
 
 // AssumeRoleWithWebIdentity calls STS unsigned; the SDK selects the anonymous auth scheme for this operation.
 func (s *AwsServiceWrapper) AssumeRoleWithWebIdentity(ctx context.Context, in *sts.AssumeRoleWithWebIdentityInput) (*sts.AssumeRoleWithWebIdentityOutput, error) {
+	client, err := s.stsForRole(ctx, aws.ToString(in.RoleArn))
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.defaultTimeout)
 	defer cancel()
-	return s.stsClient.AssumeRoleWithWebIdentity(ctx, in)
+	return client.AssumeRoleWithWebIdentity(ctx, in)
+}
+
+// stsForRole returns the hub STS client for a role in the hub's partition, else a client in the role's partition.
+func (s *AwsServiceWrapper) stsForRole(ctx context.Context, roleARN string) (*sts.Client, error) {
+	hub, err := s.GetCallerPartition(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolve hub partition: %w", err)
+	}
+	partition := utils.ARNPartition(roleARN)
+	if partition == hub {
+		return s.stsClient, nil
+	}
+	region, ok := partitionRegions[partition]
+	if !ok {
+		return nil, fmt.Errorf("no STS region known for partition %q", partition)
+	}
+	s.partitionMu.Lock()
+	defer s.partitionMu.Unlock()
+	if c, ok := s.partitionSTS[partition]; ok {
+		return c, nil
+	}
+	c := sts.NewFromConfig(s.cfg, func(o *sts.Options) {
+		// The hub's endpoint, FIPS and dual-stack settings name hub-partition hosts.
+		o.Region, o.BaseEndpoint = region, nil
+		o.EndpointOptions.UseFIPSEndpoint = aws.FIPSEndpointStateUnset
+		o.EndpointOptions.UseDualStackEndpoint = aws.DualStackEndpointStateUnset
+	})
+	if s.partitionSTS == nil {
+		s.partitionSTS = make(map[string]*sts.Client)
+	}
+	s.partitionSTS[partition] = c
+	return c, nil
+}
+
+// partitionRegions is the region whose STS endpoint serves AssumeRoleWithWebIdentity for each partition.
+var partitionRegions = map[string]string{
+	"aws":        "us-east-1",
+	"aws-cn":     "cn-north-1",
+	"aws-eusc":   "eusc-de-east-1",
+	"aws-iso":    "us-iso-east-1",
+	"aws-iso-b":  "us-isob-east-1",
+	"aws-iso-e":  "eu-isoe-west-1",
+	"aws-iso-f":  "us-isof-south-1",
+	"aws-us-gov": "us-gov-west-1",
 }
 
 // validateRoleNameLength enforces the 64-char cap on the name after the last '/'; it rejects, never truncates.
@@ -264,10 +316,23 @@ func (s *AwsServiceWrapper) GetCallerIdentityInfo(ctx context.Context) (account 
 	if out.Account == nil || out.Arn == nil {
 		return "", false, fmt.Errorf("sts GetCallerIdentity returned incomplete identity")
 	}
+	if utils.ARNPartition(*out.Arn) == "" {
+		return "", false, fmt.Errorf("sts GetCallerIdentity returned an ARN with no partition")
+	}
 
 	s.callerAccount = *out.Account
 	s.callerArn = *out.Arn
 	return s.callerAccount, strings.Contains(s.callerArn, ":assumed-role/"), nil
+}
+
+// GetCallerPartition returns the partition of the warden's own (hub) identity.
+func (s *AwsServiceWrapper) GetCallerPartition(ctx context.Context) (string, error) {
+	if _, _, err := s.GetCallerIdentityInfo(ctx); err != nil {
+		return "", err
+	}
+	s.callerMu.Lock()
+	defer s.callerMu.Unlock()
+	return utils.ARNPartition(s.callerArn), nil
 }
 
 // GetCallerAccount returns the account ID of the warden's own (hub) identity.

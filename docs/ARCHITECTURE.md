@@ -324,17 +324,17 @@ No claim is privileged or evaluated in a fixed order: every key under `condition
 
 Both features are opt-in and default to `false`:
 
-| Toggle                  | Off means                                                                                              | On means                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| `tag_auth.enabled`      | Only explicit `role_mappings` authorize                                                                | Role IAM tags authorize roles that **no mapping names** |
-| `cross_account.enabled` | **Every** cross-account operation fails closed — assumption and tag reads, mappings and tag-auth alike | Accounts in `allowed_accounts` are reachable            |
+| Toggle                               | Off means                                                                                              | On means                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `tag_auth.enabled`                   | Only explicit `role_mappings` authorize                                                                | Role IAM tags authorize roles that **no mapping names**              |
+| `cross_account.enabled` (default on) | **Every** cross-account operation fails closed — assumption and tag reads, mappings and tag-auth alike | Accounts in `allowed_accounts` are reachable; any account when empty |
 
 **The one-hop rule.** Every role assumption — same-account or cross-account — goes directly from the hub's own credentials to the target role. The spoke role exists only to read tags, and is never an assume target.
 
 **Flow:**
 
 1. Parse the account ID out of the requested role ARN. If it isn't the hub's and `cross_account.enabled` isn't true, fail closed.
-2. `IsTargetAccountAllowed` checks that account against `cross_account.allowed_accounts` — before any tag read or assumption. With `cross_account` disabled only the hub is allowed; with it enabled the hub is always implicitly allowed, and an **empty list permits any account** (logged as a warning). Non-12-digit IDs are rejected at config load.
+2. `IsTargetAccountAllowed` checks that account against `cross_account.allowed_accounts` — before any tag read or assumption. With `cross_account` disabled only the hub is allowed; with it enabled the hub is always implicitly allowed, and an **empty list permits any account**. Non-12-digit IDs are rejected at config load.
 3. _(tag-auth only, cross-account only)_ Assume the convention-named spoke role (`aow-spoke` by default, optional `ExternalID`) just to call `iam:GetRole` and read the target role's tags. Short-lived (`SpokeSessionDuration`, default 15 min), cached in-process per account.
 4. `TagAuth.Authorize` evaluates the tags — see the rules below.
 5. Assume the target role directly with the hub's credentials. Because those are themselves a role session on Lambda, the assume is clamped to 1 hour; a longer session requires IdP mode.
@@ -343,7 +343,7 @@ Both features are opt-in and default to `false`:
 
 - The role must carry at least one identity tag matching the verified subject — canonical `aow/subject`, or the legacy `aow/repo` / `aow/repo-owner` aliases.
 - With more than one configured issuer, a matching `aow/issuer` tag is also required.
-- Every _other_ dimension tag present must also match — AND across tags, OR within one tag's space-separated values. `aow/claim.<name>` matches the raw verified claim and can only ever narrow the decision.
+- Every _other_ dimension tag present must also match — AND across tags, OR within one tag's values separated by spaces or `+`. `aow/claim.<name>` matches the raw verified claim and can only ever narrow the decision.
 - `tag_auth.default_org` expands a bare `aow/repo` value (no `/`) to `<default_org>/<name>`, so tags can read `my-service` instead of `org/my-service`.
 
 **Session tags and chaining.** When `session_tags_transitive` is true (**recommended**), every attached session tag is marked transitive and propagates immutably through later role chaining. Without it the tags are dropped at the first hop and any ABAC policy past it loses the caller's identity.

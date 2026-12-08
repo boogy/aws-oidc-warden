@@ -2,7 +2,7 @@
 
 Tag-based authorization lets a workload assume an IAM role whose **tags** authorize the request, without listing the role in `role_mappings`. The feature is opt-in (`tag_auth.enabled`, default `false`) and limited to **unmapped roles**: explicit `role_mappings` are evaluated first, and tag-based authorization is consulted only for a role that no `role_mappings` or `role_groups` entry names.
 
-Serving roles from **other AWS accounts** is configured separately via the top-level `cross_account` block. `cross_account.enabled` is a policy gate: `false` (or the block omitted) hard-blocks every cross-account operation — both role assumption and tag reads fail closed. The assume itself is always **direct**, hub → target, one hop, using the warden's own credentials; a convention-named per-account spoke role exists only to read a target role's IAM tags cross-account (`iam:GetRole`), since IAM has no resource-based policies. It works with plain `role_mappings`, with tag-auth, or both — see [Cross-account](#cross-account) and the full worked example in [examples/cross-account/](examples/cross-account/).
+Serving roles from **other AWS accounts** is configured separately via the top-level `cross_account` block. `cross_account.enabled` is a policy gate, on by default: `false` hard-blocks every cross-account operation — both role assumption and tag reads fail closed. The assume itself is always **direct**, hub → target, one hop, using the warden's own credentials; a convention-named per-account spoke role exists only to read a target role's IAM tags cross-account (`iam:GetRole`), since IAM has no resource-based policies. It works with plain `role_mappings`, with tag-auth, or both — see [Cross-account](#cross-account) and the full worked example in [examples/cross-account/](examples/cross-account/).
 
 <!-- prettier-ignore -->
 > [!CAUTION]
@@ -58,10 +58,10 @@ The combining rules:
 ![Tag matching: AND across tags, OR within a tag](img/tag-auth-matching.svg)
 
 - **AND across tags** — every `aow/*` tag present on the role must match its corresponding claim. Add more tags to narrow access.
-- **OR within a tag** — a tag value is a single value or a **space-separated list**; the claim must equal one of them.
+- **OR within a tag** — a tag value is a single value or a list separated by **spaces or `+`** (`main+release`, `main release`); the claim must equal one of them.
 - **Identity gate** — the role must carry at least one identity tag — the canonical `aow/subject`, or the legacy `aow/repo` / `aow/repo-owner` aliases (GitHub-shaped subjects, retained through the v2 migration window) — and match it. A role with no identity tag is never assumable via tag-auth (prevents an untagged role from being broadly assumable).
 - **Issuer gate (multi-issuer)** — once **more than one** issuer is configured, a role must also carry a matching `aow/issuer` tag or tag-auth fails closed for it: without the tag, tag-auth cannot tell which issuer's identity namespace the role trusts, and one issuer's subject could collide with another's. With a single issuer the tag is optional, but still checked if present.
-- **Exact matching** — unlike `role_mappings` (which compile anchored regex), tag values are matched **exactly**. AWS tag values allow only letters, digits, spaces, and `_ . : / = + - @` — no regex metacharacters. Use a space-list for several specific values, or `aow/repo-owner` for a whole org.
+- **Exact matching** — unlike `role_mappings` (which compile anchored regex), tag values are matched **exactly**. AWS tag values allow only letters, digits, spaces, and `_ . : / = + - @` — no regex metacharacters. Use a value list (spaces or `+`) for several specific values, or `aow/repo-owner` for a whole org.
 - **Any claim, any issuer** — every named suffix below (`ref`, `actor`, `workflow-ref`, …) spells a GitHub Actions claim. `aow/claim.<name>` reaches any other verified claim by its raw name, so a non-GitHub issuer is not limited to `aow/subject`: `aow/claim.project_path: acme/api` for GitLab, `aow/claim.groups: platform` for an OIDC provider that mints group lists. It ANDs with everything else and, because it is not an identity tag, it can only narrow access. See [Constraining any claim](#constraining-any-claim-aowclaimname).
 
 ### Equivalence with `role_mappings.conditions`
@@ -77,7 +77,7 @@ Every tag suffix is its claim name with underscores written as dashes, so a tag 
 | `workflow_ref` (regex) | `aow/workflow-ref`       | `workflow_ref`       | exact                                              |
 | `environment`          | `aow/environment`        | `environment`        | exact; the deployment environment a job declares   |
 | `runner_environment`   | `aow/runner-environment` | `runner_environment` | exact; `github-hosted` / `self-hosted`             |
-| `actor` (regex list)   | `aow/actor`              | `actor`              | exact; space-list = OR                             |
+| `actor` (regex list)   | `aow/actor`              | `actor`              | exact; value list = OR                             |
 | _any claim name_       | `aow/claim.<name>`       | `<name>`             | exact; issuer-agnostic; **new in 3.0.0**           |
 
 > **Changed in 3.0.0** — `aow/environment` checked `runner_environment` in v2, while `conditions.environment` checked it too; both now check the deployment-environment claim, and the runner type has its own key on each side. A role still tagged `aow/environment: github-hosted` no longer matches (fail-closed) — retag it `aow/runner-environment`. There is no `aow/branch` equivalent under `conditions:`; write `ref` with a regex.
@@ -90,19 +90,19 @@ Tag keys use a configurable prefix (`tag_auth.tag_prefix`, default `aow/`). An i
 
 | Tag (default prefix)     | Claim checked                    | Notes                                                              |
 | ------------------------ | -------------------------------- | ------------------------------------------------------------------ |
-| `aow/subject`            | canonical subject (any issuer)   | **canonical identity tag**; exact or space-list                    |
+| `aow/subject`            | canonical subject (any issuer)   | **canonical identity tag**; exact or value list                    |
 | `aow/issuer`             | verified `iss`                   | **required with >1 configured issuer**; optional with a single one |
-| `aow/repo`               | `repository` (e.g. `acme/api`)   | legacy identity alias (GitHub); exact or space-list                |
+| `aow/repo`               | `repository` (e.g. `acme/api`)   | legacy identity alias (GitHub); exact or value list                |
 | `aow/repo-owner`         | `repository_owner` (e.g. `acme`) | legacy identity alias; whole org; OR with `aow/repo`/`aow/subject` |
 | `aow/branch`             | `ref` **or** short branch name   | `main` or `refs/heads/main`                                        |
 | `aow/ref`                | `ref`                            | exact full ref                                                     |
-| `aow/ref-type`           | `ref_type` (`branch`/`tag`)      | exact or space-list                                                |
-| `aow/event-name`         | `event_name` (`push`, …)         | exact or space-list                                                |
+| `aow/ref-type`           | `ref_type` (`branch`/`tag`)      | exact or value list                                                |
+| `aow/event-name`         | `event_name` (`push`, …)         | exact or value list                                                |
 | `aow/workflow-ref`       | `workflow_ref`                   | exact full `owner/repo/.github/workflows/x.yml@ref`                |
 | `aow/environment`        | `environment`                    | deployment environment a job declares; **changed in 3.0.0**        |
 | `aow/runner-environment` | `runner_environment`             | `github-hosted` / `self-hosted`; **new in 3.0.0**                  |
-| `aow/actor`              | `actor`                          | exact or space-list                                                |
-| `aow/claim.<name>`       | the raw claim `<name>`           | any issuer, any claim; exact or space-list; **new in 3.0.0**       |
+| `aow/actor`              | `actor`                          | exact or value list                                                |
+| `aow/claim.<name>`       | the raw claim `<name>`           | any issuer, any claim; exact or value list; **new in 3.0.0**       |
 
 ### Example
 
@@ -175,7 +175,7 @@ A mapped role is **explicit-only**; tags are read only for a role no mapping nam
 Key consequences:
 
 - A mapping that **authorizes** the role always wins and supplies the session policy. Tag-auth never overrides or tightens a mapping. The policy comes from the mapping that authorized _this role_ (subject match + conditions satisfied + grants the role); if several qualify, the first-declared wins — see the ordering foot-gun in [CONFIGURATION.md](CONFIGURATION.md#authorization-role_mappings-role_groups-role_sets).
-- A role that **any** mapping names is explicit-only: a subject or condition that fails is a hard deny and the role's tags are never read. The check compares account and role name case-insensitively, ignoring the ARN path, across every issuer, after `@role_set` and `role_groups` expansion. To hand a role to tag-auth, remove it from every mapping.
+- A role that **any** mapping names is explicit-only: a subject or condition that fails is a hard deny and the role's tags are never read. The check compares account and role name case-insensitively, ignoring the ARN path and partition (the tag lookup reads by account and name), across every issuer, after `@role_set` and `role_groups` expansion. To hand a role to tag-auth, remove it from every mapping. A role a [`role_pattern`](CONFIGURATION.md#role-patterns) covers is explicit-only in the same way: account and case-insensitive name, any path; with `allowed_accounts`, only in the listed accounts.
 
 ---
 
@@ -198,7 +198,7 @@ Rules:
 
 - **AND with everything else.** Each `aow/claim.*` tag is one more condition on top of the issuer gate, the identity gate, and any named dimension tags.
 - **Never grants, only narrows.** `aow/claim.*` is not an identity tag: a role carrying only `aow/claim.*` tags and no `aow/subject` / `aow/repo` / `aow/repo-owner` is denied by the identity gate before these are read.
-- **Exact match, space-list = OR** — same as every other tag.
+- **Exact match, list = OR** (spaces or `+`) — same as every other tag.
 - **List claims match any element**; scalars (string, bool, number) compare by their canonical text; objects, `null` and absent claims never match.
 - **Case-sensitive**, because IAM preserves tag-key case.
 
@@ -253,12 +253,13 @@ With that config a role tagged `gh/subject` is reachable only by a GitHub token,
 - **`aow/claim.` names are case-sensitive.** IAM stores tag keys verbatim, so `aow/claim.isContractor` reads the claim `isContractor` exactly — unlike `conditions:` keys, which viper lower-cases on the way in and which therefore fall back to a case-folded lookup. Spell the claim the way the issuer mints it. A bare `aow/claim.` tag names no claim, so it never matches and the role is denied.
 - **`aow/claim.<name>` on a list claim matches any element.** A claim holding `["platform","sre"]` satisfies `aow/claim.groups: sre`.
 - **The tag is compared to the claim VALUE, not its JSON type.** A scalar claim is rendered to its canonical text first — the same rendering conditions, audit records, and session tags use — so `aow/claim.email_verified = true` matches whether the issuer mints the bool `true` or the string `"true"`, and `aow/claim.seats = 42` matches the JSON number `42`. List elements are read the same way. A shape with no readable text — an object, `null`, or an absent claim — still never matches; since `aow/claim.*` can only narrow, that is fail-closed. Before v3.0.0 this form read strings only, so a tag naming a bool or numeric claim silently denied every caller instead of narrowing as written.
-- **Prefix collisions.** Only keys under the prefix in force for the verifying issuer are inspected; unrelated tags (cost-center, team, …) are ignored. Changing a prefix changes which keys are read — keep it consistent with how roles are tagged.
-- **Tag charset.** `*`, `(`, `)`, `[`, `]`, `|`, `^`, `$`, `\`, `?`, `,` are rejected by AWS in tag values. Lists are **space**-separated, not comma.
+- **Unknown key under the prefix → deny.** Every tag under the prefix must name a dimension or `claim.<name>`, a value the issuer sets in the token; a miscased or misspelled key (`aow/Branch`, `aow/brnach`) denies instead of being skipped, logged as `authz.tag_auth.unknown_key` with the offending `tagKey`. Keys under another issuer's longer, nested prefix (`aow/gh/…` beside `aow/`) are that issuer's and are not counted.
+- **Prefix collisions.** Only keys under the prefix in force for the verifying issuer are inspected; unrelated tags (cost-center, team, …) are ignored. A prefix without a trailing separator (`gh`) also claims unrelated keys that start with it (`ghost-team`), which now deny. Changing a prefix changes which keys are read — keep it consistent with how roles are tagged.
+- **Tag charset.** `*`, `(`, `)`, `[`, `]`, `|`, `^`, `$`, `\`, `?`, `,` are rejected by AWS in tag values. Lists are separated by spaces or `+`, not comma, so a value containing `+` or a space cannot be matched literally.
 - **`aow/branch` vs `aow/ref`.** `aow/branch` is forgiving (matches the full ref _or_ the short name); `aow/ref` is strict (full ref only). Prefer `aow/ref` when you need an exact ref including tags like `refs/tags/v1.2.3`.
 - **A transient tag read failure is 503, not 403.** Throttling, an AWS server fault, a network error or a timeout answers `503 role_tags_unavailable`; access denied, a missing role or spoke, or an account `cross_account` refuses stays `403 permission_denied`.
 - **Caching.** Spoke credentials are cached until ~5 min before expiry; role tags are cached ~60 s. A tag change can take up to ~60 s to take effect.
-- **`cross_account.enabled` gates everything cross-account.** `false` (or the block omitted) hard-blocks a cross-account tag read with an error — it does not silently deny only that role, it fails the request. With it `true`, a cross-account tag read additionally fails closed if the `aow-spoke` role is missing or untrusted in the target account. The final `AssumeRole` on the target role never uses the spoke — see [Cross-account](#cross-account).
+- **`cross_account.enabled` gates everything cross-account.** It defaults to `true`; `false` hard-blocks a cross-account tag read with an error — it does not silently deny only that role, it fails the request. With it `true`, a cross-account tag read additionally fails closed if the `aow-spoke` role is missing or untrusted in the target account. The final `AssumeRole` on the target role never uses the spoke — see [Cross-account](#cross-account).
 
 ---
 
@@ -268,7 +269,7 @@ Three behaviors are intentional but easy to misjudge. Review them before enablin
 
 1. **Tag-auth never grants a mapped role.** A role named by any `role_mappings` or `role_groups` entry is explicit-only, so tags cannot widen its subject, conditions, session policy or duration limit. Under `idp.only` a tag grant is issued through the IdP like every other role, capped at 1h. See [Precedence](#precedence-mappings--tags-together).
 
-2. **`cross_account.enabled: false` (or omitted) hard-blocks all cross-account use** — both assumes and tag reads fail closed with an error; it is not a silent no-op. Once enabled, an **empty `allowed_accounts` still fails open**: the warden may assume into **any** member account. Config load only logs a warning in that case. Always populate `allowed_accounts` in production. See [Target account allow-list](#target-account-allow-list).
+2. **`cross_account.enabled: false` hard-blocks all cross-account use** — both assumes and tag reads fail closed with an error; it is not a silent no-op. It defaults to `true` with an **empty `allowed_accounts`**, so the warden may assume into **any** account that a mapping or tag grants. Populate `allowed_accounts` to restrict it. See [Target account allow-list](#target-account-allow-list).
 
 3. **Tag-authorized roles receive no session policy.** Session policies come only from `role_mappings`; a role authorized via tags is scoped solely by its own IAM permissions. Keep tag-authorized roles least-privilege at the IAM level — there is no session-policy backstop. A mapping's `max_session_duration` and `session_duration` do not apply either: the limit on this path is 1h.
 
@@ -390,7 +391,7 @@ With `session_tags_transitive: true`, even if the target role chains to another 
 
 ![Target account allow-list gate](img/tag-auth-accounts.svg)
 
-With `cross_account.enabled: true` and no `allowed_accounts` set, the warden may assume roles in **any** AWS account. In production, restrict this to a known set of member accounts with `cross_account.allowed_accounts`.
+By default (`cross_account.enabled: true`, no `allowed_accounts`), the warden may assume roles in **any** AWS account. In production, restrict this to a known set of member accounts with `cross_account.allowed_accounts`.
 
 ```yaml
 cross_account:
@@ -408,6 +409,12 @@ Or as a comma-separated environment variable: `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNT
 - **Non-empty list** — only the listed account IDs plus the hub are allowed; attempts to assume into any other account return `403 ErrAccountNotAllowed`.
 - **Account ID** is parsed from the requested role ARN (`arn:aws:iam::<ACCOUNT>:role/…`); there is no separate field in the token request.
 - **Malformed IDs** (not 12 digits) are rejected at config load time.
+- **`denied_accounts`** are refused, even with an empty allow-list; an account in both lists fails to load. The hub is never denied in its own partition. Env: `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`.
+
+```yaml
+cross_account:
+  denied_accounts: ["999999999999"] # any account except this one
+```
 
 > **Production recommendation:** always populate `allowed_accounts` to prevent the warden from being used as a pivot into unintended accounts in the event of a misconfigured target-role (or spoke) trust policy.
 
@@ -417,7 +424,7 @@ Or as a comma-separated environment variable: `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNT
 
 ![Cross-account hub/spoke flow](img/tag-auth-crossaccount.svg)
 
-Gated by the top-level `cross_account` block. `cross_account.enabled: true` is **required** for any cross-account operation — `false` or the block omitted hard-blocks both role assumption and tag reads with an error. Once enabled, it applies independent of `tag_auth`; explicit `role_mappings` targeting member-account ARNs are gated the same way. A full worked example (config + IAM roles + StackSets template) lives in [examples/cross-account/](examples/cross-account/).
+Gated by the top-level `cross_account` block. `cross_account.enabled: true` (the default) is **required** for any cross-account operation — `false` hard-blocks both role assumption and tag reads with an error. Once enabled, it applies independent of `tag_auth`; explicit `role_mappings` targeting member-account ARNs are gated the same way. A full worked example (config + IAM roles + StackSets template) lives in [examples/cross-account/](examples/cross-account/).
 
 - **Hub** = the account running the warden (Lambda/local). The warden's own credentials are always used for the target assume.
 - **Spoke** = a small role (`cross_account.spoke_role_name`, default `aow-spoke`) deployed once per member account, used **only** for cross-account `iam:GetRole` tag reads (tag-auth). Not needed if you authorize exclusively through `role_mappings`.
@@ -427,7 +434,7 @@ For a target role in account `222…`:
 
 1. Warden parses `222…` from the requested ARN.
 2. **Policy gate:** if `cross_account` is disabled or absent, the request is rejected immediately with an error — there is no fallback path.
-3. **Allow-list gate:** if `allowed_accounts` is non-empty and `222…` is neither the hub account nor in the list, the request is rejected with `403 ErrAccountNotAllowed`.
+3. **Account gate:** unless `222…` is the hub account, the request is rejected with `403 ErrAccountNotAllowed` when it is in `denied_accounts`, or `allowed_accounts` is non-empty and does not list it.
 4. _(tag-auth only, and only if step 3's explicit mapping didn't already authorize the role)_ Warden (hub identity) assumes `arn:aws:iam::222…:role/aow-spoke` (with the optional external ID) and, with those credentials, calls `iam:GetRole` to read the target's tags and checks them against the claims.
 5. Warden (its own hub identity — **not** spoke credentials) calls `sts:AssumeRole` directly on the target role, one hop, attaching the session tags (and transitive keys if enabled). Because the warden's own credentials are a role session (always true on Lambda), the resulting session is clamped to 1 hour regardless of the target role's configured maximum — this is a property of chained credentials, not of being cross-account. A longer session requires IdP mode.
 6. The target's temporary credentials are returned to the workflow.
@@ -451,7 +458,7 @@ The warden's execution role needs:
 
 Needed only when `tag_auth` reads role tags cross-account; skip entirely for `role_mappings`-only setups. Create a role named `<spoke_role_name>` (default `aow-spoke`) in each member account.
 
-- **Trust policy:** trusts the hub execution role. Optionally require `sts:ExternalId` matching `cross_account.external_id` — this ID applies only to this hub→spoke hop, never to the hub→target assume.
+- **Trust policy:** trusts the hub execution role, under `idp.only` too: the spoke is never assumed through the IdP. Optionally require `sts:ExternalId` matching `cross_account.external_id` — this ID applies only to this hub→spoke hop, never to the hub→target assume.
 - **Permissions:** `iam:GetRole` only (read target tags). It has no `sts:AssumeRole` permissions — it is never used to assume anything.
 
 Example spoke trust policy (external ID optional):
@@ -505,6 +512,7 @@ cross_account:
   external_id: "" # optional; hub->spoke trust only, never sent on the target assume
   spoke_session_duration: "15m"
   allowed_accounts: [] # restrict target accounts; hub always allowed; empty = any (once enabled)
+  denied_accounts: [] # never assumed into, even with an empty allow-list; hub never denied
 ```
 
-Or via environment variables: `AOW_TAG_AUTH_ENABLED`, `AOW_TAG_AUTH_TAG_PREFIX`, `AOW_TAG_AUTH_DEFAULT_ORG`, `AOW_SESSION_TAGS_TRANSITIVE`, `AOW_CROSS_ACCOUNT_ENABLED`, `AOW_CROSS_ACCOUNT_SPOKE_ROLE_NAME`, `AOW_CROSS_ACCOUNT_EXTERNAL_ID`, `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION`, `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS` (comma-separated account IDs).
+Or via environment variables: `AOW_TAG_AUTH_ENABLED`, `AOW_TAG_AUTH_TAG_PREFIX`, `AOW_TAG_AUTH_DEFAULT_ORG`, `AOW_SESSION_TAGS_TRANSITIVE`, `AOW_CROSS_ACCOUNT_ENABLED`, `AOW_CROSS_ACCOUNT_SPOKE_ROLE_NAME`, `AOW_CROSS_ACCOUNT_EXTERNAL_ID`, `AOW_CROSS_ACCOUNT_SPOKE_SESSION_DURATION`, `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS`, `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS` (comma-separated account IDs).

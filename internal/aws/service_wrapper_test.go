@@ -4,6 +4,7 @@ package aws
 // keying that decides when a client or object may be reused.
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ import (
 // MockAwsServiceWrapper implements AwsServiceWrapperInterface for testing
 type MockAwsServiceWrapper struct {
 	mock.Mock
+	partition string // hub partition; empty means aws
 }
 
 func (m *MockAwsServiceWrapper) GetS3Object(ctx context.Context, bucket, key string, maxBytes int) (io.ReadCloser, error) {
@@ -76,6 +78,10 @@ func (m *MockAwsServiceWrapper) GetRole(ctx context.Context, input *iam.GetRoleI
 func (m *MockAwsServiceWrapper) GetCallerAccount(ctx context.Context) (string, error) {
 	args := m.Called(ctx)
 	return args.String(0), args.Error(1)
+}
+
+func (m *MockAwsServiceWrapper) GetCallerPartition(context.Context) (string, error) {
+	return cmp.Or(m.partition, "aws"), nil
 }
 
 func (m *MockAwsServiceWrapper) GetCallerIdentityInfo(ctx context.Context) (string, bool, error) {
@@ -185,6 +191,27 @@ func TestGetCallerIdentityInfo_ArnDetection(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, "111111111111", account)
 			assert.Equal(t, tt.wantRoleSession, isRoleSession)
+		})
+	}
+}
+
+func TestGetCallerPartitionRejectsARNWithoutPartition(t *testing.T) {
+	for _, arn := range []string{"", "not-an-arn", "arn::sts::111111111111:assumed-role/w/s"} {
+		t.Run(arn, func(t *testing.T) {
+			calls := 0
+			w := &AwsServiceWrapper{
+				defaultTimeout: time.Second,
+				getCallerIdentityFn: func(ctx context.Context) (*sts.GetCallerIdentityOutput, error) {
+					calls++
+					return &sts.GetCallerIdentityOutput{Account: aws.String("111111111111"), Arn: aws.String(arn)}, nil
+				},
+			}
+			for range 2 {
+				p, err := w.GetCallerPartition(context.Background())
+				assert.Error(t, err)
+				assert.Empty(t, p)
+			}
+			assert.Equal(t, 2, calls)
 		})
 	}
 }
@@ -308,9 +335,9 @@ func TestAudit_SpokeCacheNoCrossAccountReuse(t *testing.T) {
 	})
 	c.AWS = m
 
-	p222, err := c.spokeCredsFor(context.Background(), "222222222222")
+	p222, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
-	p333, err := c.spokeCredsFor(context.Background(), "333333333333")
+	p333, err := c.spokeCredsFor(context.Background(), "aws", "333333333333")
 	require.NoError(t, err)
 
 	cr222, err := p222.Retrieve(t.Context())
@@ -352,7 +379,7 @@ func TestAudit_SpokeExternalIDAndDuration(t *testing.T) {
 	})
 	c.AWS = m
 
-	_, err := c.spokeCredsFor(context.Background(), "222222222222")
+	_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	require.NotNil(t, captured.ExternalId)
@@ -389,17 +416,17 @@ func TestAudit_SpokeCredsExpiryEnforced(t *testing.T) {
 	c.AWS = m
 	c.now = func() time.Time { return clock }
 
-	_, err := c.spokeCredsFor(context.Background(), "222222222222")
+	_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
 
 	clock = base.Add(9 * time.Minute) // inside margin (expires at base+10m)
-	_, err = c.spokeCredsFor(context.Background(), "222222222222")
+	_, err = c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	assert.Equal(t, 1, n, "still cached inside the refresh margin")
 
 	clock = base.Add(11 * time.Minute) // past margin, before real expiry
-	_, err = c.spokeCredsFor(context.Background(), "222222222222")
+	_, err = c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	assert.Equal(t, 2, n, "must re-assume once the refresh margin lapses")
 }
@@ -428,7 +455,7 @@ func TestAudit_SpokeCacheHitStillRevalidatesAllowList(t *testing.T) {
 	c.SetConfigSource(func() *gtvcfg.Config { return live })
 
 	c.AWS = m
-	_, err := c.spokeCredsFor(context.Background(), "222222222222")
+	_, err := c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.NoError(t, err)
 	require.NotEmpty(t, c.spokeCache, "credentials are warm in the cache")
 
@@ -440,7 +467,7 @@ func TestAudit_SpokeCacheHitStillRevalidatesAllowList(t *testing.T) {
 			AllowedAccounts:      []string{"333333333333"},
 		},
 	}
-	_, err = c.spokeCredsFor(context.Background(), "222222222222")
+	_, err = c.spokeCredsFor(context.Background(), "aws", "222222222222")
 	require.Error(t, err, "warm cache must not bypass the allow-list re-check")
 }
 
@@ -778,4 +805,46 @@ func TestGetS3Object_EmptyObjectReadsEmpty(t *testing.T) {
 	data, err := io.ReadAll(rc)
 	require.NoError(t, err)
 	assert.Empty(t, data)
+}
+
+func TestGetRoleTagsReachesOnlyTheHubPartition(t *testing.T) {
+	cases := []struct{ hub, role string }{
+		{"aws", "aws"}, {"aws-us-gov", "aws-us-gov"}, {"aws", "aws-us-gov"}, {"aws", "aws-cn"}, {"aws-us-gov", "aws"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.hub+"->"+tc.role, func(t *testing.T) {
+			m := &MockAwsServiceWrapper{partition: tc.hub}
+			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+			if tc.hub == tc.role {
+				exp := time.Now().Add(time.Hour)
+				m.On("AssumeRole", mock.Anything, mock.MatchedBy(func(in *sts.AssumeRoleInput) bool {
+					return *in.RoleArn == "arn:"+tc.role+":iam::222222222222:role/aow-spoke"
+				})).Return(&sts.AssumeRoleOutput{Credentials: &ststypes.Credentials{
+					AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"),
+					SessionToken: aws.String("ST"), Expiration: &exp,
+				}}, nil).Once()
+				m.On("GetRoleAs", mock.Anything, mock.Anything, mock.Anything).Return(&iam.GetRoleOutput{Role: &iamtypes.Role{}}, nil).Once()
+			}
+
+			c := newTagAuthConsumer(m)
+			_, err := c.GetRoleTags(context.Background(), "arn:"+tc.role+":iam::222222222222:role/app")
+			if tc.hub == tc.role {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrAccountNotAllowed)
+				require.ErrorIs(t, err, ErrOtherPartition)
+			}
+			m.AssertExpectations(t)
+		})
+	}
+}
+
+func TestSpokeCredsHubShortcutStaysInHubPartition(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+	c := newTagAuthConsumer(m)
+	creds, err := c.spokeCredsFor(context.Background(), "aws-us-gov", "111111111111")
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	require.ErrorIs(t, err, ErrOtherPartition)
+	assert.Nil(t, creds)
 }

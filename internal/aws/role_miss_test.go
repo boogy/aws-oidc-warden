@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	gtvcfg "github.com/boogy/aws-oidc-warden/internal/config"
 )
 
 const missRole = "arn:aws:iam::111111111111:role/gone"
@@ -77,8 +79,58 @@ func TestGetRoleTags_NegativeCacheDoesNotBypassAccountCheck(t *testing.T) {
 	c.roleMissCache.put(key, errors.New("cached miss"), clock.Add(time.Minute), *clock, maxRoleMisses)
 
 	_, err = c.GetRoleTags(context.Background(), blocked)
-	require.ErrorContains(t, err, "not allowed")
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
+}
+
+func TestGetRoleTags_CrossAccountDisabledMidCallIsAccountRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name, arn string
+		want      error
+	}{
+		{"other account", "arn:aws:iam::222222222222:role/deploy", ErrAccountNotAllowed},
+		{"hub account in other partition", "arn:aws-cn:iam::111111111111:role/deploy", ErrOtherPartition},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := new(MockAwsServiceWrapper)
+			c, _ := newMissConsumer(m)
+			enabled, disabled := *c.Config, *c.Config
+			disabled.CrossAccount = &gtvcfg.CrossAccount{}
+			calls := 0
+			c.SetConfigSource(func() *gtvcfg.Config {
+				calls++
+				if calls == 1 {
+					return &enabled
+				}
+				return &disabled
+			})
+
+			_, err := c.GetRoleTags(context.Background(), tc.arn)
+			require.ErrorIs(t, err, ErrAccountNotAllowed)
+			require.ErrorIs(t, err, tc.want)
+			m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestIsTargetAccountAllowed_OtherPartitionReadsOneConfig(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	c, _ := newMissConsumer(m)
+	denying, disabled := *c.Config, *c.Config
+	denying.CrossAccount = &gtvcfg.CrossAccount{Enabled: true, DeniedAccounts: []string{"222222222222"}}
+	disabled.CrossAccount = &gtvcfg.CrossAccount{}
+	calls := 0
+	c.SetConfigSource(func() *gtvcfg.Config {
+		calls++
+		if calls == 1 {
+			return &denying
+		}
+		return &disabled
+	})
+
+	ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws-cn:iam::222222222222:role/x")
+	require.NoError(t, err)
+	assert.False(t, ok)
 }
 
 func TestGetRoleTags_NegativeCacheFullKeepsLiveEntries(t *testing.T) {

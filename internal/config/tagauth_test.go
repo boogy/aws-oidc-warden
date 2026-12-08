@@ -37,6 +37,11 @@ func TestTagAuth_Authorize(t *testing.T) {
 	}{
 		{"exact repo", map[string]string{"aow/repo": "acme/api"}, true},
 		{"repo space-list", map[string]string{"aow/repo": "acme/web acme/api"}, true},
+		{"repo plus-list", map[string]string{"aow/repo": "acme/web+acme/api"}, true},
+		{"repo plus-list no match -> deny", map[string]string{"aow/repo": "acme/web+acme/ops"}, false},
+		{"mixed separators", map[string]string{"aow/repo": "acme/api", "aow/event-name": "pull_request + push"}, true},
+		{"each tag ANDs across plus-lists", map[string]string{"aow/repo": "acme/web+acme/api", "aow/actor": "alice+bob"}, false},
+		{"plus-list never joins its parts", map[string]string{"aow/repo": "acme/api", "aow/ref": "refs/heads/ma+in"}, false},
 		{"owner match", map[string]string{"aow/repo-owner": "acme"}, true},
 		{"no identity tag -> deny", map[string]string{"aow/branch": "refs/heads/main"}, false},
 		{"wrong repo -> deny", map[string]string{"aow/repo": "acme/web"}, false},
@@ -50,6 +55,10 @@ func TestTagAuth_Authorize(t *testing.T) {
 		{"workflow-ref match", map[string]string{"aow/repo": "acme/api", "aow/workflow-ref": "acme/api/.github/workflows/deploy.yml@refs/heads/main"}, true},
 		{"workflow-ref mismatch -> deny", map[string]string{"aow/repo": "acme/api", "aow/workflow-ref": "acme/api/.github/workflows/other.yml@refs/heads/main"}, false},
 		{"non-aow tags ignored", map[string]string{"aow/repo": "acme/api", "Team": "platform"}, true},
+		{"miscased dimension -> deny", map[string]string{"aow/repo": "acme/api", "aow/Branch": "main"}, false},
+		{"misspelled dimension -> deny", map[string]string{"aow/repo": "acme/api", "aow/brnach": "main"}, false},
+		{"bare prefix key -> deny", map[string]string{"aow/repo": "acme/api", "aow/": "x"}, false},
+		{"other-case prefix ignored", map[string]string{"aow/repo": "acme/api", "AOW/Branch": "dev"}, true},
 		{"empty tags -> deny", map[string]string{}, false},
 		// 3.0.0: aow/environment checks the deployment-environment claim, the
 		// same claim conditions.environment checks; the runner type moved to
@@ -73,6 +82,26 @@ func TestTagAuth_Authorize_Disabled(t *testing.T) {
 	assert.False(t, ta.Authorize(map[string]string{"aow/repo": "acme/api"}, map[string]any{"repository": "acme/api"}, "https://issuer.example", "acme/api"))
 }
 
+func TestValueInListSeparators(t *testing.T) {
+	cases := []struct {
+		claim, tag string
+		want       bool
+	}{
+		{"push", "push", true},
+		{"push", "pull_request push", true},
+		{"push", "pull_request+push", true},
+		{"push", "pull_request +\tpush", true},
+		{"pull_request", "pull_request++push", true},
+		{"a+b", "a+b", false},
+		{"a b", "a b", false},
+		{"", "+", false},
+		{"push", "+", false},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, valueInList(c.claim, c.tag), "%q in %q", c.claim, c.tag)
+	}
+}
+
 func TestTagAuth_Authorize_DefaultOrg(t *testing.T) {
 	const iss = "https://issuer.example"
 	ta := &TagAuth{Enabled: true, TagPrefix: "aow/", DefaultOrg: "acme"}
@@ -85,6 +114,7 @@ func TestTagAuth_Authorize_DefaultOrg(t *testing.T) {
 		{"bare expands to default org", map[string]string{"aow/repo": "api"}, true},
 		{"bare wrong repo", map[string]string{"aow/repo": "web"}, false},
 		{"bare list one matches", map[string]string{"aow/repo": "web api"}, true},
+		{"bare plus-list one matches", map[string]string{"aow/repo": "web+api"}, true},
 		{"full form still works", map[string]string{"aow/repo": "acme/api"}, true},
 		{"full form other org allowed", map[string]string{"aow/repo": "beta/web acme/api"}, true},
 		{"bare 'org/' token never matches", map[string]string{"aow/repo": "acme/"}, false},
@@ -195,12 +225,59 @@ func TestTagAuthPrefixConfusion(t *testing.T) {
 
 // ---------- cross-account / transitive knobs ----------
 
+func TestCrossAccountEnabledByDefault(t *testing.T) {
+	cases := []struct {
+		name, env string
+		want      bool
+	}{
+		{"no cross_account block", "", true},
+		{"env disables it", "false", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Reset()
+			once = sync.Once{}
+			if tc.env != "" {
+				t.Setenv("AOW_CROSS_ACCOUNT_ENABLED", tc.env)
+			}
+			t.Setenv("CONFIG_NAME", "nonexistent-config-file")
+			c := &Config{}
+			require.NoError(t, c.LoadConfig())
+			require.NotNil(t, c.CrossAccount)
+			assert.Equal(t, tc.want, c.CrossAccount.Enabled)
+			assert.Empty(t, c.CrossAccount.AllowedAccounts)
+		})
+	}
+}
+
+func TestCrossAccountDeniedAccountsLoad(t *testing.T) {
+	cases := []struct {
+		name, block, wantErr string
+	}{
+		{"valid", "  denied_accounts: [\"222222222222\"]\n", ""},
+		{"not 12 digits", "  denied_accounts: [\"2222\"]\n", `cross_account.denied_accounts entry "2222" is not a 12-digit AWS account ID`},
+		{"in both lists", "  allowed_accounts: [\"222222222222\"]\n  denied_accounts: [\"222222222222\"]\n", "account 222222222222 is in both allowed_accounts and denied_accounts"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadIdPYAML(t, idpTestIssuerYAML+"cross_account:\n"+tc.block)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []string{"222222222222"}, c.CrossAccount.DeniedAccounts)
+		})
+	}
+}
+
 func TestTagAuthEnabled_CrossAccountAllowedAccounts_Env(t *testing.T) {
 	viper.Reset()
 	once = sync.Once{}
 	t.Setenv("AOW_TAG_AUTH_ENABLED", "true")
 	t.Setenv("AOW_CROSS_ACCOUNT_ENABLED", "true")
 	t.Setenv("AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS", "111111111111, 222222222222")
+	t.Setenv("AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS", "333333333333")
 	t.Setenv("CONFIG_NAME", "nonexistent-config-file")
 
 	c := &Config{}
@@ -209,10 +286,12 @@ func TestTagAuthEnabled_CrossAccountAllowedAccounts_Env(t *testing.T) {
 	require.NotNil(t, c.CrossAccount)
 	assert.True(t, c.CrossAccount.Enabled)
 	assert.Equal(t, []string{"111111111111", "222222222222"}, c.CrossAccount.AllowedAccounts)
+	assert.Equal(t, []string{"333333333333"}, c.CrossAccount.DeniedAccounts)
 }
 
 func TestMergeBytes_EnvCrossAccountAllowedAccounts(t *testing.T) {
 	t.Setenv("AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS", "111111111111, 222222222222")
+	t.Setenv("AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS", "333333333333")
 
 	c := &Config{
 		Issuers:         singleIssuer("https://token.actions.githubusercontent.com", "sts.amazonaws.com"),
@@ -221,14 +300,13 @@ func TestMergeBytes_EnvCrossAccountAllowedAccounts(t *testing.T) {
 	}
 	require.NoError(t, c.Validate())
 
-	// S3 payload enables tag_auth and cross_account but does not set the other
-	// keys; the env vars must survive the hot-reload via reapplyEnvOverrides.
 	yaml := []byte("tag_auth:\n  enabled: true\ncross_account:\n  enabled: true\n")
 	require.NoError(t, c.MergeBytes(yaml, "yaml"))
 
 	require.NotNil(t, c.TagAuth)
 	require.NotNil(t, c.CrossAccount)
 	assert.Equal(t, []string{"111111111111", "222222222222"}, c.CrossAccount.AllowedAccounts, "AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS must survive S3 hot-reload, whitespace-trimmed")
+	assert.Equal(t, []string{"333333333333"}, c.CrossAccount.DeniedAccounts)
 }
 
 func TestTransitiveSessionTagsKeys(t *testing.T) {
@@ -367,6 +445,7 @@ type warnLine struct {
 	Warning   string `json:"warning"`
 	Key       string `json:"key"`
 	Role      string `json:"roleArn"`
+	Pattern   string `json:"rolePattern"`
 	Subject   string `json:"subject"`
 	Winning   string `json:"winningSubject"`
 	Count     int    `json:"mappingCount"`
@@ -390,12 +469,18 @@ func parseWarnLines(t *testing.T, out string) []warnLine {
 // hasWarningCode reports whether logs contains a config.warning line with code.
 func hasWarningCode(t *testing.T, logs, code string) bool {
 	t.Helper()
+	return countWarningCode(t, logs, code) > 0
+}
+
+func countWarningCode(t *testing.T, logs, code string) int {
+	t.Helper()
+	n := 0
 	for _, w := range parseWarnLines(t, logs) {
 		if w.EventType == "config.warning" && w.Warning == code {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // The issuer-agnostic `<prefix>claim.<name>` tag-auth dimension.
@@ -678,6 +763,10 @@ func TestTagAuth_NestedTagPrefixesDoNotLeak(t *testing.T) {
 	assert.True(t, c.TagAuth.Authorize(outer, claims, vIss, "acme/api"))
 	assert.False(t, c.TagAuth.Authorize(outer, claims, vIss2, "acme/api"))
 
+	both := map[string]string{"aow/issuer": vIss, "aow/subject": "acme/api", "aow/gh/issuer": vIss2, "aow/gh/subject": "acme/api"}
+	assert.True(t, c.TagAuth.Authorize(both, claims, vIss, "acme/api"), "a nested issuer's tags are not unknown keys of the outer prefix")
+	assert.True(t, c.TagAuth.Authorize(both, claims, vIss2, "acme/api"))
+
 	// The case only exact-key lookup can refuse: the nested role names the
 	// OUTER issuer and a subject that caller really has, so the issuer and
 	// identity gates would both pass on the tag VALUES. Nothing but reading
@@ -686,6 +775,38 @@ func TestTagAuth_NestedTagPrefixesDoNotLeak(t *testing.T) {
 	trap := map[string]string{"aow/gh/issuer": vIss, "aow/gh/subject": "acme/api"}
 	assert.False(t, c.TagAuth.Authorize(trap, claims, vIss, "acme/api"),
 		"PREFIX LEAK: a nested-namespace tag whose value names the outer issuer must not authorize it")
+}
+
+func TestTagAuth_NestedPrefixWithoutSeparatorUnknownKey(t *testing.T) {
+	claims := map[string]any{"repository": "acme/api", "ref": "refs/heads/main", "runner_environment": "github-hosted"}
+	cases := []struct {
+		name, nested, key, val string
+		want                   bool
+	}{
+		{"typo under the nested prefix's text denies the outer issuer", "aow/b", "aow/brnach", "main", false},
+		{"outer branch key that is no nested key stays the outer issuer's", "aow/b", "aow/branch", "main", true},
+		{"outer branch key still constrains the outer issuer", "aow/b", "aow/branch", "dev", false},
+		{"nested issuer's branch key is not the outer issuer's", "aow/b", "aow/bbranch", "dev", true},
+		{"nested issuer's claim key is not the outer issuer's", "aow/b", "aow/bclaim.x", "y", true},
+		{"key valid under both prefixes constrains the outer issuer", "aow/runner-", "aow/runner-environment", "self-hosted", false},
+		{"key valid under both prefixes passes when the outer claim matches", "aow/runner-", "aow/runner-environment", "github-hosted", true},
+		{"invalid key under the nested prefix's text denies the outer issuer", "aow/runner-", "aow/runner-x", "y", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Config{
+				RoleSessionName: "test",
+				Issuers: []IssuerConfig{
+					{Issuer: vIss, Provider: "github", Audiences: []string{"aud"}},
+					{Issuer: vIss2, Provider: "github", Audiences: []string{"aud"}, TagPrefix: tc.nested},
+				},
+				TagAuth: &TagAuth{Enabled: true, TagPrefix: "aow/"},
+			}
+			require.NoError(t, c.Validate())
+			tags := map[string]string{"aow/issuer": vIss, "aow/subject": "acme/api", tc.key: tc.val}
+			assert.Equal(t, tc.want, c.TagAuth.Authorize(tags, claims, vIss, "acme/api"))
+		})
+	}
 }
 
 // TestTagAuth_PerIssuerTagPrefixOverGlobalOverride pins the resolution order:

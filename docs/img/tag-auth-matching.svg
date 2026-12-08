@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 960 348" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="tag-auth-matching-title tag-auth-matching-desc" id="tag-auth-matching-root">
         <title id="tag-auth-matching-title">How role tags match claims</title>
-        <desc id="tag-auth-matching-desc">Matrix of three role tags against two runs: every tag must match its claim, a space-separated tag value accepts any listed item, and one mismatched ref denies the second run.</desc>
+        <desc id="tag-auth-matching-desc">Matrix of three role tags against two runs: every tag must match its claim, a tag value separated by spaces or + accepts any listed item, and one mismatched ref denies the second run.</desc>
         <defs>
       <style>#tag-auth-matching-root { --color-paper:   #f5f5f5;   
       --color-ink:     #2d3142;   
