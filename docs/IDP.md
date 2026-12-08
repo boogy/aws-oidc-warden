@@ -310,7 +310,7 @@ Full key reference: [CONFIGURATION.md](CONFIGURATION.md#idp-optional-identity-pr
 
 | Request `durationSeconds`             | Result                                                                        |
 | ------------------------------------- | ----------------------------------------------------------------------------- |
-| omitted                               | `session_duration` (1h while `idp.enabled: false`), else `min(3600, ceiling)` |
+| omitted                               | `session_duration` (1h while the IdP is off or was added after startup), else `min(3600, ceiling)` |
 | outside 900..43200                    | 400 `invalid_duration`                                                        |
 | above the ceiling                     | 400 `duration_exceeds_cap` (never clamped)                                    |
 | above the role's `MaxSessionDuration` | 400 `duration_exceeds_role_max`                                               |
