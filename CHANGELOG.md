@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **The S3 JWKS cache sent no `ExpectedBucketOwner`, so a deleted cache bucket re-created by another account could plant signing keys.** Optional `cache.s3_bucket_owner` pins every cache call; unset logs `cache.s3_owner_unpinned` (Warn).
 - **Tag-auth role lookups were cached per raw ARN with no cap, so path or case variants of one role grew memory and IAM `GetRole` calls without bound.** The caches key by partition, account and lowercase name, are capped without mass eviction, and concurrent lookups share one IAM call.
+- The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`), in subjects, conditions and role paths; a config using one now fails to load. Migration: make the prefix required (`x.*`, `a.*`) or list the values, and run `validate` against the config before upgrading.
+- Tag-auth denies a role carrying a key under the tag prefix that names no dimension or `claim.<name>` (`aow/Branch`, `aow/brnach`, even beside an issuer prefix `aow/b`), instead of skipping that narrowing tag, and logs it as `authz.tag_auth.unknown_key`. Migration: rename or remove such tags before upgrading.
+- Tag-auth values OR on `+` as well as spaces (`main+release`). Migration: a tag value relying on a literal `+` (e.g. an email claim) now matches each `+`-separated piece instead of itself.
 
 ### Added
 
@@ -36,15 +39,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Cross-account tag-auth for a warden outside the `aws` partition assumes the spoke role in its own partition, not `arn:aws`.
 - A tag read refused for a disallowed account, including after a reload turns `cross_account` off, is audited as an account refusal, not a failed tag lookup.
 - A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
-
-### Security
-
-- The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`), in subjects, conditions and role paths; a config using one now fails to load. Migration: make the prefix required (`x.*`, `a.*`) or list the values, and run `validate` against the config before upgrading.
-- Tag-auth denies a role carrying a key under the tag prefix that names no dimension or `claim.<name>` (`aow/Branch`, `aow/brnach`, even beside an issuer prefix `aow/b`), instead of skipping that narrowing tag, and logs it as `authz.tag_auth.unknown_key`. Migration: rename or remove such tags before upgrading.
-- Tag-auth values OR on `+` as well as spaces (`main+release`). Migration: a tag value relying on a literal `+` (e.g. an email claim) now matches each `+`-separated piece instead of itself.
-
-### Fixed
-
 - `jwt_validation.mode: alb` rejected every real ALB token; the padded base64url `x-amzn-oidc-data` JWT now verifies.
 
 ### Documentation
@@ -57,19 +51,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Security pages: pull requests vs `main` (which trigger gets which role) and session policies (intersection semantics, inline vs S3).
 - The Deny-only session policies in `example-config.yaml` and the cross-account example allowed nothing; they now `Allow *` before the `Deny`.
 - `docs/PERFORMANCE.md` re-measured under Lambda CPU shares (1,769/512/128 MB) with full YAML load time and per-tier sizing.
-
-### Dependencies
-
-- **Go module bumps.**
-  - `github.com/aws/aws-sdk-go-v2` 1.48.2 → 1.49.0
-  - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.33.26
-  - `github.com/aws/aws-sdk-go-v2/credentials` 1.21.5 → 1.21.7
-  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.74.3 → 1.74.4
-  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.69.0
-  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.63.3
-  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.117.1
-  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.54.0
-  - `github.com/aws/smithy-go` 1.28.11 → 1.28.13
 
 ### Dependencies
 
