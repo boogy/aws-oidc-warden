@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 
+### Fixed
+
+- `jwt_validation.mode: alb` rejected every real ALB token; the padded base64url `x-amzn-oidc-data` JWT now verifies.
+
 ### Documentation
 
 - Patterns-at-scale guide: many repositories per role, org-wide grants limited to one workflow, shared role sets, team groups, per-environment roles, ABAC isolation, multi-account and tag-based self-service; mirrored in `example-config.yaml`.
