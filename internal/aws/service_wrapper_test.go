@@ -258,13 +258,7 @@ func TestAudit_RoleTagCacheNoCrossAccountCollision(t *testing.T) {
 	assert.Equal(t, "acme/member", memberTags["aow/repo"],
 		"member-account role must NOT be served the hub role's cached tags")
 
-	// Both entries coexist, keyed by full ARN.
-	assert.Len(t, c.roleTagCache, 2)
-	_, okHub := c.roleTagCache["arn:aws:iam::111111111111:role/deploy"]
-	_, okMember := c.roleTagCache["arn:aws:iam::222222222222:role/deploy"]
-	assert.True(t, okHub && okMember, "cache keys must be full ARNs, not role names")
-	_, okName := c.roleTagCache["deploy"]
-	assert.False(t, okName, "no bare role-name key may exist")
+	assert.Equal(t, 2, c.roleTagCache.len(), "each account keeps its own entry")
 
 	m.AssertExpectations(t)
 }

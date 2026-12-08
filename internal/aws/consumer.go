@@ -40,12 +40,6 @@ type cachedCreds struct {
 	expires  time.Time
 }
 
-// cachedTags holds a role's IAM tags for a short TTL to cut IAM calls.
-type cachedTags struct {
-	tags    map[string]string
-	expires time.Time
-}
-
 // AwsConsumer is the implementation of AwsConsumerInterface
 type AwsConsumer struct {
 	AWS    AwsServiceWrapperInterface
@@ -56,8 +50,9 @@ type AwsConsumer struct {
 	mu            sync.Mutex
 	spokeCache    map[string]cachedCreds // keyed by partition and account
 	spokeFlight   singleflight.Group     // keyed by spokeCacheKey
-	roleTagCache  map[string]cachedTags  // keyed by role ARN
-	roleMissCache map[string]cachedMiss  // keyed by role ARN
+	roleFlight    singleflight.Group     // keyed by roleCacheKey
+	roleTagCache  ttlCache[map[string]string]
+	roleMissCache ttlCache[error]
 }
 
 // cfg returns the live config if a source is wired, else the construction-time Config.
@@ -76,11 +71,10 @@ func (a *AwsConsumer) SetConfigSource(fn func() *gtvcfg.Config) { a.configSource
 // NewAwsConsumer creates a new AwsConsumer
 func NewAwsConsumer(cfg *gtvcfg.Config) *AwsConsumer {
 	return &AwsConsumer{
-		AWS:          NewAwsServiceWrapper(),
-		Config:       cfg,
-		now:          time.Now,
-		spokeCache:   make(map[string]cachedCreds),
-		roleTagCache: make(map[string]cachedTags),
+		AWS:        NewAwsServiceWrapper(),
+		Config:     cfg,
+		now:        time.Now,
+		spokeCache: make(map[string]cachedCreds),
 	}
 }
 
@@ -485,21 +479,14 @@ func targetAllowed(cfg *gtvcfg.Config, account, hub string) bool {
 	return accountAllowed(cfg, account, hub)
 }
 
-// roleTagCacheTTL bounds how long role tags are cached.
-const roleTagCacheTTL = 60 * time.Second
-
 const (
+	// roleTagCacheTTL bounds how long role tags are cached.
+	roleTagCacheTTL = 60 * time.Second
 	// roleMissTTL bounds how long a definitive NoSuchEntity is remembered.
-	roleMissTTL = 30 * time.Second
-	// maxRoleMisses caps roleMissCache; it is cleared when full.
+	roleMissTTL   = 30 * time.Second
+	maxRoleTags   = 4096
 	maxRoleMisses = 4096
 )
-
-// cachedMiss is a remembered NoSuchEntity result for a role ARN.
-type cachedMiss struct {
-	err     error
-	expires time.Time
-}
 
 // GetRoleTags returns roleARN's IAM tags, read with spoke credentials when cross-account.
 func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[string]string, error) {
@@ -512,22 +499,50 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 		return nil, fmt.Errorf("refusing to read tags for role %s: %w", roleARN, ErrAccountNotAllowed)
 	}
 
-	a.mu.Lock()
-	if c, ok := a.roleTagCache[roleARN]; ok && a.now().Before(c.expires) {
-		// Clone so a mutating caller cannot poison the cache.
-		tags := maps.Clone(c.tags)
-		a.mu.Unlock()
-		return tags, nil
+	key, err := roleCacheKey(roleARN)
+	if err != nil {
+		return nil, err
 	}
-	if m, ok := a.roleMissCache[roleARN]; ok {
-		if a.now().Before(m.expires) {
-			a.mu.Unlock()
-			return nil, m.err
-		}
-		delete(a.roleMissCache, roleARN)
+	if tags, ok, err := a.cachedRoleTags(key); ok {
+		return maps.Clone(tags), err
 	}
-	a.mu.Unlock()
 
+	// Detached so one caller's cancellation can't fail the others sharing the flight.
+	flightCtx := context.WithoutCancel(ctx)
+	ch := a.roleFlight.DoChan(key, func() (any, error) {
+		if tags, ok, err := a.cachedRoleTags(key); ok {
+			return tags, err
+		}
+		return a.readRoleTags(flightCtx, key, roleARN)
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		// Clone so a mutating caller cannot poison the cache or a co-waiter.
+		return maps.Clone(res.Val.(map[string]string)), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// cachedRoleTags returns the live cached tags or NoSuchEntity error for key.
+func (a *AwsConsumer) cachedRoleTags(key string) (map[string]string, bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	if tags, ok := a.roleTagCache.get(key, now); ok {
+		return tags, true, nil
+	}
+	if err, ok := a.roleMissCache.get(key, now); ok {
+		return nil, true, err
+	}
+	return nil, false, nil
+}
+
+// readRoleTags reads roleARN's tags from IAM and caches the result under key.
+func (a *AwsConsumer) readRoleTags(ctx context.Context, key, roleARN string) (map[string]string, error) {
 	account, roleName, err := utils.ParseRoleARN(roleARN)
 	if err != nil {
 		return nil, err
@@ -561,10 +576,8 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 		// Only a definitive NoSuchEntity is cached; throttling, network and AccessDenied are not.
 		if _, ok := errors.AsType[*iamtypes.NoSuchEntityException](err); ok {
 			a.mu.Lock()
-			if a.roleMissCache == nil || len(a.roleMissCache) >= maxRoleMisses {
-				a.roleMissCache = make(map[string]cachedMiss)
-			}
-			a.roleMissCache[roleARN] = cachedMiss{err: err, expires: a.now().Add(roleMissTTL)}
+			now := a.now()
+			a.roleMissCache.put(key, err, now.Add(roleMissTTL), now, maxRoleMisses)
 			a.mu.Unlock()
 		}
 		return nil, err
@@ -581,11 +594,10 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 	}
 
 	a.mu.Lock()
-	a.roleTagCache[roleARN] = cachedTags{tags: tags, expires: a.now().Add(roleTagCacheTTL)}
+	now := a.now()
+	a.roleTagCache.put(key, tags, now.Add(roleTagCacheTTL), now, maxRoleTags)
 	a.mu.Unlock()
-
-	// Clone: tags now lives in the cache.
-	return maps.Clone(tags), nil
+	return tags, nil
 }
 
 // GetS3Object retrieves an object from S3

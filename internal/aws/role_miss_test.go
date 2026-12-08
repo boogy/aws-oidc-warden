@@ -64,7 +64,7 @@ func TestGetRoleTags_TransientErrorsAreNotCached(t *testing.T) {
 				require.Error(t, err)
 			}
 			m.AssertNumberOfCalls(t, "GetRole", 2)
-			assert.Empty(t, c.roleMissCache)
+			assert.Zero(t, c.roleMissCache.len())
 		})
 	}
 }
@@ -74,9 +74,11 @@ func TestGetRoleTags_NegativeCacheDoesNotBypassAccountCheck(t *testing.T) {
 	c, clock := newMissConsumer(m)
 	c.Config.CrossAccount.AllowedAccounts = []string{"999999999999"}
 	const blocked = "arn:aws:iam::222222222222:role/gone"
-	c.roleMissCache = map[string]cachedMiss{blocked: {err: errors.New("cached miss"), expires: clock.Add(time.Minute)}}
+	key, err := roleCacheKey(blocked)
+	require.NoError(t, err)
+	c.roleMissCache.put(key, errors.New("cached miss"), clock.Add(time.Minute), *clock, maxRoleMisses)
 
-	_, err := c.GetRoleTags(context.Background(), blocked)
+	_, err = c.GetRoleTags(context.Background(), blocked)
 	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	m.AssertNotCalled(t, "GetRole", mock.Anything, mock.Anything)
 }
@@ -131,17 +133,20 @@ func TestIsTargetAccountAllowed_OtherPartitionReadsOneConfig(t *testing.T) {
 	assert.False(t, ok)
 }
 
-func TestGetRoleTags_NegativeCacheIsBounded(t *testing.T) {
+func TestGetRoleTags_NegativeCacheFullKeepsLiveEntries(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	c, clock := newMissConsumer(m)
-	c.roleMissCache = make(map[string]cachedMiss)
 	for i := range maxRoleMisses {
-		c.roleMissCache[fmt.Sprintf("arn:aws:iam::111111111111:role/r%d", i)] = cachedMiss{err: errors.New("x"), expires: clock.Add(time.Hour)}
+		c.roleMissCache.put(fmt.Sprintf("k%d", i), errors.New("x"), clock.Add(time.Hour), *clock, maxRoleMisses)
 	}
-	m.On("GetRole", mock.Anything, mock.Anything).Return(nil, &iamtypes.NoSuchEntityException{Message: new("no")}).Once()
+	m.On("GetRole", mock.Anything, mock.Anything).Return(nil, &iamtypes.NoSuchEntityException{Message: new("no")})
 
-	_, err := c.GetRoleTags(context.Background(), missRole)
-	require.Error(t, err)
-	assert.Len(t, c.roleMissCache, 1, "map is cleared when full, then holds only the new miss")
-	assert.Contains(t, c.roleMissCache, missRole)
+	for range 2 {
+		_, err := c.GetRoleTags(context.Background(), missRole)
+		require.Error(t, err)
+	}
+	assert.Equal(t, maxRoleMisses, c.roleMissCache.len())
+	_, kept := c.roleMissCache.get("k0", *clock)
+	assert.True(t, kept, "a full cache must not evict live entries")
+	m.AssertNumberOfCalls(t, "GetRole", 2)
 }

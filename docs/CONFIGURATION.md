@@ -582,15 +582,18 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 
 ### Cache Settings
 
-| Environment Variable       | Config File Key        | Description                       | Default  |
-| -------------------------- | ---------------------- | --------------------------------- | -------- |
-| `AOW_CACHE_TYPE`           | `cache.type`           | Cache type (memory, dynamodb, s3) | `memory` |
-| `AOW_CACHE_TTL`            | `cache.ttl`            | Cache TTL                         | `1h`     |
-| `AOW_CACHE_MAX_LOCAL_SIZE` | `cache.max_local_size` | Max size for memory cache         | `10`     |
-| `AOW_CACHE_DYNAMODB_TABLE` | `cache.dynamodb_table` | DynamoDB table name               |          |
-| `AOW_CACHE_S3_BUCKET`      | `cache.s3_bucket`      | S3 bucket name                    |          |
-| `AOW_CACHE_S3_PREFIX`      | `cache.s3_prefix`      | S3 key prefix                     |          |
-| `AOW_CACHE_S3_CLEANUP`     | `cache.s3_cleanup`     | Clean up old cache objects        | `false`  |
+| Environment Variable        | Config File Key         | Description                                                                                                           | Default  |
+| --------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- | -------- |
+| `AOW_CACHE_TYPE`            | `cache.type`            | Cache type (memory, dynamodb, s3)                                                                                     | `memory` |
+| `AOW_CACHE_TTL`             | `cache.ttl`             | Cache TTL                                                                                                             | `1h`     |
+| `AOW_CACHE_MAX_LOCAL_SIZE`  | `cache.max_local_size`  | Max size for memory cache                                                                                             | `10`     |
+| `AOW_CACHE_DYNAMODB_TABLE`  | `cache.dynamodb_table`  | DynamoDB table name                                                                                                   |          |
+| `AOW_CACHE_S3_BUCKET`       | `cache.s3_bucket`       | S3 bucket name                                                                                                        |          |
+| `AOW_CACHE_S3_PREFIX`       | `cache.s3_prefix`       | S3 key prefix                                                                                                         |          |
+| `AOW_CACHE_S3_CLEANUP`      | `cache.s3_cleanup`      | Clean up old cache objects                                                                                            | `false`  |
+| `AOW_CACHE_S3_BUCKET_OWNER` | `cache.s3_bucket_owner` | 12-digit account ID sent as `ExpectedBucketOwner` on every S3 cache call; unset logs `cache.s3_owner_unpinned` (Warn) | (empty)  |
+
+Set `cache.s3_bucket_owner` with `cache.type: s3`: the cached JWKS verifies token signatures, so a deleted cache bucket re-created by another account could serve forged keys. A malformed value fails `Validate()`.
 
 ### Hardening Knobs
 
@@ -716,7 +719,7 @@ The mappings file is a layer beside the base config and the S3 overlay (`s3_conf
 
 ### Bucket owner
 
-`s3_config_bucket_owner` is sent as `ExpectedBucketOwner` on config reads only: the mappings file, `s3://` fragments and the S3 overlay. JWKS-cache and audit S3 calls do not use it. Only the service config (env or file) sets it: an S3 overlay can neither set nor change it, so an overlay that adds an `s3://` mappings file or fragment needs the pin in the service config.
+`s3_config_bucket_owner` is sent as `ExpectedBucketOwner` on config reads only: the mappings file, `s3://` fragments and the S3 overlay. JWKS-cache (pinned by `cache.s3_bucket_owner`) and audit S3 calls do not use it. Only the service config (env or file) sets it: an S3 overlay can neither set nor change it, so an overlay that adds an `s3://` mappings file or fragment needs the pin in the service config.
 
 - Required for an `s3://` `mappings_file` or `s3://` fragment; a missing value fails `Validate()`.
 - Recommended for the S3 overlay. Unset, the overlay still loads and startup logs `config.s3_owner_unpinned` (Warn).

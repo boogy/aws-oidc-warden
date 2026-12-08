@@ -27,11 +27,12 @@ type s3API interface {
 
 // s3Cache implements the Cache interface using an S3 bucket
 type s3Cache struct {
-	client     s3API
-	bucketName string
-	prefix     string
-	cleanup    bool        // Delete expired objects discovered on read
-	local      *localCache // Local tier in front of S3
+	client        s3API
+	bucketName    string
+	prefix        string
+	expectedOwner string      // Sent as ExpectedBucketOwner when set
+	cleanup       bool        // Delete expired objects discovered on read
+	local         *localCache // Local tier in front of S3
 }
 
 // s3CacheItem wraps the JWKS value with metadata for caching
@@ -46,6 +47,7 @@ type s3CacheOptions struct {
 	maxLocalSize int           // Maximum number of items in local memory cache
 	defaultTTL   time.Duration // Default TTL when not specified
 	cleanup      bool          // Delete expired objects discovered on read
+	owner        string        // Expected bucket owner account ID
 }
 
 // S3CacheOption is a function that configures the S3 cache
@@ -72,6 +74,13 @@ func WithS3Cleanup(cleanup bool) S3CacheOption {
 	}
 }
 
+// WithS3ExpectedBucketOwner pins every S3 call to the given bucket owner account ID.
+func WithS3ExpectedBucketOwner(owner string) S3CacheOption {
+	return func(o *s3CacheOptions) {
+		o.owner = owner
+	}
+}
+
 // NewS3Cache creates a new S3 cache with the given client and bucket
 func NewS3Cache(bucketName, prefix string, opts ...S3CacheOption) (Cache, error) {
 	// Default options
@@ -91,11 +100,12 @@ func NewS3Cache(bucketName, prefix string, opts ...S3CacheOption) (Cache, error)
 	}
 
 	return &s3Cache{
-		client:     s3.NewFromConfig(cfg),
-		bucketName: bucketName,
-		prefix:     prefix,
-		cleanup:    options.cleanup,
-		local:      newLocalCache(options.maxLocalSize, options.defaultTTL, backendLocal),
+		client:        s3.NewFromConfig(cfg),
+		bucketName:    bucketName,
+		prefix:        prefix,
+		expectedOwner: options.owner,
+		cleanup:       options.cleanup,
+		local:         newLocalCache(options.maxLocalSize, options.defaultTTL, backendLocal),
 	}, nil
 }
 
@@ -135,8 +145,9 @@ func (c *s3Cache) getFromS3(ctx context.Context, key string) (*types.JWKS, time.
 	defer cancel()
 
 	resp, err := c.client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(c.bucketName),
-		Key:    aws.String(objectKey),
+		Bucket:              aws.String(c.bucketName),
+		Key:                 aws.String(objectKey),
+		ExpectedBucketOwner: c.owner(),
 		// Bound the transfer; oversized objects are rejected below
 		Range: aws.String(fmt.Sprintf("bytes=0-%d", Defaults.MaxItemSize)),
 	})
@@ -239,10 +250,11 @@ func (c *s3Cache) storeInS3(ctx context.Context, key string, value *types.JWKS, 
 	defer cancel()
 
 	_, err = c.client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:      aws.String(c.bucketName),
-		Key:         aws.String(objectKey),
-		Body:        bytes.NewReader(data),
-		ContentType: aws.String("application/json"),
+		Bucket:              aws.String(c.bucketName),
+		Key:                 aws.String(objectKey),
+		ExpectedBucketOwner: c.owner(),
+		Body:                bytes.NewReader(data),
+		ContentType:         aws.String("application/json"),
 		Metadata: map[string]string{
 			"Expiration": item.Expiration.Format(time.RFC3339),
 			"CreatedAt":  item.CreatedAt.Format(time.RFC3339),
@@ -261,6 +273,14 @@ func (c *s3Cache) storeInS3(ctx context.Context, key string, value *types.JWKS, 
 		cacheAttrs(backendS3, key, slog.Int64("ttlMs", ttl.Milliseconds()), slog.Int("size", len(data)))...)
 }
 
+// owner returns the ExpectedBucketOwner value, nil when unpinned.
+func (c *s3Cache) owner() *string {
+	if c.expectedOwner == "" {
+		return nil
+	}
+	return aws.String(c.expectedOwner)
+}
+
 // formatKey creates a consistent S3 object key from the cache key
 func (c *s3Cache) formatKey(key string) string {
 	if c.prefix == "" {
@@ -275,8 +295,9 @@ func (c *s3Cache) deleteObject(ctx context.Context, key string) {
 	defer cancel()
 
 	_, err := c.client.DeleteObject(ctx, &s3.DeleteObjectInput{
-		Bucket: aws.String(c.bucketName),
-		Key:    aws.String(key),
+		Bucket:              aws.String(c.bucketName),
+		Key:                 aws.String(key),
+		ExpectedBucketOwner: c.owner(),
 	})
 
 	if err != nil {

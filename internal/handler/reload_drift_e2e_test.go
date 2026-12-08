@@ -1,28 +1,6 @@
 package handler_test
 
-// Full-pipeline regression guard for the cross-stage config-generation drift
-// fixed in commit dac6c13 ("fix(validator): pin one config generation across
-// extraction and authz"). Unlike internal/validator's
-// TestSelfExtractorIsDecidedByThePinnedConfig (deterministic, single-shot,
-// validator package only) or TestProvider_FragmentReload_Race /
-// TestValidate_ConcurrentHotSwap_Race (each confined to one package), this
-// drives the REAL wiring — config.Provider, validator.NewTokenValidator,
-// validator.NewSelfExtractor, handler.NewRequestProcessor — through
-// ProcessRequest concurrently with a real hot reload, and checks for the
-// specific illegal-authorization combination the fix rules out: a request
-// validated under one config generation but authorized under another,
-// producing an outcome NEITHER generation would allow on its own.
-//
-// Scenario: generation A trusts audience "aud-v1" and has a role mapping for
-// subject "owner/repo" -> role "Allowed". A reload rotates the audience to
-// "aud-v2" and, in the same push, retires that role mapping (empty
-// role_mappings). Every worker sends a token whose audience is ONLY valid
-// under generation B ("aud-v2") and requests ONLY the role that is ONLY
-// valid under generation A ("Allowed"):
-//   - pure generation A: token rejected (audience mismatch) -> deny.
-//   - pure generation B: token accepted, but no role mapping exists -> deny.
-//   - drifted (validated under B, authorized under A): accepted AND
-//     authorized -> ALLOW. This is the combination that must never happen.
+// A reload rotating aud-v1 -> aud-v2 and retiring the role mapping must not mix generations within one request.
 
 import (
 	"context"
@@ -54,9 +32,6 @@ import (
 )
 
 const driftAllowedRole = "arn:aws:iam::111111111111:role/Allowed"
-
-// --- minimal JWKS/signing helpers (adapted from internal/validator/jwks_test.go;
-// duplicated here because they're unexported in that package). ---
 
 func driftJWK(kid string, pub *rsa.PublicKey) types.JSONWebKey {
 	return types.JSONWebKey{
@@ -100,8 +75,6 @@ func driftOIDCServer(t *testing.T, jwks *types.JWKS) *httptest.Server {
 	return srv
 }
 
-// --- fake AWS consumer: records every AssumeRole call's role. ---
-
 type driftCall struct {
 	role string
 }
@@ -138,26 +111,17 @@ func (c *driftConsumer) AssumeRole(_ context.Context, roleARN, _ string, _ *stri
 	}, nil
 }
 
-// delayedValidator embeds the real *validator.TokenValidator (so it still
-// satisfies the unexported pinnedValidator seam via promotion, exactly like
-// the production type) and only widens the fallback (unpinned) path's
-// internal provider.Get() timing, to give a concurrent hot reload a realistic
-// chance to land in the gap. See the comment where it's constructed.
-type delayedValidator struct {
+// gatedValidator parks Validate (the unpinned path) until the test has hot-reloaded the config.
+type gatedValidator struct {
 	*validator.TokenValidator
+	entered chan struct{}
+	proceed chan struct{}
 }
 
-func (d *delayedValidator) Validate(ctx context.Context, token string) (*types.Claims, error) {
-	// DO NOT REMOVE THIS SLEEP. It is load-bearing, and its removal is silent:
-	// with the fix reverted and this sleep deleted, the test still PASSES (3/3
-	// runs measured), because the gap it widens is a few hundred nanoseconds of
-	// pure CPU with a warm in-memory JWKS cache. The sleep is what makes the
-	// regression detectable at all — verified by mutation: fix reverted + sleep
-	// present => FAIL with ~1000 illegal authorizations; fix reverted + sleep
-	// removed => PASS. A future reader tidying away an "unnecessary" sleep would
-	// leave a test that can no longer fail.
-	time.Sleep(2 * time.Millisecond)
-	return d.TokenValidator.Validate(ctx, token)
+func (g *gatedValidator) Validate(ctx context.Context, token string) (*types.Claims, error) {
+	g.entered <- struct{}{}
+	<-g.proceed
+	return g.TokenValidator.Validate(ctx, token)
 }
 
 // driftGenA is the pristine base: audience aud-v1, role mapping present.
@@ -177,8 +141,7 @@ func driftGenA(issuer string) *config.Config {
 	}
 }
 
-// driftGenBJSON is the reload payload: audience rotated to aud-v2 AND the
-// role mapping retired (empty role_mappings), in the same push.
+// driftGenBJSON rotates the audience to aud-v2 and retires the role mapping in one push.
 func driftGenBJSON(issuer string) []byte {
 	return fmt.Appendf(nil, `{
 		"issuers": [{"issuer": %q, "provider": "github", "audiences": ["aud-v2"], "required_claims": ["repository"]}],
@@ -186,12 +149,6 @@ func driftGenBJSON(issuer string) []byte {
 	}`, issuer)
 }
 
-// driftGenAJSON is the same shape as driftGenA, as an overlay payload — used
-// to flip the provider back to generation A so the fetch function keeps
-// oscillating A<->B for the whole test run instead of settling on B after
-// the first refresh (a single one-shot transition gives the race only a
-// handful of chances to land in the window; continuous oscillation gives it
-// thousands).
 func driftGenAJSON(issuer string) []byte {
 	return fmt.Appendf(nil, `{
 		"issuers": [{"issuer": %q, "provider": "github", "audiences": ["aud-v1"], "required_claims": ["repository"]}],
@@ -199,98 +156,60 @@ func driftGenAJSON(issuer string) []byte {
 	}`, issuer, driftAllowedRole)
 }
 
-// runDrift wires the real pipeline and hammers it concurrently with a hot
-// reload in flight; returns every recorded AssumeRole call.
-func runDrift(t *testing.T, refreshInterval time.Duration) []driftCall {
-	t.Helper()
+func TestProcessRequestNeverAuthorizesAcrossGenerations(t *testing.T) {
 	silenceDefaultLogger(t)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	jwks := &types.JWKS{Keys: []types.JSONWebKey{driftJWK("k1", &key.PublicKey)}}
-	srv := driftOIDCServer(t, jwks)
+	srv := driftOIDCServer(t, &types.JWKS{Keys: []types.JSONWebKey{driftJWK("k1", &key.PublicKey)}})
 
 	base := driftGenA(srv.URL)
 	require.NoError(t, base.Validate())
 
-	var refreshCount atomic.Int64
-	provider := config.NewProvider(base, refreshInterval, "json", func(context.Context) ([]byte, error) {
-		n := refreshCount.Add(1)
-		if n%2 == 0 {
-			return driftGenAJSON(srv.URL), nil
-		}
-		return driftGenBJSON(srv.URL), nil
+	var overlay atomic.Pointer[[]byte]
+	genA := driftGenAJSON(srv.URL)
+	overlay.Store(&genA)
+	provider := config.NewProvider(base, time.Hour, "json", func(context.Context) ([]byte, error) {
+		return *overlay.Load(), nil
 	})
 
-	tv := validator.NewTokenValidator(provider, cache.NewMemoryCache())
-	// Widen the window between processor.go's own provider.Get() and the
-	// provider.Get() inside Validate() (reached only on the unpinned/fallback
-	// path, i.e. when input.Config is nil). With an in-memory JWKS cache warm,
-	// that gap is a few hundred nanoseconds of pure CPU work — far narrower
-	// than the real-world gap the bug was found in (a network JWKS/S3 fetch
-	// sat in between). The sleep models that realistic latency instead of
-	// relying on a scheduling accident; it never runs on the pinned path
-	// (validateWith, called directly, bypasses this wrapper's Validate()
-	// override entirely), so it cannot mask anything once the fix is back in
-	// place.
-	dv := &delayedValidator{TokenValidator: tv}
-	extractor := validator.NewSelfExtractor(dv)
-	consumer := &driftConsumer{}
-	proc := handler.NewRequestProcessor(provider, consumer, extractor, nil, "test")
-
-	// Every worker sends the SAME token: audience aud-v2 (only valid under
-	// generation B) requesting ONLY the role that is only valid under
-	// generation A. Neither generation alone can produce a successful
-	// AssumeRole for this combination.
-	token := driftSignToken(t, key, "k1", srv.URL, "aud-v2")
-
-	const workers = 24
-	const itersPerWorker = 150
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for range workers {
-		go func() {
-			defer wg.Done()
-			for range itersPerWorker {
-				_, _ = proc.ProcessRequest(context.Background(),
-					&handler.RequestData{Token: token, Role: driftAllowedRole},
-					validator.ExtractionInput{Token: token},
-					"req", noopLogger())
-			}
-		}()
+	gv := &gatedValidator{
+		TokenValidator: validator.NewTokenValidator(provider, cache.NewMemoryCache()),
+		entered:        make(chan struct{}),
+		proceed:        make(chan struct{}),
 	}
-	wg.Wait()
+	consumer := &driftConsumer{}
+	proc := handler.NewRequestProcessor(provider, consumer, validator.NewSelfExtractor(gv), nil, "test")
 
+	token := driftSignToken(t, key, "k1", srv.URL, "aud-v2")
+	done := make(chan error, 1)
+	go func() {
+		_, err := proc.ProcessRequest(context.Background(),
+			&handler.RequestData{Token: token, Role: driftAllowedRole},
+			validator.ExtractionInput{Token: token}, "req", noopLogger())
+		done <- err
+	}()
+
+	select {
+	case <-gv.entered:
+		genB := driftGenBJSON(srv.URL)
+		overlay.Store(&genB)
+		require.NoError(t, provider.Refresh(context.Background()))
+		close(gv.proceed)
+		err = <-done
+	case err = <-done:
+	}
+
+	require.Error(t, err, "aud-v2 token requesting the gen-A-only role must be denied")
 	consumer.mu.Lock()
 	defer consumer.mu.Unlock()
-	return append([]driftCall(nil), consumer.calls...)
-}
-
-func TestProcessRequestNeverAuthorizesAcrossGenerations(t *testing.T) {
-	calls := runDrift(t, time.Nanosecond)
-
-	var illegal []driftCall
-	for _, c := range calls {
-		if c.role == driftAllowedRole {
-			illegal = append(illegal, c)
-		}
-	}
-	if len(illegal) > 0 {
-		t.Fatalf("cross-generation drift: %d AssumeRole call(s) authorized %q for a token "+
-			"validated under generation B's audience (aud-v2) — a combination neither "+
-			"generation A (audience rejects aud-v2) nor generation B (role retired) permits "+
-			"alone. Example: %+v", len(illegal), driftAllowedRole, illegal[0])
-	}
-	t.Logf("%d total AssumeRole calls, 0 illegal cross-generation authorizations", len(calls))
+	require.Empty(t, consumer.calls, "cross-generation drift authorized %q", driftAllowedRole)
 }
 
 func noopLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-// silenceDefaultLogger mutes the package-level logger for the duration of a
-// test. config.Provider logs "Configuration reloaded" through slog's default on
-// every refresh, and this test refreshes on essentially every request — without
-// this the suite emits thousands of lines that bury real failures.
+// silenceDefaultLogger mutes the slog default for the test.
 func silenceDefaultLogger(t *testing.T) {
 	t.Helper()
 	prev := slog.Default()
@@ -298,14 +217,6 @@ func silenceDefaultLogger(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
-// TestDriftSanity_HappyPathAllows keeps the drift guard above honest. That test
-// asserts an ABSENCE (zero illegal AssumeRole calls), so it would pass just as
-// happily if the harness were broken and no request ever reached AssumeRole at
-// all. This pins all three legs of the argument: the happy path really does
-// ALLOW (so the pipeline works end to end), pure generation A really does deny
-// the aud-v2 token (audience mismatch), and pure generation B really does deny
-// it too (role mapping retired). Only with all three true does "zero calls"
-// mean the fix worked rather than the harness being inert.
 func TestDriftSanity_HappyPathAllows(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)

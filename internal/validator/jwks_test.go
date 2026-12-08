@@ -3,6 +3,7 @@ package validator_test
 // JWKS fetching and caching: the conditional re-fetch and its ETag pinning,
 // and key rotation with the audience checks that must survive it.
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -12,12 +13,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/cache"
@@ -518,81 +521,70 @@ func TestGenKeyFunc_ECKey_MissingCoords(t *testing.T) {
 	assert.False(t, errors.Is(err, validator.ErrKeyNotFound))
 }
 
-// TestFetchJWKS_InitiatorCancellationDoesNotAbortSharedFetch proves the
-// singleflight-shared upstream fetch is decoupled from whichever caller
-// happened to trigger it: the initiator's ctx is cancelled while the fetch is
-// still blocked upstream, and concurrent waiters on the same issuer (holding
-// their own live ctx) must still see the fetch complete successfully, with
-// exactly one upstream JWKS request made.
+// gatedJWKSTransport serves discovery at once and blocks the JWKS fetch until gate closes or the request is cancelled.
+type gatedJWKSTransport struct {
+	hits atomic.Int32
+	gate chan struct{}
+	jwks []byte
+}
+
+func (g *gatedJWKSTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	var body []byte
+	switch req.URL.Path {
+	case "/.well-known/openid-configuration":
+		body = fmt.Appendf(nil, `{"issuer":"http://%s","jwks_uri":"http://%s/jwks"}`, req.URL.Host, req.URL.Host)
+	case "/jwks":
+		g.hits.Add(1)
+		select {
+		case <-g.gate:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+		body = g.jwks
+	default:
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Header: http.Header{}}, nil
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
+}
+
 func TestFetchJWKS_InitiatorCancellationDoesNotAbortSharedFetch(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	jwks := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k1", &key.PublicKey)}}
+	body, err := json.Marshal(&types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k1", &key.PublicKey)}})
+	require.NoError(t, err)
 
-	var jwksHits atomic.Int32
-	release := make(chan struct{})
-	requestStarted := make(chan struct{}, 1)
+	synctest.Test(t, func(t *testing.T) {
+		const issuer = "http://127.0.0.1"
+		rt := &gatedJWKSTransport{gate: make(chan struct{}), jwks: body}
+		cfg := githubIssuer(issuer, "aud")
+		require.NoError(t, cfg.Validate())
+		v := validator.NewTokenValidator(config.NewStaticProvider(cfg), cache.NewMemoryCache(),
+			validator.WithHTTPClient(&http.Client{Transport: rt}))
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/.well-known/openid-configuration":
-			_ = json.NewEncoder(w).Encode(struct {
-				Issuer  string `json:"issuer"`
-				JwksURI string `json:"jwks_uri"`
-			}{Issuer: "http://" + r.Host, JwksURI: fmt.Sprintf("http://%s/jwks", r.Host)})
-		case "/jwks":
-			jwksHits.Add(1)
-			select {
-			case requestStarted <- struct{}{}:
-			default:
-			}
-			<-release
-			_ = json.NewEncoder(w).Encode(jwks)
-		default:
-			http.NotFound(w, r)
+		initCtx, initCancel := context.WithCancel(context.Background())
+		var wg sync.WaitGroup
+		wg.Go(func() { _, _ = v.FetchJWKS(initCtx, issuer) })
+		synctest.Wait()
+		initCancel()
+		synctest.Wait()
+
+		const n = 5
+		jwks := make([]*types.JWKS, n)
+		errs := make([]error, n)
+		for i := range n {
+			wg.Go(func() { jwks[i], errs[i] = v.FetchJWKS(context.Background(), issuer) })
 		}
-	}))
-	t.Cleanup(srv.Close)
+		synctest.Wait()
+		close(rt.gate)
+		wg.Wait()
 
-	cfg := githubIssuer(srv.URL, "aud")
-	require.NoError(t, cfg.Validate())
-	v := staticValidator(cfg, cache.NewMemoryCache())
-
-	initCtx, initCancel := context.WithCancel(context.Background())
-	initiatorDone := make(chan struct{})
-	go func() {
-		defer close(initiatorDone)
-		_, _ = v.FetchJWKS(initCtx, srv.URL)
-	}()
-
-	<-requestStarted // initiator's request is now blocked upstream
-	initCancel()     // cancel the initiator before the shared fetch completes
-
-	const n = 5
-	type result struct {
-		jwks *types.JWKS
-		err  error
-	}
-	results := make(chan result, n)
-	for range n {
-		go func() {
-			j, err := v.FetchJWKS(context.Background(), srv.URL)
-			results <- result{j, err}
-		}()
-	}
-	time.Sleep(20 * time.Millisecond) // let the waiters join the in-flight singleflight call
-	close(release)
-
-	for range n {
-		r := <-results
-		require.NoError(t, r.err, "a waiter with a live ctx must not see the initiator's cancellation")
-		require.NotNil(t, r.jwks)
-		assert.Len(t, r.jwks.Keys, 1)
-	}
-	<-initiatorDone
-
-	assert.Equal(t, int32(1), jwksHits.Load(),
-		"exactly one upstream JWKS fetch must occur despite N+1 concurrent callers")
+		for i := range n {
+			require.NoError(t, errs[i], "a waiter with a live ctx must not see the initiator's cancellation")
+			require.NotNil(t, jwks[i])
+			assert.Len(t, jwks[i].Keys, 1)
+		}
+		assert.Equal(t, int32(1), rt.hits.Load(), "N+1 concurrent callers must share one upstream JWKS fetch")
+	})
 }
 
 // hangingServer accepts requests and never answers until the test ends.

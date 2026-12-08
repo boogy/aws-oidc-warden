@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- **The S3 JWKS cache sent no `ExpectedBucketOwner`, so a deleted cache bucket re-created by another account could plant signing keys.** Optional `cache.s3_bucket_owner` pins every cache call; unset logs `cache.s3_owner_unpinned` (Warn).
+- **Tag-auth role lookups were cached per raw ARN with no cap, so path or case variants of one role grew memory and IAM `GetRole` calls without bound.** The caches key by partition, account and lowercase name, are capped without mass eviction, and concurrent lookups share one IAM call.
+
 ### Added
 
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
@@ -38,6 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tag-auth denies a role carrying a key under the tag prefix that names no dimension or `claim.<name>` (`aow/Branch`, `aow/brnach`, even beside an issuer prefix `aow/b`), instead of skipping that narrowing tag, and logs it as `authz.tag_auth.unknown_key`. Migration: rename or remove such tags before upgrading.
 - Tag-auth values OR on `+` as well as spaces (`main+release`). Migration: a tag value relying on a literal `+` (e.g. an email claim) now matches each `+`-separated piece instead of itself.
 
+### Fixed
+
+- `jwt_validation.mode: alb` rejected every real ALB token; the padded base64url `x-amzn-oidc-data` JWT now verifies.
+
 ### Documentation
 
 - `idp.only` notes that target roles need only the IdP trust, while the cross-account spoke role keeps its hub trust.
@@ -61,6 +70,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.117.1
   - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.54.0
   - `github.com/aws/smithy-go` 1.28.11 → 1.28.13
+
+### Dependencies
+
+- **AWS SDK for Go v2 bumps** (govulncheck clean, `-race` suite green).
+  - `github.com/aws/aws-sdk-go-v2` 1.48.2 → 1.49.1
+  - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.33.28
+  - `github.com/aws/aws-sdk-go-v2/credentials` 1.21.5 → 1.21.9
+  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.74.3 → 1.74.5
+  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.70.1
+  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.63.4
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.117.2
+  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.55.1
+  - `github.com/aws/smithy-go` 1.28.11 → 1.29.0
 
 ## [5.0.4] - 2026-11-30
 

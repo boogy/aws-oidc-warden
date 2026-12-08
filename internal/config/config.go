@@ -186,13 +186,14 @@ func defaultGitHubIssuer() IssuerConfig {
 }
 
 type Cache struct {
-	Type          string        `mapstructure:"type"           json:"type"`                     // Cache type (e.g., "memory", "dynamodb")
-	TTL           time.Duration `mapstructure:"ttl"            json:"ttl"`                      // Cache TTL duration (ex: "5m", "1h", "2h30", "24h", "1d", "1w")
-	MaxLocalSize  int           `mapstructure:"max_local_size" json:"max_local_size,omitempty"` // Maximum size of local cache (if using memory cache)
-	DynamoDBTable string        `mapstructure:"dynamodb_table" json:"dynamodb_table,omitempty"` // DynamoDB table name (if using DynamoDB cache)
-	S3Bucket      string        `mapstructure:"s3_bucket"      json:"s3_bucket,omitempty"`      // S3 bucket name (if using S3 cache)
-	S3Prefix      string        `mapstructure:"s3_prefix"      json:"s3_prefix,omitempty"`      // S3 prefix (if using S3 cache)
-	S3Cleanup     bool          `mapstructure:"s3_cleanup"     json:"s3_cleanup,omitempty"`     // S3 cleanup flag (if using S3 cache). Deletes expired objects discovered on read (not a bulk sweep).
+	Type          string        `mapstructure:"type"           json:"type"`                       // Cache type (e.g., "memory", "dynamodb")
+	TTL           time.Duration `mapstructure:"ttl"            json:"ttl"`                        // Cache TTL duration (ex: "5m", "1h", "2h30", "24h", "1d", "1w")
+	MaxLocalSize  int           `mapstructure:"max_local_size" json:"max_local_size,omitempty"`   // Maximum size of local cache (if using memory cache)
+	DynamoDBTable string        `mapstructure:"dynamodb_table" json:"dynamodb_table,omitempty"`   // DynamoDB table name (if using DynamoDB cache)
+	S3Bucket      string        `mapstructure:"s3_bucket"      json:"s3_bucket,omitempty"`        // S3 bucket name (if using S3 cache)
+	S3Prefix      string        `mapstructure:"s3_prefix"      json:"s3_prefix,omitempty"`        // S3 prefix (if using S3 cache)
+	S3Cleanup     bool          `mapstructure:"s3_cleanup"     json:"s3_cleanup,omitempty"`       // S3 cleanup flag (if using S3 cache). Deletes expired objects discovered on read (not a bulk sweep).
+	S3BucketOwner string        `mapstructure:"s3_bucket_owner" json:"s3_bucket_owner,omitempty"` // Sent as ExpectedBucketOwner on every S3 cache call
 }
 
 // TagAuth authorizes a role by its IAM tags without a role_mappings entry.
@@ -485,6 +486,7 @@ var envBindings = []envBinding{
 	{"cache.dynamodb_table", func(c *Config, v string) { c.Cache.DynamoDBTable = v }},
 	{"cache.s3_bucket", func(c *Config, v string) { c.Cache.S3Bucket = v }},
 	{"cache.s3_prefix", func(c *Config, v string) { c.Cache.S3Prefix = v }},
+	{"cache.s3_bucket_owner", func(c *Config, v string) { c.Cache.S3BucketOwner = v }},
 	{"cache.ttl", func(c *Config, v string) {
 		envDuration("cache.ttl", v, func(d time.Duration) { c.Cache.TTL = d })
 	}},
@@ -892,6 +894,9 @@ func FormatFromPath(path string) string {
 func (k *Cache) Validate() error {
 	if k == nil {
 		return nil
+	}
+	if k.S3BucketOwner != "" && !accountIDPattern.MatchString(k.S3BucketOwner) {
+		return errors.New("cache.s3_bucket_owner must be exactly 12 digits")
 	}
 	switch k.Type {
 	case "", "memory":
