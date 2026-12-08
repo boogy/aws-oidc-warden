@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Security
 
 - **The S3 JWKS cache sent no `ExpectedBucketOwner`, so a deleted cache bucket re-created by another account could plant signing keys.** Optional `cache.s3_bucket_owner` pins every cache call; unset logs `cache.s3_owner_unpinned` (Warn).
+- **Tag-auth role lookups were cached per raw ARN with no cap, so path or case variants of one role grew memory and IAM `GetRole` calls without bound.** The caches key by partition, account and lowercase name, are capped without mass eviction, and concurrent lookups share one IAM call.
 
 ### Added
 
