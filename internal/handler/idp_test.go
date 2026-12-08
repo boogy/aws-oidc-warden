@@ -775,10 +775,10 @@ func TestProcessRequestRouting(t *testing.T) {
 			c.RoleMappings[0].MaxSessionDuration = 12 * time.Hour
 			c.IdP.Enabled = false
 		}, duration: 21600, wantErr: handler.ErrIdPUnavailable, wantDur: 21600},
-		{name: "session_duration_over_1h_omitted_no_service_unavailable", mutate: func(c *config.Config) {
+		{name: "session_duration_over_1h_omitted_no_service_caps_1h", mutate: func(c *config.Config) {
 			c.RoleMappings[0].SessionDuration = 6 * time.Hour
 			c.RoleMappings[0].MaxSessionDuration = 12 * time.Hour
-		}, noSvc: true, wantErr: handler.ErrIdPUnavailable, wantDur: 21600},
+		}, noSvc: true, wantAR: 1, wantDur: 3600},
 		{name: "session_duration_only_sends_exchange_value", mutate: func(c *config.Config) {
 			only(c)
 			c.RoleMappings[0].SessionDuration = 30 * time.Minute
