@@ -295,6 +295,30 @@ func TestValidate_NonFirstAudience(t *testing.T) {
 	assert.Equal(t, "owner/repo", claims.Repository)
 }
 
+func TestValidate_IssuerWithTrailingSlashDiscovers(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	jwks := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k1", &key.PublicKey)}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": "http://" + r.Host + "/", "jwks_uri": "http://" + r.Host + "/jwks"})
+		case "/jwks":
+			_ = json.NewEncoder(w).Encode(jwks)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	issuer := srv.URL + "/"
+	cfg := githubIssuer(issuer, "aud")
+	require.NoError(t, cfg.Validate())
+	v := staticValidator(cfg, cache.NewMemoryCache())
+	_, err = v.Validate(context.Background(), signToken(t, key, "k1", issuer, "aud"))
+	require.NoError(t, err)
+}
+
 // TestValidate_WrongAudienceRejected ensures an audience not in the configured
 // list is still rejected after removing the parser-level audience pin.
 func TestValidate_WrongAudienceRejected(t *testing.T) {

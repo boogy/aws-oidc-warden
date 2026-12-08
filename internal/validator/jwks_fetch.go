@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/cache"
@@ -171,7 +172,7 @@ func (t *TokenValidator) discoverJWKSURI(ctx context.Context, spec *issuerSpec) 
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		spec.Issuer+"/.well-known/openid-configuration", nil)
+		strings.TrimSuffix(spec.Issuer, "/")+"/.well-known/openid-configuration", nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to build discovery request: %w", err)
 	}
