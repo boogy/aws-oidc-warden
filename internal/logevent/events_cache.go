@@ -39,3 +39,6 @@ var CacheItemInvalid = newEvent("cache.item.invalid")
 // CacheCleanupFailure is emitted when cache cleanup fails; attr backend
 // identifies the tier (Warn).
 var CacheCleanupFailure = newEvent("cache.cleanup.failure")
+
+// CacheS3OwnerUnpinned is emitted once at startup when the S3 JWKS cache is used without cache.s3_bucket_owner (Warn).
+var CacheS3OwnerUnpinned = newEvent("cache.s3_owner_unpinned")

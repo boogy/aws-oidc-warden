@@ -659,6 +659,7 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 		"AOW_CACHE_S3_BUCKET",
 		"AOW_CACHE_S3_PREFIX",
 		"AOW_CACHE_S3_CLEANUP",
+		"AOW_CACHE_S3_BUCKET_OWNER",
 		"AOW_LOG_TO_S3",
 		"AOW_LOG_BUCKET",
 		"AOW_LOG_PREFIX",
@@ -698,6 +699,7 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 	_ = os.Setenv("AOW_CACHE_S3_BUCKET", "env-cache-bucket")
 	_ = os.Setenv("AOW_CACHE_S3_PREFIX", "env-cache/")
 	_ = os.Setenv("AOW_CACHE_S3_CLEANUP", "true")
+	_ = os.Setenv("AOW_CACHE_S3_BUCKET_OWNER", "111122223333")
 	_ = os.Setenv("AOW_LOG_TO_S3", "true")
 	_ = os.Setenv("AOW_LOG_BUCKET", "env-log-bucket")
 	_ = os.Setenv("AOW_LOG_PREFIX", "env-logs/")
@@ -728,6 +730,7 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 	assert.Equal(t, "env-cache-bucket", cfg.Cache.S3Bucket, "S3 cache bucket should match env var")
 	assert.Equal(t, "env-cache/", cfg.Cache.S3Prefix, "S3 cache prefix should match env var")
 	assert.Equal(t, true, cfg.Cache.S3Cleanup, "S3 cleanup should match env var")
+	assert.Equal(t, "111122223333", cfg.Cache.S3BucketOwner, "S3 cache bucket owner should match env var")
 
 	// Logging settings
 	assert.Equal(t, true, cfg.LogToS3, "Log to S3 should match env var")

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- **The S3 JWKS cache sent no `ExpectedBucketOwner`, so a deleted cache bucket re-created by another account could plant signing keys.** Optional `cache.s3_bucket_owner` pins every cache call; unset logs `cache.s3_owner_unpinned` (Warn).
+
 ### Added
 
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
