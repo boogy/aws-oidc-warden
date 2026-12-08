@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A literal `role` ARN with surrounding spaces is trimmed like `role_pattern`, instead of loading but never matching.
 - A role in another partition than the warden is minted through the IdP with an STS client in that partition; `AssumeRole` refuses it, and it needs `cross_account` to allow the account.
 - Cross-account tag-auth for a warden outside the `aws` partition assumes the spoke role in its own partition, not `arn:aws`.
 - A tag read refused for a disallowed account, including after a reload turns `cross_account` off, is audited as an account refusal, not a failed tag lookup.
