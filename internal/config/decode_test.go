@@ -108,6 +108,7 @@ func TestDecodeParity(t *testing.T) {
 		{"scalar subject", "role_mappings:\n  - subject: repo:o/a:.*\n    roles: [arn:aws:iam::1:role/r]\n", true},
 		{"mixed-case keys", "role_mappings:\n  - Subject: repo:o/a:.*\n    Roles: [r]\n    Conditions: {Ref: main, CustomClaim: x}\n", true},
 		{"no role keys", "issuers: [{url: https://i.example}]\n", true},
+		{"padded literal role", "role_mappings:\n  - subject: s\n    roles: [' arn:aws:iam::1:role/r ', {role: ' arn:aws:iam::1:role/q '}]\n", true},
 		{"quoted bool", "role_mappings:\n  - subject: s\n    allow_session_name: \"true\"\n", false},
 		{"int bool", "role_mappings:\n  - subject: s\n    idp_token: 1\n", false},
 		{"int duration", "role_mappings:\n  - subject: s\n    session_duration: 900\n", false},

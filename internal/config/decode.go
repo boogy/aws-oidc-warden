@@ -166,7 +166,7 @@ func fastDefaults(raw any) (RoleGroupDefaults, bool) {
 
 func fastRoleEntry(raw any) (RoleEntry, bool) {
 	if s, ok := raw.(string); ok {
-		return RoleEntry{Role: s}, true
+		return RoleEntry{Role: strings.TrimSpace(s)}, true
 	}
 	m, isMap := raw.(map[string]any)
 	if !isMap {
@@ -182,6 +182,7 @@ func fastRoleEntry(raw any) (RoleEntry, bool) {
 		switch k {
 		case "role":
 			r.Role, ok = v.(string)
+			r.Role = strings.TrimSpace(r.Role)
 		case "role_pattern":
 			r.RolePattern, ok = v.(string)
 			r.RolePattern = strings.TrimSpace(r.RolePattern)
