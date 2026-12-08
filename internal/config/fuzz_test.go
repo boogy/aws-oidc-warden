@@ -260,7 +260,8 @@ func FuzzTagAuthUnknownKeyDenies(f *testing.F) {
 		tags[key] = val
 		got := cfg.TagAuth.Authorize(tags, claims, iss, "acme/api")
 		suffix, under := strings.CutPrefix(key, "aow/")
-		unknown := under && !strings.HasPrefix(suffix, "claim.") && !strings.HasPrefix(suffix, "gh/") && !knownTagSuffix(suffix)
+		nested, isNested := strings.CutPrefix(suffix, "gh/")
+		unknown := under && !validTagSuffix(suffix) && (!isNested || !validTagSuffix(nested))
 		if got && unknown {
 			t.Fatalf("unknown tag key %q did not deny", key)
 		}

@@ -163,7 +163,7 @@ func (t *TagAuth) unknownKey(roleTags map[string]string, p string) string {
 	found := ""
 	for key := range roleTags {
 		suffix, ok := strings.CutPrefix(key, p)
-		if !ok || strings.HasPrefix(suffix, "claim.") || knownTagSuffix(suffix) || t.underNestedPrefix(key, p) {
+		if !ok || validTagSuffix(suffix) || t.underNestedPrefix(key, p) {
 			continue
 		}
 		if found == "" || key < found {
@@ -173,9 +173,20 @@ func (t *TagAuth) unknownKey(roleTags map[string]string, p string) string {
 	return found
 }
 
-// underNestedPrefix reports whether key falls under a configured prefix longer than p that starts with p.
+// validTagSuffix reports whether suffix names a tag-auth dimension.
+func validTagSuffix(suffix string) bool {
+	return strings.HasPrefix(suffix, "claim.") || knownTagSuffix(suffix)
+}
+
+// underNestedPrefix reports whether key is a valid key of a configured prefix longer than p that starts with p.
 func (t *TagAuth) underNestedPrefix(key, p string) bool {
-	nested := func(q string) bool { return len(q) > len(p) && strings.HasPrefix(q, p) && strings.HasPrefix(key, q) }
+	nested := func(q string) bool {
+		if len(q) <= len(p) || !strings.HasPrefix(q, p) {
+			return false
+		}
+		rest, ok := strings.CutPrefix(key, q)
+		return ok && validTagSuffix(rest)
+	}
 	if nested(t.TagPrefix) {
 		return true
 	}

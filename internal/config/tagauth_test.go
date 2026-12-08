@@ -777,6 +777,38 @@ func TestTagAuth_NestedTagPrefixesDoNotLeak(t *testing.T) {
 		"PREFIX LEAK: a nested-namespace tag whose value names the outer issuer must not authorize it")
 }
 
+func TestTagAuth_NestedPrefixWithoutSeparatorUnknownKey(t *testing.T) {
+	claims := map[string]any{"repository": "acme/api", "ref": "refs/heads/main", "runner_environment": "github-hosted"}
+	cases := []struct {
+		name, nested, key, val string
+		want                   bool
+	}{
+		{"typo under the nested prefix's text denies the outer issuer", "aow/b", "aow/brnach", "main", false},
+		{"outer branch key that is no nested key stays the outer issuer's", "aow/b", "aow/branch", "main", true},
+		{"outer branch key still constrains the outer issuer", "aow/b", "aow/branch", "dev", false},
+		{"nested issuer's branch key is not the outer issuer's", "aow/b", "aow/bbranch", "dev", true},
+		{"nested issuer's claim key is not the outer issuer's", "aow/b", "aow/bclaim.x", "y", true},
+		{"key valid under both prefixes constrains the outer issuer", "aow/runner-", "aow/runner-environment", "self-hosted", false},
+		{"key valid under both prefixes passes when the outer claim matches", "aow/runner-", "aow/runner-environment", "github-hosted", true},
+		{"invalid key under the nested prefix's text denies the outer issuer", "aow/runner-", "aow/runner-x", "y", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Config{
+				RoleSessionName: "test",
+				Issuers: []IssuerConfig{
+					{Issuer: vIss, Provider: "github", Audiences: []string{"aud"}},
+					{Issuer: vIss2, Provider: "github", Audiences: []string{"aud"}, TagPrefix: tc.nested},
+				},
+				TagAuth: &TagAuth{Enabled: true, TagPrefix: "aow/"},
+			}
+			require.NoError(t, c.Validate())
+			tags := map[string]string{"aow/issuer": vIss, "aow/subject": "acme/api", tc.key: tc.val}
+			assert.Equal(t, tc.want, c.TagAuth.Authorize(tags, claims, vIss, "acme/api"))
+		})
+	}
+}
+
 // TestTagAuth_PerIssuerTagPrefixOverGlobalOverride pins the resolution order:
 // the issuer's prefix wins over an operator-set global prefix, which in turn
 // serves every issuer that declares none.
