@@ -17,7 +17,7 @@ Warden-as-IdP: signs short-lived OIDC tokens that STS AssumeRoleWithWebIdentity 
 - kid is the RFC 7638 thumbprint.
 - Self-verify every token before returning it.
 - Never log `Token.Value` or key material.
-- Only RS256 and ES256.
+- Only RS256, ES256 and ES384.
 - The loader fails if any key fails.
 - MRK keys sign via the local replica; primary and every replica must be in `kms_allowed_regions`.
 - `KeySet` is immutable after build.
