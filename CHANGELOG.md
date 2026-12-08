@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Security
 
 - The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`), in subjects, conditions and role paths; a config using one now fails to load. Migration: make the prefix required (`x.*`, `a.*`) or list the values, and run `validate` against the config before upgrading.
+- Tag-auth denies a role carrying a key under the tag prefix that names no dimension or `claim.<name>` (`aow/Branch`, `aow/brnach`), instead of skipping that narrowing tag. Migration: rename or remove such tags before upgrading.
 
 ### Documentation
 

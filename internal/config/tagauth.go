@@ -24,6 +24,9 @@ import (
 // regardless of JSON type, and matched case-sensitively (IAM tag keys are
 // stored verbatim).
 //
+// A key under the prefix that names no dimension (`aow/Branch`, `aow/brnach`)
+// denies: every such tag must name a value the issuer sets in the token.
+//
 // Tag matching is exact — no regex, unlike conditions.
 func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, verifiedIssuer, subject string) bool {
 	if t == nil || !t.Enabled {
@@ -33,6 +36,9 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 	get := func(suffix string) (string, bool) {
 		v, ok := roleTags[p+suffix]
 		return v, ok
+	}
+	if t.hasUnknownKey(roleTags, p) {
+		return false
 	}
 	claim := func(key string) string {
 		s, _ := claims[key].(string)
@@ -97,16 +103,7 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 	}
 
 	// Remaining single-claim dimensions (AND), matched exactly.
-	dims := []struct{ suffix, claimKey string }{
-		{"ref", "ref"},                   // exact full ref, e.g. refs/heads/main
-		{"ref-type", "ref_type"},         // "branch" or "tag"
-		{"event-name", "event_name"},     // e.g. "push", "pull_request"
-		{"workflow-ref", "workflow_ref"}, // e.g. org/repo/.github/workflows/deploy.yml@refs/heads/main
-		{"environment", "environment"},
-		{"runner-environment", "runner_environment"},
-		{"actor", "actor"},
-	}
-	for _, d := range dims {
+	for _, d := range tagDims {
 		if v, ok := get(d.suffix); ok {
 			if !valueInList(claim(d.claimKey), v) {
 				return false
@@ -127,6 +124,59 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 		}
 	}
 	return true
+}
+
+// tagDims are the single-claim dimension suffixes, matched exactly.
+var tagDims = []struct{ suffix, claimKey string }{
+	{"ref", "ref"},                   // exact full ref, e.g. refs/heads/main
+	{"ref-type", "ref_type"},         // "branch" or "tag"
+	{"event-name", "event_name"},     // e.g. "push", "pull_request"
+	{"workflow-ref", "workflow_ref"}, // e.g. org/repo/.github/workflows/deploy.yml@refs/heads/main
+	{"environment", "environment"},
+	{"runner-environment", "runner_environment"},
+	{"actor", "actor"},
+}
+
+func knownTagSuffix(suffix string) bool {
+	switch suffix {
+	case "issuer", "subject", "repo", "repo-owner", "branch":
+		return true
+	}
+	for _, d := range tagDims {
+		if d.suffix == suffix {
+			return true
+		}
+	}
+	return false
+}
+
+// hasUnknownKey reports whether roleTags holds a key under p that names no
+// dimension, skipping keys under a longer configured prefix nested in p.
+func (t *TagAuth) hasUnknownKey(roleTags map[string]string, p string) bool {
+	for key := range roleTags {
+		suffix, ok := strings.CutPrefix(key, p)
+		if !ok || strings.HasPrefix(suffix, "claim.") || t.underNestedPrefix(key, p) {
+			continue
+		}
+		if !knownTagSuffix(suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// underNestedPrefix reports whether key falls under a configured prefix longer than p that starts with p.
+func (t *TagAuth) underNestedPrefix(key, p string) bool {
+	nested := func(q string) bool { return len(q) > len(p) && strings.HasPrefix(q, p) && strings.HasPrefix(key, q) }
+	if nested(t.TagPrefix) {
+		return true
+	}
+	for _, q := range t.prefixByIssuer {
+		if nested(q) {
+			return true
+		}
+	}
+	return false
 }
 
 // prefixFor returns the tag key prefix to read for verifiedIssuer: the

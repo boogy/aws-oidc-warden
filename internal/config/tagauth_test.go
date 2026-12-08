@@ -50,6 +50,10 @@ func TestTagAuth_Authorize(t *testing.T) {
 		{"workflow-ref match", map[string]string{"aow/repo": "acme/api", "aow/workflow-ref": "acme/api/.github/workflows/deploy.yml@refs/heads/main"}, true},
 		{"workflow-ref mismatch -> deny", map[string]string{"aow/repo": "acme/api", "aow/workflow-ref": "acme/api/.github/workflows/other.yml@refs/heads/main"}, false},
 		{"non-aow tags ignored", map[string]string{"aow/repo": "acme/api", "Team": "platform"}, true},
+		{"miscased dimension -> deny", map[string]string{"aow/repo": "acme/api", "aow/Branch": "main"}, false},
+		{"misspelled dimension -> deny", map[string]string{"aow/repo": "acme/api", "aow/brnach": "main"}, false},
+		{"bare prefix key -> deny", map[string]string{"aow/repo": "acme/api", "aow/": "x"}, false},
+		{"other-case prefix ignored", map[string]string{"aow/repo": "acme/api", "AOW/Branch": "dev"}, true},
 		{"empty tags -> deny", map[string]string{}, false},
 		// 3.0.0: aow/environment checks the deployment-environment claim, the
 		// same claim conditions.environment checks; the runner type moved to
@@ -732,6 +736,10 @@ func TestTagAuth_NestedTagPrefixesDoNotLeak(t *testing.T) {
 	outer := map[string]string{"aow/issuer": vIss, "aow/subject": "acme/api"}
 	assert.True(t, c.TagAuth.Authorize(outer, claims, vIss, "acme/api"))
 	assert.False(t, c.TagAuth.Authorize(outer, claims, vIss2, "acme/api"))
+
+	both := map[string]string{"aow/issuer": vIss, "aow/subject": "acme/api", "aow/gh/issuer": vIss2, "aow/gh/subject": "acme/api"}
+	assert.True(t, c.TagAuth.Authorize(both, claims, vIss, "acme/api"), "a nested issuer's tags are not unknown keys of the outer prefix")
+	assert.True(t, c.TagAuth.Authorize(both, claims, vIss2, "acme/api"))
 
 	// The case only exact-key lookup can refuse: the nested role names the
 	// OUTER issuer and a subject that caller really has, so the issuer and

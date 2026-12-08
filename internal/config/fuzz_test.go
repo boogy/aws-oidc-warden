@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"regexp/syntax"
 	"slices"
@@ -227,6 +228,41 @@ func FuzzTagAuthMayGrantMappedRole(f *testing.F) {
 		want := valid && (account != "123456789012" || strings.ToLower(name) != "name")
 		if cfg.TagAuthMayGrant(role) != want {
 			t.Fatalf("TagAuthMayGrant(%q) = %v for account %q name %q", role, !want, account, name)
+		}
+	})
+}
+
+func FuzzTagAuthUnknownKeyDenies(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"aow/Branch", "main"}, {"aow/brnach", "main"}, {"aow/", "x"}, {"aow/branch", "dev"}, {"aow/claim.repository", "acme/api"},
+		{"aow/gh/subject", "acme/api"}, {"aow/gh/x", "y"}, {"AOW/x", "y"}, {"Team", "platform"}, {"aow/subject", "acme/api"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+	const iss, iss2 = "https://issuer0.example.com", "https://issuer1.example.com"
+	cfg := &Config{
+		RoleSessionName: "test",
+		Issuers: []IssuerConfig{
+			{Issuer: iss, Provider: "github", Audiences: []string{"aud"}},
+			{Issuer: iss2, Provider: "github", Audiences: []string{"aud"}, TagPrefix: "aow/gh/"},
+		},
+		TagAuth: &TagAuth{Enabled: true, TagPrefix: "aow/"},
+	}
+	require.NoError(f, cfg.Validate())
+	claims := map[string]any{"repository": "acme/api", "ref": "refs/heads/main"}
+	base := map[string]string{"aow/issuer": iss, "aow/repo": "acme/api"}
+	require.True(f, cfg.TagAuth.Authorize(base, claims, iss, "acme/api"))
+	f.Fuzz(func(t *testing.T, key, val string) {
+		if _, dup := base[key]; dup {
+			return
+		}
+		tags := maps.Clone(base)
+		tags[key] = val
+		got := cfg.TagAuth.Authorize(tags, claims, iss, "acme/api")
+		suffix, under := strings.CutPrefix(key, "aow/")
+		unknown := under && !strings.HasPrefix(suffix, "claim.") && !strings.HasPrefix(suffix, "gh/") && !knownTagSuffix(suffix)
+		if got && unknown {
+			t.Fatalf("unknown tag key %q did not deny", key)
 		}
 	})
 }
