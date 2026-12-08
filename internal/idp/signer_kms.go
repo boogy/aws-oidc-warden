@@ -3,7 +3,8 @@ package idp
 import (
 	"context"
 	"crypto"
-	"crypto/sha256"
+	"crypto/ecdsa"
+	_ "crypto/sha512"
 	"crypto/x509"
 	"encoding/asn1"
 	"errors"
@@ -27,9 +28,16 @@ type KMSAPI interface {
 	DescribeKey(ctx context.Context, in *kms.DescribeKeyInput, opts ...func(*kms.Options)) (*kms.DescribeKeyOutput, error)
 }
 
-var kmsAllowedKeySpecs = map[string][]kmstypes.KeySpec{
-	"RS256": {kmstypes.KeySpecRsa2048, kmstypes.KeySpecRsa3072, kmstypes.KeySpecRsa4096},
-	"ES256": {kmstypes.KeySpecEccNistP256},
+type kmsAlg struct {
+	specs []kmstypes.KeySpec
+	sign  kmstypes.SigningAlgorithmSpec
+	hash  crypto.Hash
+}
+
+var kmsAlgs = map[string]kmsAlg{
+	"RS256": {[]kmstypes.KeySpec{kmstypes.KeySpecRsa2048, kmstypes.KeySpecRsa3072, kmstypes.KeySpecRsa4096}, kmstypes.SigningAlgorithmSpecRsassaPkcs1V15Sha256, crypto.SHA256},
+	"ES256": {[]kmstypes.KeySpec{kmstypes.KeySpecEccNistP256}, kmstypes.SigningAlgorithmSpecEcdsaSha256, crypto.SHA256},
+	"ES384": {[]kmstypes.KeySpec{kmstypes.KeySpecEccNistP384}, kmstypes.SigningAlgorithmSpecEcdsaSha384, crypto.SHA384},
 }
 
 type kmsSigner struct {
@@ -39,6 +47,8 @@ type kmsSigner struct {
 	kid     string
 	pub     crypto.PublicKey
 	spec    kmstypes.SigningAlgorithmSpec
+	hash    crypto.Hash
+	ecSize  int
 	timeout time.Duration
 }
 
@@ -90,13 +100,11 @@ func NewKMSSigner(ctx context.Context, api KMSAPI, configuredARN, alg string, al
 	if aws.ToString(out.KeyId) != keyID {
 		return nil, fmt.Errorf("kms key %s: GetPublicKey KeyId %q does not match the key ARN", keyID, aws.ToString(out.KeyId))
 	}
-	if !slices.Contains(kmsAllowedKeySpecs[alg], out.KeySpec) {
+	a := kmsAlgs[alg]
+	if !slices.Contains(a.specs, out.KeySpec) {
 		return nil, fmt.Errorf("kms key %s: KeySpec %s not allowed for %s", keyID, out.KeySpec, alg)
 	}
-	spec := kmstypes.SigningAlgorithmSpecRsassaPkcs1V15Sha256
-	if alg == "ES256" {
-		spec = kmstypes.SigningAlgorithmSpecEcdsaSha256
-	}
+	spec := a.sign
 	if !slices.Contains(out.SigningAlgorithms, spec) {
 		return nil, fmt.Errorf("kms key %s: SigningAlgorithms does not include %s", keyID, spec)
 	}
@@ -111,7 +119,11 @@ func NewKMSSigner(ctx context.Context, api KMSAPI, configuredARN, alg string, al
 	if err != nil {
 		return nil, err
 	}
-	return &kmsSigner{api: api, keyID: keyID, alg: alg, kid: kid, pub: pub, spec: spec, timeout: timeout}, nil
+	var ecSize int
+	if ec, ok := pub.(*ecdsa.PublicKey); ok {
+		ecSize = (ec.Curve.Params().BitSize + 7) / 8
+	}
+	return &kmsSigner{api: api, keyID: keyID, alg: alg, kid: kid, pub: pub, spec: spec, hash: a.hash, ecSize: ecSize, timeout: timeout}, nil
 }
 
 func clientRegion(api KMSAPI) string {
@@ -171,18 +183,20 @@ func (s *kmsSigner) Public() crypto.PublicKey { return s.pub }
 func (s *kmsSigner) Sign(ctx context.Context, in []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	digest := sha256.Sum256(in)
+	h := s.hash.New()
+	h.Write(in)
+	digest := h.Sum(nil)
 	out, err := s.api.Sign(ctx, &kms.SignInput{
 		KeyId:            aws.String(s.keyID),
-		Message:          digest[:],
+		Message:          digest,
 		MessageType:      kmstypes.MessageTypeDigest,
 		SigningAlgorithm: s.spec,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kms Sign: %w", err)
 	}
-	if s.alg == "ES256" {
-		return derToJOSE(out.Signature, 32)
+	if s.ecSize > 0 {
+		return derToJOSE(out.Signature, s.ecSize)
 	}
 	return out.Signature, nil
 }

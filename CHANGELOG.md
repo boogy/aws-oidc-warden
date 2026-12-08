@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- IdP signing keys accept `ES384` (KMS `ECC_NIST_P384`); switch by an ordinary key rotation.
 - `validate -strict` exits 1 on any warning (ignored unknown key, shadowed grant, inactive audit trail), for CI gating.
 - `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
 - `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list; a pattern no valid role name can match fails to load.

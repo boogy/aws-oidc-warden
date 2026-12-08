@@ -20,11 +20,12 @@ func members(pub crypto.PublicKey) (types.JSONWebKey, error) {
 	case *rsa.PublicKey:
 		return types.JSONWebKey{KeyType: "RSA", N: b64.EncodeToString(k.N.Bytes()), E: b64.EncodeToString(big.NewInt(int64(k.E)).Bytes())}, nil
 	case *ecdsa.PublicKey:
+		size := (k.Curve.Params().BitSize + 7) / 8
 		pt, err := k.Bytes()
-		if err != nil || len(pt) != 65 {
+		if err != nil || len(pt) != 1+2*size {
 			return types.JSONWebKey{}, fmt.Errorf("invalid EC public key")
 		}
-		return types.JSONWebKey{KeyType: "EC", Crv: "P-256", X: b64.EncodeToString(pt[1:33]), Y: b64.EncodeToString(pt[33:65])}, nil
+		return types.JSONWebKey{KeyType: "EC", Crv: k.Curve.Params().Name, X: b64.EncodeToString(pt[1 : 1+size]), Y: b64.EncodeToString(pt[1+size:])}, nil
 	}
 	return types.JSONWebKey{}, fmt.Errorf("unsupported public key type %T", pub)
 }

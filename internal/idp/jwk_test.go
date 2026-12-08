@@ -39,6 +39,8 @@ func TestThumbprintECCanonical(t *testing.T) {
 func TestPublicJWK(t *testing.T) {
 	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
+	ec384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
 	rsa2k, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
@@ -53,6 +55,12 @@ func TestPublicJWK(t *testing.T) {
 			require.Equal(t, "P-256", j.Crv)
 			require.Len(t, j.X, 43)
 			require.Len(t, j.Y, 43)
+		}},
+		{"es384", "ES384", &ec384.PublicKey, func(t *testing.T, j types.JSONWebKey) {
+			require.Equal(t, "EC", j.KeyType)
+			require.Equal(t, "P-384", j.Crv)
+			require.Len(t, j.X, 64)
+			require.Len(t, j.Y, 64)
 		}},
 		{"rs256", "RS256", &rsa2k.PublicKey, func(t *testing.T, j types.JSONWebKey) {
 			require.Equal(t, "RSA", j.KeyType)
