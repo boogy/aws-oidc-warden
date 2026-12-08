@@ -259,6 +259,7 @@ With that config a role tagged `gh/subject` is reachable only by a GitHub token,
 - **`aow/branch` vs `aow/ref`.** `aow/branch` is forgiving (matches the full ref _or_ the short name); `aow/ref` is strict (full ref only). Prefer `aow/ref` when you need an exact ref including tags like `refs/tags/v1.2.3`.
 - **A transient tag read failure is 503, not 403.** Throttling, an AWS server fault, a network error or a timeout answers `503 role_tags_unavailable`; access denied, a missing role or spoke, or an account `cross_account` refuses stays `403 permission_denied`.
 - **Caching.** Spoke credentials are cached until ~5 min before expiry; role tags are cached ~60 s. A tag change can take up to ~60 s to take effect.
+- **Read budget.** Uncached `iam:GetRole` reads share a per-instance budget (burst 20, then 5/s) so a flood of role names cannot spend the account's IAM quota; a read over it answers `503 role_tags_unavailable`. Cached roles are unaffected.
 - **`cross_account.enabled` gates everything cross-account.** It defaults to `true`; `false` hard-blocks a cross-account tag read with an error — it does not silently deny only that role, it fails the request. With it `true`, a cross-account tag read additionally fails closed if the `aow-spoke` role is missing or untrusted in the target account. The final `AssumeRole` on the target role never uses the spoke — see [Cross-account](#cross-account).
 
 ---

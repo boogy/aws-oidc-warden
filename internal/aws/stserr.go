@@ -40,7 +40,7 @@ func classifyAssumeRoleError(err error) error {
 
 // IsTransient reports whether err is a throttling, server-fault, connection or timeout failure a retry may clear.
 func IsTransient(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrRoleReadLimited) {
 		return true
 	}
 	if (retry.RetryableHTTPStatusCode{Codes: retry.DefaultRetryableHTTPStatusCodes}).IsErrorRetryable(err) == aws.TrueTernary ||

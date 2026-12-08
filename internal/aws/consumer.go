@@ -53,6 +53,7 @@ type AwsConsumer struct {
 	roleFlight    singleflight.Group     // keyed by roleCacheKey
 	roleTagCache  ttlCache[map[string]string]
 	roleMissCache ttlCache[error]
+	roleReadTAT   time.Time // GCRA theoretical arrival time for uncached GetRole calls
 }
 
 // cfg returns the live config if a source is wired, else the construction-time Config.
@@ -486,7 +487,13 @@ const (
 	roleMissTTL   = 30 * time.Second
 	maxRoleTags   = 4096
 	maxRoleMisses = 4096
+	// roleReadBurst and roleReadInterval bound uncached IAM GetRole calls per instance.
+	roleReadBurst    = 20
+	roleReadInterval = 200 * time.Millisecond
 )
+
+// ErrRoleReadLimited reports that the per-instance budget for uncached role tag reads is spent.
+var ErrRoleReadLimited = errors.New("role tag read rate-limited")
 
 // GetRoleTags returns roleARN's IAM tags, read with spoke credentials when cross-account.
 func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[string]string, error) {
@@ -512,6 +519,9 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 	ch := a.roleFlight.DoChan(key, func() (any, error) {
 		if tags, ok, err := a.cachedRoleTags(key); ok {
 			return tags, err
+		}
+		if !a.allowRoleRead() {
+			return nil, ErrRoleReadLimited
 		}
 		return a.readRoleTags(flightCtx, key, roleARN)
 	})
@@ -539,6 +549,22 @@ func (a *AwsConsumer) cachedRoleTags(key string) (map[string]string, bool, error
 		return nil, true, err
 	}
 	return nil, false, nil
+}
+
+// allowRoleRead reports whether an uncached GetRole may start now (GCRA token bucket).
+func (a *AwsConsumer) allowRoleRead() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	tat := a.roleReadTAT
+	if tat.Before(now) {
+		tat = now
+	}
+	if tat.Sub(now) > (roleReadBurst-1)*roleReadInterval {
+		return false
+	}
+	a.roleReadTAT = tat.Add(roleReadInterval)
+	return true
 }
 
 // readRoleTags reads roleARN's tags from IAM and caches the result under key.
