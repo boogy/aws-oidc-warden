@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Documentation
 
+- `idp.only` notes that target roles need only the IdP trust, while the cross-account spoke role keeps its hub trust.
 - Patterns-at-scale guide: many repositories per role, org-wide grants limited to one workflow, shared role sets, team groups, per-environment roles, ABAC isolation, multi-account and tag-based self-service; mirrored in `example-config.yaml`.
 - The annotated example config renders on the docs site with syntax highlighting.
 - Docs site content is wider, still centered (68rem).

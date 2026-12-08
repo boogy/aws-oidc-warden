@@ -458,7 +458,7 @@ The warden's execution role needs:
 
 Needed only when `tag_auth` reads role tags cross-account; skip entirely for `role_mappings`-only setups. Create a role named `<spoke_role_name>` (default `aow-spoke`) in each member account.
 
-- **Trust policy:** trusts the hub execution role. Optionally require `sts:ExternalId` matching `cross_account.external_id` — this ID applies only to this hub→spoke hop, never to the hub→target assume.
+- **Trust policy:** trusts the hub execution role, under `idp.only` too: the spoke is never assumed through the IdP. Optionally require `sts:ExternalId` matching `cross_account.external_id` — this ID applies only to this hub→spoke hop, never to the hub→target assume.
 - **Permissions:** `iam:GetRole` only (read target tags). It has no `sts:AssumeRole` permissions — it is never used to assume anything.
 
 Example spoke trust policy (external ID optional):
