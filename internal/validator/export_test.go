@@ -2,6 +2,7 @@ package validator
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/golang-jwt/jwt/v5"
@@ -15,4 +16,9 @@ func (t *TokenValidator) FetchJWKS(ctx context.Context, issuer string) (*types.J
 // GenKeyFunc returns a jwt.Keyfunc over jwks with an issuer-unscoped key memo.
 func (t *TokenValidator) GenKeyFunc(jwks *types.JWKS) jwt.Keyfunc {
 	return t.genKeyFuncForIssuer("", jwks)
+}
+
+// WithHTTPClient overrides the outbound JWKS/discovery client.
+func WithHTTPClient(c *http.Client) TokenValidatorOption {
+	return func(t *TokenValidator) { t.httpc = c }
 }
