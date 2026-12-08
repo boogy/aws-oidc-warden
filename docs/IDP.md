@@ -131,12 +131,12 @@ One issuer URL per deployment, never shared between stages. A deployment may spa
 
 ## KMS signing key
 
-| Requirement  | Value                                                                              |
-| ------------ | ---------------------------------------------------------------------------------- |
-| Key spec     | `ECC_NIST_P256` (`ES256`) or `RSA_2048`/`RSA_3072`/`RSA_4096` (`RS256`)            |
-| Key usage    | `SIGN_VERIFY`                                                                      |
-| Multi-region | `false`, or an MRK whose primary and replicas are all in `idp.kms_allowed_regions` |
-| State        | `Enabled`                                                                          |
+| Requirement  | Value                                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key spec     | `ECC_NIST_P384` (`ES384`, recommended), `ECC_NIST_P256` (`ES256`) or `RSA_2048`/`RSA_3072`/`RSA_4096` (`RS256`); prefer RSA-3072 or larger over `RSA_2048` |
+| Key usage    | `SIGN_VERIFY`                                                                                                                                              |
+| Multi-region | `false`, or an MRK whose primary and replicas are all in `idp.kms_allowed_regions`                                                                         |
+| State        | `Enabled`                                                                                                                                                  |
 
 `NewKMSSigner` calls `DescribeKey` and `GetPublicKey` and refuses a key that is disabled, multi-region with a primary or replica outside `idp.kms_allowed_regions`, not `SIGN_VERIFY`, of another spec, or whose `SigningAlgorithms` lacks the configured algorithm.
 
@@ -391,6 +391,8 @@ The loader is all-or-nothing: if any configured key fails to load, none are serv
 
 For an MRK, replicate the new key to every allowed region before step 1.
 
+Changing algorithm (e.g. `ES256` to `ES384`) is an ordinary rotation: the new key carries its own `algorithm`, and STS trusts any key in the JWKS.
+
 Disabling a KMS key that is still configured makes the load fail and takes the IdP down. At most 5 keys, exactly one `active`.
 
 ## Hot reload and the kill switch
@@ -412,7 +414,7 @@ While disabled, the warden answers 404 `idp_path_not_found` on GET/HEAD of its d
 ## Security notes
 
 - The token is self-verified before use, signed only by the configured KMS key, and never logged.
-- Only `ES256` and `RS256`.
+- Only `ES384`, `ES256` and `RS256`, the algorithms STS accepts that KMS signs with. None resists a quantum attacker; STS accepts no post-quantum algorithm yet.
 - Transitive session tags: with `session_tags_transitive`, the minted token carries the tag keys as transitive; STS packed-policy limits apply (500 `idp_token_too_large`).
 - Token size: STS accepts at most 20,000 bytes; long claim values and many tags can exceed it.
 - The IdP reaches only roles whose trust policy trusts the warden's IAM OIDC provider with the `sub` pin: a role opts in on the AWS side.

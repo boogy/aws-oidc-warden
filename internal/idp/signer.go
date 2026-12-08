@@ -17,6 +17,8 @@ type Signer interface {
 	Sign(ctx context.Context, signingInput []byte) ([]byte, error)
 }
 
+var ecCurves = map[string]elliptic.Curve{"ES256": elliptic.P256(), "ES384": elliptic.P384()}
+
 func checkKeyMatchesAlg(alg string, pub crypto.PublicKey) error {
 	switch k := pub.(type) {
 	case *rsa.PublicKey:
@@ -27,11 +29,12 @@ func checkKeyMatchesAlg(alg string, pub crypto.PublicKey) error {
 			return fmt.Errorf("RSA key must be 2048 to %d bits, got %d", maxSigBytes*8, n)
 		}
 	case *ecdsa.PublicKey:
-		if alg != "ES256" {
+		want, ok := ecCurves[alg]
+		if !ok {
 			return fmt.Errorf("EC key does not match algorithm %s", alg)
 		}
-		if k.Curve != elliptic.P256() {
-			return fmt.Errorf("EC key must use curve P-256")
+		if k.Curve != want {
+			return fmt.Errorf("EC key must use curve %s for %s", want.Params().Name, alg)
 		}
 	default:
 		return fmt.Errorf("unsupported public key type %T", pub)

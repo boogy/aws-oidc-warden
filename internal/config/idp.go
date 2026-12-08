@@ -267,8 +267,8 @@ func (c *IdPConfig) validateKeys(allowInsecure bool) error {
 		if k.File != "" && utils.OnLambda() && !allowInsecure {
 			return fmt.Errorf("idp.signing_keys[%d]: file keys are not allowed on Lambda (the key would ship in the deployment package); use kms_key_id", i)
 		}
-		if k.Algorithm != "RS256" && k.Algorithm != "ES256" {
-			return fmt.Errorf("idp.signing_keys[%d]: algorithm must be RS256 or ES256", i)
+		if k.Algorithm != "RS256" && k.Algorithm != "ES256" && k.Algorithm != "ES384" {
+			return fmt.Errorf("idp.signing_keys[%d]: algorithm must be RS256, ES256 or ES384", i)
 		}
 		switch k.Status {
 		case IdPKeyActive:

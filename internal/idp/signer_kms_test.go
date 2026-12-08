@@ -51,8 +51,9 @@ type regionKMS struct {
 func (r regionKMS) Options() kms.Options { return kms.Options{Region: r.region} }
 
 var (
-	ecAlgs  = []kmstypes.SigningAlgorithmSpec{kmstypes.SigningAlgorithmSpecEcdsaSha256}
-	rsaAlgs = []kmstypes.SigningAlgorithmSpec{kmstypes.SigningAlgorithmSpecRsassaPkcs1V15Sha256}
+	ecAlgs    = []kmstypes.SigningAlgorithmSpec{kmstypes.SigningAlgorithmSpecEcdsaSha256}
+	ec384Algs = []kmstypes.SigningAlgorithmSpec{kmstypes.SigningAlgorithmSpecEcdsaSha384}
+	rsaAlgs   = []kmstypes.SigningAlgorithmSpec{kmstypes.SigningAlgorithmSpecRsassaPkcs1V15Sha256}
 )
 
 func newFakeKMS(priv crypto.Signer, spec kmstypes.KeySpec, algs []kmstypes.SigningAlgorithmSpec) *fakeKMS {
@@ -104,44 +105,56 @@ func (f *fakeKMS) Sign(ctx context.Context, in *kms.SignInput, _ ...func(*kms.Op
 	if in.MessageType != kmstypes.MessageTypeDigest {
 		return nil, errors.New("expected DIGEST")
 	}
-	sig, err := f.priv.Sign(rand.Reader, in.Message, crypto.SHA256)
+	h := crypto.SHA256
+	if in.SigningAlgorithm == kmstypes.SigningAlgorithmSpecEcdsaSha384 {
+		h = crypto.SHA384
+	}
+	sig, err := f.priv.Sign(rand.Reader, in.Message, h)
 	return &kms.SignOutput{Signature: sig}, err
 }
 
 func TestKMSSigner(t *testing.T) {
 	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ec384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	rk, _ := rsa.GenerateKey(rand.Reader, 2048)
 	otherARN := "arn:aws:kms:eu-west-1:111122223333:key/99999999-2222-3333-4444-555555555555"
 	tests := []struct {
 		name    string
 		mutate  func(f *fakeKMS)
-		rsa     bool
+		key     string
 		alg     string
 		wantErr string
 	}{
-		{"es256", nil, false, "ES256", ""},
-		{"rs256", nil, true, "RS256", ""},
-		{"wrong usage", func(f *fakeKMS) { f.usage = kmstypes.KeyUsageTypeEncryptDecrypt }, false, "ES256", "SIGN_VERIFY"},
-		{"wrong key spec", func(f *fakeKMS) { f.spec = kmstypes.KeySpecEccSecgP256k1 }, false, "ES256", "KeySpec"},
-		{"rsa spec for es256", nil, true, "ES256", "KeySpec"},
+		{"es256", nil, "ec", "ES256", ""},
+		{"es384", nil, "ec384", "ES384", ""},
+		{"p256 spec for es384", nil, "ec", "ES384", "KeySpec"},
+		{"p384 spec for es256", nil, "ec384", "ES256", "KeySpec"},
+		{"es384 without sha384", func(f *fakeKMS) { f.algs = ecAlgs }, "ec384", "ES384", "SigningAlgorithms"},
+		{"rs256", nil, "rsa", "RS256", ""},
+		{"wrong usage", func(f *fakeKMS) { f.usage = kmstypes.KeyUsageTypeEncryptDecrypt }, "ec", "ES256", "SIGN_VERIFY"},
+		{"wrong key spec", func(f *fakeKMS) { f.spec = kmstypes.KeySpecEccSecgP256k1 }, "ec", "ES256", "KeySpec"},
+		{"rsa spec for es256", nil, "rsa", "ES256", "KeySpec"},
 		{"missing signing alg", func(f *fakeKMS) {
 			f.algs = []kmstypes.SigningAlgorithmSpec{kmstypes.SigningAlgorithmSpecRsassaPssSha256}
-		}, true, "RS256", "SigningAlgorithms"},
-		{"key id mismatch", func(f *fakeKMS) { f.keyID = otherARN }, false, "ES256", "KeyId"},
-		{"key id empty", func(f *fakeKMS) { f.keyID = "" }, false, "ES256", "KeyId"},
-		{"disabled", func(f *fakeKMS) { f.enabled = false }, false, "ES256", "Enabled"},
-		{"multi-region on single-region arn", func(f *fakeKMS) { f.multiRegion = true }, false, "ES256", "MultiRegion"},
-		{"describe arn mismatch", func(f *fakeKMS) { f.mdArn = otherARN }, false, "ES256", "Arn"},
-		{"describe error", func(f *fakeKMS) { f.describeErr = errors.New("denied") }, false, "ES256", "DescribeKey"},
-		{"nil metadata", func(f *fakeKMS) { f.nilMetadata = true }, false, "ES256", "no metadata"},
-		{"get public key error", func(f *fakeKMS) { f.getPubErr = errors.New("boom") }, false, "ES256", "GetPublicKey"},
+		}, "rsa", "RS256", "SigningAlgorithms"},
+		{"key id mismatch", func(f *fakeKMS) { f.keyID = otherARN }, "ec", "ES256", "KeyId"},
+		{"key id empty", func(f *fakeKMS) { f.keyID = "" }, "ec", "ES256", "KeyId"},
+		{"disabled", func(f *fakeKMS) { f.enabled = false }, "ec", "ES256", "Enabled"},
+		{"multi-region on single-region arn", func(f *fakeKMS) { f.multiRegion = true }, "ec", "ES256", "MultiRegion"},
+		{"describe arn mismatch", func(f *fakeKMS) { f.mdArn = otherARN }, "ec", "ES256", "Arn"},
+		{"describe error", func(f *fakeKMS) { f.describeErr = errors.New("denied") }, "ec", "ES256", "DescribeKey"},
+		{"nil metadata", func(f *fakeKMS) { f.nilMetadata = true }, "ec", "ES256", "no metadata"},
+		{"get public key error", func(f *fakeKMS) { f.getPubErr = errors.New("boom") }, "ec", "ES256", "GetPublicKey"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var f *fakeKMS
-			if tt.rsa {
+			switch tt.key {
+			case "rsa":
 				f = newFakeKMS(rk, kmstypes.KeySpecRsa2048, rsaAlgs)
-			} else {
+			case "ec384":
+				f = newFakeKMS(ec384, kmstypes.KeySpecEccNistP384, ec384Algs)
+			default:
 				f = newFakeKMS(ec, kmstypes.KeySpecEccNistP256, ecAlgs)
 			}
 			if tt.mutate != nil {
@@ -156,8 +169,8 @@ func TestKMSSigner(t *testing.T) {
 			in := []byte("h.p")
 			sig, err := s.Sign(context.Background(), in)
 			require.NoError(t, err)
-			if tt.alg == "ES256" {
-				require.Len(t, sig, 64)
+			if l, ok := map[string]int{"ES256": 64, "ES384": 96}[tt.alg]; ok {
+				require.Len(t, sig, l)
 			}
 			require.NoError(t, jwt.GetSigningMethod(tt.alg).Verify(string(in), sig, s.Public()))
 		})

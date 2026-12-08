@@ -77,6 +77,8 @@ func TestIdPValidate(t *testing.T) {
 		{name: "sub-second jwks_cache_max_age", mutate: func(c *IdPConfig) { c.JWKSCacheMaxAge = 500 * time.Millisecond }, wantErr: "jwks_cache_max_age"},
 
 		{name: "bad alg", mutate: func(c *IdPConfig) { c.SigningKeys[0].Algorithm = "HS256" }, wantErr: "algorithm"},
+		{name: "es384 alg", mutate: func(c *IdPConfig) { c.SigningKeys[0].Algorithm = "ES384" }},
+		{name: "es512 alg rejected", mutate: func(c *IdPConfig) { c.SigningKeys[0].Algorithm = "ES512" }, wantErr: "algorithm"},
 		{name: "bad key status", mutate: func(c *IdPConfig) { c.SigningKeys[0].Status = "retired" }, wantErr: "status must be"},
 		{name: "no active key", mutate: func(c *IdPConfig) { c.SigningKeys[0].Status = IdPKeyVerifyOnly }, wantErr: "exactly one active"},
 		{name: "two active keys", mutate: func(c *IdPConfig) {
