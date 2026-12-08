@@ -150,3 +150,27 @@ func TestGetRoleTags_NegativeCacheFullKeepsLiveEntries(t *testing.T) {
 	assert.True(t, kept, "a full cache must not evict live entries")
 	m.AssertNumberOfCalls(t, "GetRole", 2)
 }
+
+func TestGetRoleTags_UncachedReadsAreBudgeted(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	c, clock := newMissConsumer(m)
+	m.On("GetRole", mock.Anything, mock.Anything).Return(nil, &iamtypes.NoSuchEntityException{Message: new("no such role")})
+	role := func(i int) string { return fmt.Sprintf("arn:aws:iam::111111111111:role/r%d", i) }
+
+	for i := range roleReadBurst {
+		_, err := c.GetRoleTags(context.Background(), role(i))
+		require.NotErrorIs(t, err, ErrRoleReadLimited, i)
+	}
+	_, err := c.GetRoleTags(context.Background(), role(roleReadBurst))
+	require.ErrorIs(t, err, ErrRoleReadLimited)
+	assert.True(t, IsTransient(err))
+	m.AssertNumberOfCalls(t, "GetRole", roleReadBurst)
+
+	_, err = c.GetRoleTags(context.Background(), role(0))
+	require.NotErrorIs(t, err, ErrRoleReadLimited, "a cached entry is served outside the budget")
+
+	*clock = clock.Add(roleReadInterval)
+	_, err = c.GetRoleTags(context.Background(), role(roleReadBurst))
+	require.NotErrorIs(t, err, ErrRoleReadLimited)
+	m.AssertNumberOfCalls(t, "GetRole", roleReadBurst+1)
+}
