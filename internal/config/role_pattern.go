@@ -37,6 +37,12 @@ type roleRef struct {
 	partition, account, path, name string
 }
 
+// mappedKey is mappedRoleKey for a parsed role.
+func (r roleRef) mappedKey() string { return r.account + "/" + strings.ToLower(r.name) }
+
+// identityKey is roleIdentityKey for a parsed role.
+func (r roleRef) identityKey() string { return r.partition + ":" + r.mappedKey() }
+
 // RoleRef is a requested role ARN parsed once, at entry, into the fields IAM can hold.
 type RoleRef struct {
 	arn   string

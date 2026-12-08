@@ -1328,10 +1328,13 @@ func (c *Config) Validate() error {
 		totalRoles += len(m.grantedRoles)
 		m.grantedKeys = make(map[string]struct{}, len(m.grantedRoles))
 		for _, role := range m.grantedRoles {
-			c.mappedRoles[mappedRoleKey(role)] = struct{}{}
-			if _, ok := parseRoleRef(role); ok {
-				m.grantedKeys[roleIdentityKey(role)] = struct{}{}
+			ref, ok := parseRoleRef(role)
+			if !ok {
+				c.mappedRoles[mappedRoleKey(role)] = struct{}{}
+				continue
 			}
+			c.mappedRoles[ref.mappedKey()] = struct{}{}
+			m.grantedKeys[ref.identityKey()] = struct{}{}
 		}
 		for _, p := range m.rolePatterns {
 			key := p.label + "\x00" + strings.Join(p.accountKeys(), ",")
@@ -2001,7 +2004,7 @@ func (c *Config) TagAuthMayGrantRef(role RoleRef) bool {
 	if !role.valid {
 		return false
 	}
-	if _, mapped := c.mappedRoles[mappedRoleKey(role.arn)]; mapped {
+	if _, mapped := c.mappedRoles[role.ref.mappedKey()]; mapped {
 		return false
 	}
 	if c.tagPatterns == nil {
@@ -2012,6 +2015,9 @@ func (c *Config) TagAuthMayGrantRef(role RoleRef) bool {
 
 // mappedRoleKey ignores path and partition: tag lookup reads a role by account and case-insensitive name alone.
 func mappedRoleKey(role string) string {
+	if ref, ok := parseRoleRef(role); ok {
+		return ref.mappedKey()
+	}
 	account, name, err := utils.ParseRoleARN(role)
 	if err != nil {
 		return strings.ToLower(role)
@@ -2021,6 +2027,9 @@ func mappedRoleKey(role string) string {
 
 // roleIdentityKey names one IAM role however its ARN is spelled: partition, account and case-insensitive name.
 func roleIdentityKey(role string) string {
+	if ref, ok := parseRoleRef(role); ok {
+		return ref.identityKey()
+	}
 	partition, _, _ := strings.Cut(strings.TrimPrefix(role, "arn:"), ":")
 	return partition + ":" + mappedRoleKey(role)
 }
@@ -2183,8 +2192,8 @@ func (c *Config) AuthorizeRef(issuer, subject string, r RoleRef, claims map[stri
 
 	role, ref, refOK := r.arn, r.ref, r.valid
 	var roleKey string
-	if c.tagPatterns != nil {
-		roleKey = roleIdentityKey(role)
+	if refOK && c.tagPatterns != nil {
+		roleKey = ref.identityKey()
 	}
 	var exact, folded *RoleMapping
 	byPattern := false
