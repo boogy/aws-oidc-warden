@@ -389,6 +389,30 @@ func TestProcessRequest_TagAuthReadFailureDenies(t *testing.T) {
 	}
 }
 
+func TestProcessRequest_TagAuthUnknownKeyLogsKey(t *testing.T) {
+	cfg := baseTagCfg(t)
+	claims := &types.Claims{
+		Issuer: testIssuer, Subject: "acme/api",
+		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+		Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+	}
+	fc := &fakeConsumer{tags: map[string]string{"aow/repo": "acme/api", "aow/Branch": "main", "aow/zz": "x"}, allowAccount: true}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sink := &fakeAuditSink{}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
+	_, err := proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Token: "t", Role: "arn:aws:iam::111111111111:role/app"},
+		validator.ExtractionInput{Token: "t"},
+		"rid", log)
+
+	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
+	assert.Empty(t, fc.assumed)
+	assert.Contains(t, buf.String(), `"eventType":"authz.tag_auth.unknown_key"`)
+	assert.Contains(t, buf.String(), `"tagKey":"aow/Branch"`)
+	assert.Equal(t, "tag-auth role carries a tag key that names no dimension", sink.last(t)["reason"])
+}
+
 // The audit record must attribute a tag-authorized grant to tag-auth, not to an
 // explicit mapping: it is the only signal that a grant came from a role tag
 // rather than from config, and tag-auth carries no session policy.

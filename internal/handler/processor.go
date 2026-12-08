@@ -206,7 +206,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		rec.MatchedVia = "explicit"
 	}
 	mayTagAuth := !allowed && cfg.TagAuthMayGrantRef(roleRef)
-	lookupFailed, lookupTransient, unreachable := false, false, false
+	lookupFailed, lookupTransient, unreachable, unknownKey := false, false, false, false
 	if mayTagAuth {
 		roleTags, terr := r.consumer.GetRoleTags(ctx, requestedRole)
 		if errors.Is(terr, aws.ErrOtherPartition) {
@@ -222,6 +222,10 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 			allowed = true
 			rec.MatchedVia = "tag-auth"
 			logevent.Info(ctx, log, logevent.AuthzTagAuthSuccess, "authorized via role tags")
+		} else if k := cfg.TagAuth.UnknownKey(roleTags, claims.Issuer); k != "" {
+			unknownKey = true
+			logevent.Warn(ctx, log, logevent.AuthzTagAuthUnknownKey, "role tag names no tag-auth dimension",
+				slog.String("tagKey", k))
 		}
 	}
 
@@ -233,6 +237,9 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		}
 		if unreachable {
 			rec.Reason = "tag-auth cannot read tags of a role in another partition"
+		}
+		if unknownKey {
+			rec.Reason = "tag-auth role carries a tag key that names no dimension"
 		}
 		if lookupFailed {
 			rec.Reason = "tag-auth role tag lookup failed"

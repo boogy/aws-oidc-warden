@@ -37,7 +37,7 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 		v, ok := roleTags[p+suffix]
 		return v, ok
 	}
-	if t.hasUnknownKey(roleTags, p) {
+	if t.unknownKey(roleTags, p) != "" {
 		return false
 	}
 	claim := func(key string) string {
@@ -150,19 +150,27 @@ func knownTagSuffix(suffix string) bool {
 	return false
 }
 
-// hasUnknownKey reports whether roleTags holds a key under p that names no
-// dimension, skipping keys under a longer configured prefix nested in p.
-func (t *TagAuth) hasUnknownKey(roleTags map[string]string, p string) bool {
+// UnknownKey returns the least role tag key under verifiedIssuer's prefix that
+// names no dimension, or "" when there is none.
+func (t *TagAuth) UnknownKey(roleTags map[string]string, verifiedIssuer string) string {
+	if t == nil {
+		return ""
+	}
+	return t.unknownKey(roleTags, t.prefixFor(verifiedIssuer))
+}
+
+func (t *TagAuth) unknownKey(roleTags map[string]string, p string) string {
+	found := ""
 	for key := range roleTags {
 		suffix, ok := strings.CutPrefix(key, p)
-		if !ok || strings.HasPrefix(suffix, "claim.") || t.underNestedPrefix(key, p) {
+		if !ok || strings.HasPrefix(suffix, "claim.") || knownTagSuffix(suffix) || t.underNestedPrefix(key, p) {
 			continue
 		}
-		if !knownTagSuffix(suffix) {
-			return true
+		if found == "" || key < found {
+			found = key
 		}
 	}
-	return false
+	return found
 }
 
 // underNestedPrefix reports whether key falls under a configured prefix longer than p that starts with p.
