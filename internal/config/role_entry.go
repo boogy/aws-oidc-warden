@@ -54,11 +54,16 @@ func roleEntryHookFunc() mapstructure.DecodeHookFuncType {
 		}
 		switch v := data.(type) {
 		case string:
-			return map[string]any{"role": v}, nil
+			return map[string]any{"role": strings.TrimSpace(v)}, nil
 		case map[string]any:
 			hasRole, hasPattern := v["role"] != nil, v["role_pattern"] != nil
 			if hasRole == hasPattern {
 				return nil, errors.New("role object needs exactly one of `role` or `role_pattern`")
+			}
+			if s, ok := v["role"].(string); ok {
+				v = maps.Clone(v)
+				v["role"] = strings.TrimSpace(s)
+				data = v
 			}
 			if s, ok := v["role_pattern"].(string); ok {
 				if s = strings.TrimSpace(s); s == "" {

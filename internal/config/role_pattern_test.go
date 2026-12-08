@@ -152,6 +152,19 @@ func TestRolePatternStringIsTrimmed(t *testing.T) {
 	assert.True(t, cfg.Authorize(vIss, "acme/app", "arn:aws:iam::222222222222:role/ci-build", nil).Allows())
 }
 
+func TestRoleLiteralStringIsTrimmed(t *testing.T) {
+	const role = "arn:aws:iam::111111111111:role/deploy"
+	for _, roles := range []string{
+		"    roles:\n      - role: ' " + role + " '\n",
+		"    roles:\n      - ' " + role + " '\n",
+		"    roles: '" + role + " , arn:aws:iam::111111111111:role/other'\n",
+	} {
+		cfg, err := rsLoad(t, rsMapping(roles), false)
+		require.NoError(t, err, roles)
+		assert.True(t, cfg.Authorize(vIss, "acme/app", role, nil).Allows(), roles)
+	}
+}
+
 func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
 	const literal = `role_mappings:
   - subject: "acme/app"
