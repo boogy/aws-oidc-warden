@@ -811,6 +811,39 @@ func TestTagAuth_NestedPrefixWithoutSeparatorUnknownKey(t *testing.T) {
 	}
 }
 
+func TestTagAuth_MiscasedKeyUnderNestedPrefixDenies(t *testing.T) {
+	claims := map[string]any{"repository": "acme/api", "ref": "refs/heads/main"}
+	cases := []struct {
+		name, global, nested, key string
+		want                      bool
+	}{
+		{"miscased inner prefix is not exempted by the outer one", "aow/", "aow/gl/", "aow/GL/branch", false},
+		{"miscased inner prefix is not exempted by the outer global one", "aow/gl/", "aow/", "aow/GL/branch", false},
+		{"valid key of a case-variant prefix stays the other issuer's", "aow/gl/", "aow/GL/", "aow/GL/branch", true},
+		{"correctly cased key constrains as usual", "aow/", "aow/gl/", "aow/gl/branch", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Config{
+				RoleSessionName: "test",
+				Issuers: []IssuerConfig{
+					{Issuer: vIss, Provider: "github", Audiences: []string{"aud"}},
+					{Issuer: vIss2, Provider: "github", Audiences: []string{"aud"}, TagPrefix: tc.nested},
+				},
+				TagAuth: &TagAuth{Enabled: true, TagPrefix: tc.global},
+			}
+			require.NoError(t, c.Validate())
+			p := "aow/gl/"
+			iss := vIss2
+			if tc.global == p {
+				iss = vIss
+			}
+			tags := map[string]string{p + "issuer": iss, p + "subject": "acme/api", tc.key: "main"}
+			assert.Equal(t, tc.want, c.TagAuth.Authorize(tags, claims, iss, "acme/api"))
+		})
+	}
+}
+
 // TestTagAuth_PerIssuerTagPrefixOverGlobalOverride pins the resolution order:
 // the issuer's prefix wins over an operator-set global prefix, which in turn
 // serves every issuer that declares none.
