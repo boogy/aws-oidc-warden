@@ -409,15 +409,21 @@ func (l *S3Logger) writeObject(parent context.Context, s3Bucket, key string, bod
 		tags.Set(k, v)
 	}
 
+	var owner *string
+	if c := l.liveConfig(); c != nil && c.LogBucketOwner != "" {
+		owner = aws.String(c.LogBucketOwner)
+	}
+
 	_, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:            aws.String(s3Bucket),
-		Key:               aws.String(key),
-		Body:              bytes.NewReader(body),
-		ContentType:       aws.String("application/json"),
-		ContentEncoding:   aws.String("gzip"),
-		ChecksumAlgorithm: types.ChecksumAlgorithmSha256,
-		Tagging:           aws.String(tags.Encode()),
-		Metadata:          metadata,
+		Bucket:              aws.String(s3Bucket),
+		ExpectedBucketOwner: owner,
+		Key:                 aws.String(key),
+		Body:                bytes.NewReader(body),
+		ContentType:         aws.String("application/json"),
+		ContentEncoding:     aws.String("gzip"),
+		ChecksumAlgorithm:   types.ChecksumAlgorithmSha256,
+		Tagging:             aws.String(tags.Encode()),
+		Metadata:            metadata,
 	})
 
 	if err != nil {
