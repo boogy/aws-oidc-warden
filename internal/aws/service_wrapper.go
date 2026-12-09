@@ -23,6 +23,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
+	"golang.org/x/sync/singleflight"
 )
 
 // AwsServiceWrapperInterface allows to test AWS specific code based on the AWS services
@@ -64,6 +65,7 @@ type AwsServiceWrapper struct {
 	callerMu      sync.Mutex
 	callerAccount string
 	callerArn     string
+	callerFlight  singleflight.Group
 
 	partitionMu  sync.Mutex
 	partitionSTS map[string]*sts.Client // AssumeRoleWithWebIdentity clients for partitions other than the hub's
@@ -292,12 +294,30 @@ func (s *AwsServiceWrapper) GetRole(ctx context.Context, input *iam.GetRoleInput
 // GetCallerIdentityInfo returns the hub account and role-session status, cached; failures are not cached.
 func (s *AwsServiceWrapper) GetCallerIdentityInfo(ctx context.Context) (account string, isRoleSession bool, err error) {
 	s.callerMu.Lock()
-	defer s.callerMu.Unlock()
-
-	if s.callerAccount != "" {
-		return s.callerAccount, strings.Contains(s.callerArn, ":assumed-role/"), nil
+	account, arn := s.callerAccount, s.callerArn
+	s.callerMu.Unlock()
+	if account != "" {
+		return account, strings.Contains(arn, ":assumed-role/"), nil
 	}
 
+	ch := s.callerFlight.DoChan("", func() (any, error) {
+		return nil, s.fetchCallerIdentity(context.WithoutCancel(ctx))
+	})
+	select {
+	case <-ctx.Done():
+		return "", false, ctx.Err()
+	case r := <-ch:
+		if r.Err != nil {
+			return "", false, r.Err
+		}
+	}
+	s.callerMu.Lock()
+	account, arn = s.callerAccount, s.callerArn
+	s.callerMu.Unlock()
+	return account, strings.Contains(arn, ":assumed-role/"), nil
+}
+
+func (s *AwsServiceWrapper) fetchCallerIdentity(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, s.defaultTimeout)
 	defer cancel()
 
@@ -308,21 +328,22 @@ func (s *AwsServiceWrapper) GetCallerIdentityInfo(ctx context.Context) (account 
 		}
 	}
 
-	out, ferr := fetch(ctx)
-	if ferr != nil {
-		logevent.Error(ctx, nil, logevent.STSCallerIdentityFailure, "error getting caller identity", slog.String("error", ferr.Error()))
-		return "", false, ferr
+	out, err := fetch(ctx)
+	if err != nil {
+		logevent.Error(ctx, nil, logevent.STSCallerIdentityFailure, "error getting caller identity", slog.String("error", err.Error()))
+		return err
 	}
 	if out.Account == nil || out.Arn == nil {
-		return "", false, fmt.Errorf("sts GetCallerIdentity returned incomplete identity")
+		return fmt.Errorf("sts GetCallerIdentity returned incomplete identity")
 	}
 	if utils.ARNPartition(*out.Arn) == "" {
-		return "", false, fmt.Errorf("sts GetCallerIdentity returned an ARN with no partition")
+		return fmt.Errorf("sts GetCallerIdentity returned an ARN with no partition")
 	}
 
-	s.callerAccount = *out.Account
-	s.callerArn = *out.Arn
-	return s.callerAccount, strings.Contains(s.callerArn, ":assumed-role/"), nil
+	s.callerMu.Lock()
+	s.callerAccount, s.callerArn = *out.Account, *out.Arn
+	s.callerMu.Unlock()
+	return nil
 }
 
 // GetCallerPartition returns the partition of the warden's own (hub) identity.
