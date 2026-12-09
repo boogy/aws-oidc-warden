@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- `log_bucket_owner` pins the audit bucket owner: audit writes fail rather than land in a bucket re-created by another account.
 - **The S3 JWKS cache sent no `ExpectedBucketOwner`, so a deleted cache bucket re-created by another account could plant signing keys.** Optional `cache.s3_bucket_owner` pins every cache call; unset logs `cache.s3_owner_unpinned` (Warn).
 - **Tag-auth role lookups were cached per raw ARN with no cap, so path or case variants of one role grew memory and IAM `GetRole` calls without bound.** The caches key by partition, account and lowercase name, are capped without mass eviction, and concurrent lookups share one IAM call.
 - The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`) or spell `.+` as `..*` or `.*.`, in subjects, conditions and role paths; a config using one now fails to load. Migration: make the prefix required (`x.*`, `a.*`) or list the values, and run `validate` against the config before upgrading.

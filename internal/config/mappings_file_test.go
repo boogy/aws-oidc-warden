@@ -294,6 +294,8 @@ func TestS3BucketOwnerRequired(t *testing.T) {
 			c.MappingsFile, c.S3ConfigBucketOwner = "s3://b/k", "12345"
 		}, "12 digits"},
 		{"local only without owner", func(c *Config) { c.MappingsFile = "/m.yaml" }, ""},
+		{"log_bucket_owner not 12 digits", func(c *Config) { c.LogBucketOwner = "12345" }, "log_bucket_owner must be exactly 12 digits"},
+		{"log_bucket_owner valid", func(c *Config) { c.LogBucketOwner = mapOwner }, ""},
 		{"s3 with valid owner", func(c *Config) { c.MappingsFile, c.S3ConfigBucketOwner = "s3://b/k", mapOwner }, ""},
 		{"uppercase scheme mappings_file", func(c *Config) { c.MappingsFile = "S3://b/k" }, "lowercase s3://"},
 		{"mixed-case scheme fragment", func(c *Config) { c.ConfigFragments = []string{"s3://b/a", "S3://b/k"} }, "config_fragments[1]"},

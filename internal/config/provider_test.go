@@ -793,7 +793,7 @@ func TestProvider_OverlayBaseOnlyKeysWarn(t *testing.T) {
 	}{
 		{
 			name: "differing values warn", base: 64, warn: true,
-			overlay: "max_config_bytes: 1048576\ns3_config_bucket_owner: \"999999999999\"\nsession_policy_bucket_owner: \"999999999999\"\n",
+			overlay: "max_config_bytes: 1048576\ns3_config_bucket_owner: \"999999999999\"\nsession_policy_bucket_owner: \"999999999999\"\nlog_bucket_owner: \"999999999999\"\n",
 		},
 		{name: "invalid negative value warns", base: 64, overlay: "max_config_bytes: -5\n", warn: true},
 		{name: "zero overlay meaning the default differs from a custom base", base: 64, overlay: "max_config_bytes: 0\n", warn: true},
@@ -807,6 +807,7 @@ func TestProvider_OverlayBaseOnlyKeysWarn(t *testing.T) {
 			base.MaxConfigBytes = tt.base
 			base.S3ConfigBucketOwner = "111122223333"
 			base.SessionPolicyBucketOwner = "111122223333"
+			base.LogBucketOwner = "111122223333"
 			require.NoError(t, base.Validate())
 			overlay := func(context.Context) ([]byte, error) { return []byte(tt.overlay), nil }
 			p := NewProvider(base, time.Minute, "yaml", overlay)
@@ -814,6 +815,7 @@ func TestProvider_OverlayBaseOnlyKeysWarn(t *testing.T) {
 			assert.Equal(t, base.MaxConfigBytes, p.Get().MaxConfigBytes)
 			assert.Equal(t, "111122223333", p.Get().S3ConfigBucketOwner)
 			assert.Equal(t, "111122223333", p.Get().SessionPolicyBucketOwner)
+			assert.Equal(t, "111122223333", p.Get().LogBucketOwner)
 			if !tt.warn {
 				assert.NotContains(t, buf.String(), "overlay_base_only_keys_ignored")
 				return
@@ -823,6 +825,7 @@ func TestProvider_OverlayBaseOnlyKeysWarn(t *testing.T) {
 			if strings.Contains(tt.overlay, "owner") {
 				assert.Contains(t, buf.String(), "s3_config_bucket_owner")
 				assert.Contains(t, buf.String(), "session_policy_bucket_owner")
+				assert.Contains(t, buf.String(), "log_bucket_owner")
 			} else {
 				assert.NotContains(t, buf.String(), "s3_config_bucket_owner")
 				assert.NotContains(t, buf.String(), "session_policy_bucket_owner")
