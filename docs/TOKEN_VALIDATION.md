@@ -247,7 +247,7 @@ Validation failures propagate as sentinel errors mapped to HTTP status by the fr
 | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | ---- | ----------------------------- |
 | Empty token, token or `x-amzn-oidc-data` over 16384 bytes, bad role, malformed JSON                                      | `ErrTokenTooLarge`, …         | 400  | `invalid_request`             |
 | Token over `max_token_bytes`, unknown issuer, bad signature, expired, missing claim, audience mismatch                   | `ErrTokenValidationFailed`    | 401  | `token_invalid`               |
-| Issuer discovery or JWKS endpoint unreachable or answering 429/5xx (retryable)                                           | `ErrIssuerKeysUnavailable`    | 503  | `issuer_keys_unavailable`     |
+| Issuer discovery, JWKS or ALB key endpoint unreachable or answering 429/5xx (retryable)                                  | `ErrIssuerKeysUnavailable`    | 503  | `issuer_keys_unavailable`     |
 | Role not permitted / account not allowed                                                                                 | `ErrRoleNotPermitted`         | 403  | `permission_denied`           |
 | Session policy read error                                                                                                | `ErrSessionPolicyAccess`      | 500  | `policy_error`                |
 | AssumeRole refused by AWS (`AccessDenied`)                                                                               | `ErrAssumeRoleDenied`         | 403  | `assume_role_denied`          |

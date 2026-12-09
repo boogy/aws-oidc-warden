@@ -338,6 +338,9 @@ func (r *RequestProcessor) issueAssumeRole(ctx context.Context, o *authzOutcome,
 	}
 
 	rec.setGrant(cfg, requestedRole, sessionName, policyRef, tags, credentials.Expiration)
+	if credentials.AccessKeyId != nil {
+		rec.AccessKeyID = *credentials.AccessKeyId
+	}
 	rec.ProcessingMS = o.elapsed()
 
 	if err := r.finalizeAllow(ctx, log, cfg, rec); err != nil {
