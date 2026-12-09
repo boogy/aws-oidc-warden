@@ -69,6 +69,7 @@ The mode also changes **what the caller sends on the wire** — because it chang
 - Delegated adapters parse the body with `ParseRoleOnlyRequestBody`, which reads **only** `role`. A `token` field sent in the body in `apigw`/`alb` mode is silently ignored.
 - Omitting the `Authorization` header in `apigw` mode makes **API Gateway** reject the request (before this service runs); the bypass guard above only covers the case where API Gateway forwards a request carrying no claims.
 - In `apigw` mode the token's `aud` must satisfy **both** the API Gateway JWT Authorizer's configured audience **and** this service's issuer `audiences` (re-checked here as defense in depth — see [§6](#6-claim-checks)).
+  API Gateway forwards an array `aud` as one space-joined string (`[a b]`), which the warden splits on spaces, so an audience containing a space cannot be told apart from separate audiences. Keep audience values free of spaces; the authorizer's audience check stays authoritative.
 
 ### 2.2 Trust boundary: `lambda:InvokeFunction` is identity impersonation in `apigw` mode
 
