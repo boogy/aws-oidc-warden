@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A flood of new role names no longer starves tag-auth for existing roles: a role read as existing in the last hour refreshes from its own `GetRole` budget.
 - An issuer configured with a trailing `/` fetches discovery from `<issuer>/.well-known/openid-configuration`, not `<issuer>//.well-known/…`, which most providers answer 404.
 - An omitted `durationSeconds` is capped at 1h when the `idp` block was added after startup, instead of failing 503 `idp_signing_unavailable` for a `session_duration` over 1h.
 - A literal `role` ARN with surrounding spaces is trimmed like `role_pattern`, instead of loading but never matching.

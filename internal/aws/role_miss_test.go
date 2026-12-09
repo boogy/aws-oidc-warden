@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"testing"
 	"time"
 
@@ -173,4 +174,25 @@ func TestGetRoleTags_UncachedReadsAreBudgeted(t *testing.T) {
 	_, err = c.GetRoleTags(context.Background(), role(roleReadBurst))
 	require.NotErrorIs(t, err, ErrRoleReadLimited)
 	m.AssertNumberOfCalls(t, "GetRole", roleReadBurst+1)
+}
+
+func TestGetRoleTags_NewNamesCannotStarveKnownRole(t *testing.T) {
+	m := new(MockAwsServiceWrapper)
+	c, clock := newMissConsumer(m)
+	const known = "arn:aws:iam::111111111111:role/known"
+	m.On("GetRole", mock.Anything, mock.MatchedBy(func(in *iam.GetRoleInput) bool { return *in.RoleName == "known" })).
+		Return(&iam.GetRoleOutput{Role: &iamtypes.Role{}}, nil)
+	m.On("GetRole", mock.Anything, mock.Anything).Return(nil, &iamtypes.NoSuchEntityException{Message: new("no")})
+
+	_, err := c.GetRoleTags(context.Background(), known)
+	require.NoError(t, err)
+	*clock = clock.Add(roleTagCacheTTL)
+	for i := range roleReadBurst + 5 {
+		_, _ = c.GetRoleTags(context.Background(), fmt.Sprintf("arn:aws:iam::111111111111:role/flood%d", i))
+	}
+	_, err = c.GetRoleTags(context.Background(), "arn:aws:iam::111111111111:role/flood-next")
+	require.ErrorIs(t, err, ErrRoleReadLimited)
+
+	_, err = c.GetRoleTags(context.Background(), known)
+	require.NoError(t, err, "a role read as existing keeps its own budget")
 }

@@ -53,7 +53,9 @@ type AwsConsumer struct {
 	roleFlight    singleflight.Group     // keyed by roleCacheKey
 	roleTagCache  ttlCache[map[string]string]
 	roleMissCache ttlCache[error]
+	roleKnown     ttlCache[struct{}]
 	roleReadTAT   time.Time // GCRA theoretical arrival time for uncached GetRole calls
+	knownReadTAT  time.Time // same, for roles last read as existing
 }
 
 // cfg returns the live config if a source is wired, else the construction-time Config.
@@ -487,6 +489,8 @@ const (
 	roleMissTTL   = 30 * time.Second
 	maxRoleTags   = 4096
 	maxRoleMisses = 4096
+	// roleKnownTTL bounds how long a role read as existing keeps its own read budget.
+	roleKnownTTL = time.Hour
 	// roleReadBurst and roleReadInterval bound uncached IAM GetRole calls per instance.
 	roleReadBurst    = 20
 	roleReadInterval = 200 * time.Millisecond
@@ -520,7 +524,7 @@ func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[stri
 		if tags, ok, err := a.cachedRoleTags(key); ok {
 			return tags, err
 		}
-		if !a.allowRoleRead() {
+		if !a.allowRoleRead(key) {
 			return nil, ErrRoleReadLimited
 		}
 		return a.readRoleTags(flightCtx, key, roleARN)
@@ -551,19 +555,24 @@ func (a *AwsConsumer) cachedRoleTags(key string) (map[string]string, bool, error
 	return nil, false, nil
 }
 
-// allowRoleRead reports whether an uncached GetRole may start now (GCRA token bucket).
-func (a *AwsConsumer) allowRoleRead() bool {
+// allowRoleRead reports whether an uncached GetRole for key may start now (GCRA token bucket).
+// A role last read as existing has its own bucket, so a flood of new names cannot starve it.
+func (a *AwsConsumer) allowRoleRead(key string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
-	tat := a.roleReadTAT
+	lane := &a.roleReadTAT
+	if _, known := a.roleKnown.get(key, now); known {
+		lane = &a.knownReadTAT
+	}
+	tat := *lane
 	if tat.Before(now) {
 		tat = now
 	}
 	if tat.Sub(now) > (roleReadBurst-1)*roleReadInterval {
 		return false
 	}
-	a.roleReadTAT = tat.Add(roleReadInterval)
+	*lane = tat.Add(roleReadInterval)
 	return true
 }
 
@@ -622,6 +631,7 @@ func (a *AwsConsumer) readRoleTags(ctx context.Context, key, roleARN string) (ma
 	a.mu.Lock()
 	now := a.now()
 	a.roleTagCache.put(key, tags, now.Add(roleTagCacheTTL), now, maxRoleTags)
+	a.roleKnown.put(key, struct{}{}, now.Add(roleKnownTTL), now, maxRoleTags)
 	a.mu.Unlock()
 	return tags, nil
 }
