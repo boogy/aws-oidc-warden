@@ -25,6 +25,10 @@ func classifyError(err error, statusCode *int) (errCode, errMsg string) {
 		errCode = "invalid_request"
 		errMsg = "Invalid request parameters"
 		*statusCode = http.StatusBadRequest
+	case errors.Is(err, ErrIssuerKeysUnavailable):
+		errCode = "issuer_keys_unavailable"
+		errMsg = "Issuer signing keys could not be fetched; try again later"
+		*statusCode = http.StatusServiceUnavailable
 	case errors.Is(err, ErrTokenValidationFailed):
 		errCode = "token_invalid"
 		errMsg = "Token validation failed"

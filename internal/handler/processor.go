@@ -131,7 +131,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	if err != nil {
 		rec.setErrorReason("extract", err)
 		rec.preAuth = true
-		return nil, r.deny(ctx, o, "Claims extraction failed", fmt.Errorf("%w: %w", ErrTokenValidationFailed, err), rec.reasonAttr(cfg.LogClaimValues))
+		return nil, r.deny(ctx, o, "Claims extraction failed", extractFailure(err), rec.reasonAttr(cfg.LogClaimValues))
 	}
 
 	// Stale is gated only after authentication so anonymous callers cannot wait on a refresh or trigger the Error log.
@@ -151,7 +151,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 			if claims, err = r.extractor.Extract(ctx, input); err != nil {
 				rec.setIdentity(cfg, authed)
 				rec.setErrorReason("extract", err)
-				return nil, r.deny(ctx, o, "Claims extraction failed", fmt.Errorf("%w: %w", ErrTokenValidationFailed, err), rec.reasonAttr(cfg.LogClaimValues))
+				return nil, r.deny(ctx, o, "Claims extraction failed", extractFailure(err), rec.reasonAttr(cfg.LogClaimValues))
 			}
 		}
 	}
@@ -453,4 +453,12 @@ func (r *RequestProcessor) readSessionPolicyObject(ctx context.Context, log *slo
 		return nil, "failed to read session policy data", err
 	}
 	return data, "", nil
+}
+
+// extractFailure wraps an extractor error in the handler sentinel that sets its HTTP status.
+func extractFailure(err error) error {
+	if errors.Is(err, validator.ErrJWKSUnavailable) {
+		return fmt.Errorf("%w: %w", ErrIssuerKeysUnavailable, err)
+	}
+	return fmt.Errorf("%w: %w", ErrTokenValidationFailed, err)
 }

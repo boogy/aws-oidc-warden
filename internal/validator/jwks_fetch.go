@@ -181,7 +181,7 @@ func (t *TokenValidator) discoverJWKSURI(ctx context.Context, spec *issuerSpec) 
 	if err != nil {
 		logevent.Error(ctx, nil, logevent.JWKSDiscoveryFailure, "failed to fetch OIDC configuration",
 			issuerAttrs(spec.Issuer, slog.String("error", err.Error()))...)
-		return "", fmt.Errorf("failed to fetch OIDC configuration: %w", err)
+		return "", fmt.Errorf("%w: failed to fetch OIDC configuration: %w", ErrJWKSUnavailable, err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -193,7 +193,7 @@ func (t *TokenValidator) discoverJWKSURI(ctx context.Context, spec *issuerSpec) 
 	if resp.StatusCode != http.StatusOK {
 		logevent.Error(ctx, nil, logevent.JWKSDiscoveryFailure, "received non-200 status code fetching OIDC configuration",
 			issuerAttrs(spec.Issuer, slog.Int("status", resp.StatusCode))...)
-		return "", fmt.Errorf("received non-200 status code when fetching OIDC configuration: %d", resp.StatusCode)
+		return "", upstreamStatusErr(fmt.Errorf("received non-200 status code when fetching OIDC configuration: %d", resp.StatusCode), resp.StatusCode)
 	}
 
 	var discovery struct {
@@ -211,6 +211,14 @@ func (t *TokenValidator) discoverJWKSURI(ctx context.Context, spec *issuerSpec) 
 	return discovery.JwksURI, nil
 }
 
+// upstreamStatusErr marks err as ErrJWKSUnavailable when status is 429 or 5xx.
+func upstreamStatusErr(err error, status int) error {
+	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+		return fmt.Errorf("%w: %w", ErrJWKSUnavailable, err)
+	}
+	return err
+}
+
 // getJWKS fetches and decodes the JWKS document at jwksURI. The returned
 // status code lets callers distinguish a 404 (candidate for one
 // re-discovery retry) from other failures. A zero-key or oversized JWKS is
@@ -225,7 +233,7 @@ func (t *TokenValidator) getJWKS(ctx context.Context, issuer, jwksURI string) (*
 	if err != nil {
 		logevent.Error(ctx, nil, logevent.JWKSFetchFailure, "failed to fetch JWKS",
 			issuerAttrs(issuer, slog.String("error", err.Error()))...)
-		return nil, 0, fmt.Errorf("failed to fetch JWKS: %w", err)
+		return nil, 0, fmt.Errorf("%w: failed to fetch JWKS: %w", ErrJWKSUnavailable, err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -237,7 +245,7 @@ func (t *TokenValidator) getJWKS(ctx context.Context, issuer, jwksURI string) (*
 	if resp.StatusCode != http.StatusOK {
 		logevent.Error(ctx, nil, logevent.JWKSFetchFailure, "received non-200 status code fetching JWKS",
 			issuerAttrs(issuer, slog.Int("status", resp.StatusCode))...)
-		return nil, resp.StatusCode, fmt.Errorf("received non-200 status code when fetching JWKS: %d", resp.StatusCode)
+		return nil, resp.StatusCode, upstreamStatusErr(fmt.Errorf("received non-200 status code when fetching JWKS: %d", resp.StatusCode), resp.StatusCode)
 	}
 
 	var jwks types.JWKS
