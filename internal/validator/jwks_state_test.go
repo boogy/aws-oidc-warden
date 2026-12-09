@@ -3,6 +3,7 @@ package validator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -268,4 +269,37 @@ func TestFetchJWKS_UnchangedWriteStillRepopulatesAnEvictedCache(t *testing.T) {
 	_, err = v.fetchJWKS(ctx, spec, true)
 	require.NoError(t, err)
 	assert.Equal(t, before+1, cc.sets.Load(), "an entry no longer cached is written even if the hash matches")
+}
+
+func TestFetchJWKS_UpstreamFailureIsJWKSUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		status      int
+		unavailable bool
+	}{
+		{http.StatusInternalServerError, true},
+		{http.StatusServiceUnavailable, true},
+		{http.StatusTooManyRequests, true},
+		{http.StatusNotFound, false},
+		{http.StatusForbidden, false},
+	} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+			srv := newJWKSTestServer(t)
+			srv.set(tc.status, "")
+			v, _ := clockValidator(cache.NewMemoryCache())
+			spec := newIssuerSpec(&config.IssuerConfig{Issuer: srv.URL})
+			for _, label := range []string{"fetch", "memoized"} {
+				_, err := v.fetchJWKS(context.Background(), spec, false)
+				require.Error(t, err, label)
+				assert.Equal(t, tc.unavailable, errors.Is(err, ErrJWKSUnavailable), label)
+			}
+		})
+	}
+}
+
+func TestFetchJWKS_UnreachableIssuerIsJWKSUnavailable(t *testing.T) {
+	srv := newJWKSTestServer(t)
+	srv.Close()
+	v, _ := clockValidator(cache.NewMemoryCache())
+	_, err := v.fetchJWKS(context.Background(), newIssuerSpec(&config.IssuerConfig{Issuer: srv.URL}), false)
+	require.ErrorIs(t, err, ErrJWKSUnavailable)
 }
