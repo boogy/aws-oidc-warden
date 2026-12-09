@@ -361,7 +361,7 @@ func (a *ALBExtractor) downloadPublicKey(ctx context.Context, keyURL, region, ki
 	}
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: ALB key endpoint: %w", ErrJWKSUnavailable, err)
 	}
 	defer func() {
 		if cerr := resp.Body.Close(); cerr != nil {
@@ -374,7 +374,7 @@ func (a *ALBExtractor) downloadPublicKey(ctx context.Context, keyURL, region, ki
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden {
 			return nil, fmt.Errorf("%w: HTTP %d for kid %q", errALBKeyNotServed, resp.StatusCode, kid)
 		}
-		return nil, fmt.Errorf("ALB key endpoint returned HTTP %d for kid %q", resp.StatusCode, kid)
+		return nil, upstreamStatusErr(fmt.Errorf("ALB key endpoint returned HTTP %d for kid %q", resp.StatusCode, kid), resp.StatusCode)
 	}
 
 	pemBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
