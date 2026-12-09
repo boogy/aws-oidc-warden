@@ -499,7 +499,7 @@ The Lambda execution role requires the following IAM permissions:
     },
     {
       "Effect": "Allow",
-      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"],
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem"],
       "Resource": ["arn:aws:dynamodb:*:*:table/aws-oidc-warden-cache"]
     },
     {
