@@ -27,4 +27,4 @@ All backends honor `cache.ttl` and `cache.max_local_size`. The DynamoDB and S3 b
 - Item size is capped at `Defaults.MaxItemSize` (512KB) on both read and write paths (DynamoDB writes at 400KB, the service's hard limit).
 - The AWS clients are mocked in tests via the `dynamoDBAPI`/`s3API` interfaces.
 
-IAM: DynamoDB backend needs GetItem/PutItem/DeleteItem; S3 backend needs GetObject/PutObject/DeleteObject/ListBucket.
+IAM: DynamoDB backend needs GetItem/PutItem; S3 backend needs GetObject/PutObject/DeleteObject/ListBucket.
