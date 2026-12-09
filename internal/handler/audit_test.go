@@ -207,6 +207,7 @@ func TestAudit_AllowRecord_HasRequiredFields(t *testing.T) {
 	assert.Equal(t, "arn:aws:iam::123456789012:role/MyRole", rec["grantedRole"])
 	assert.Equal(t, "123456789012", rec["accountId"])
 	assert.Equal(t, "explicit", rec["matchedVia"])
+	assert.Equal(t, "AKID", rec["accessKeyId"])
 	assert.NotNil(t, rec["expiry"])
 	assert.Contains(t, rec, "processingMs")
 }
