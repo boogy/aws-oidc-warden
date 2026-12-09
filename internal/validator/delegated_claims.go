@@ -9,35 +9,21 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// claimBounds carries the time-bound knobs Validate applies in self mode
-// (jwt_leeway/max_token_lifetime/max_token_age) so checkAndNormalizeClaims
-// can apply the identical bounds to claims arriving via a different trust
-// path (apigw/alb).
+// claimBounds is jwt_leeway, max_token_lifetime and max_token_age, applied identically in every mode.
 type claimBounds struct {
 	leeway      time.Duration
 	maxLifetime time.Duration
 	maxAge      time.Duration
 }
 
-// checkAndNormalizeClaims is the single claim-check-and-normalize path shared
-// by self mode (via Validate) and both delegated extractors (apigw/alb):
-// self-mode Validate()'s steps 6-10 against already-trusted raw claims — sub
-// non-empty, iat/exp/nbf within leeway, the optional lifetime/age caps,
-// audience ANY-match, required_claims, then normalizeClaims. Delegated modes
-// differ from self mode only in how raw got here (trusting an upstream
-// signature verifier instead of verifying one locally); everything after that
-// point runs through this one function so it cannot silently drift weaker.
-//
-// now is passed in (rather than read from time.Now) so callers — including
-// tests — control the clock explicitly.
+// checkAndNormalizeClaims is the one claim check shared by self, apigw and alb modes, so no mode drifts weaker.
 func checkAndNormalizeClaims(raw jwt.MapClaims, spec *issuerSpec, b claimBounds, now time.Time) (*types.Claims, error) {
 	sub, err := raw.GetSubject()
 	if err != nil || sub == "" {
 		return nil, fmt.Errorf("%w: sub", ErrMissingRequiredClaim)
 	}
 
-	// iat required (WithIssuedAt() alone does not make it mandatory) and not
-	// in the future beyond leeway.
+	// WithIssuedAt() alone does not make iat mandatory.
 	iat, err := raw.GetIssuedAt()
 	if err != nil || iat == nil {
 		return nil, fmt.Errorf("%w: iat", ErrMissingRequiredClaim)
@@ -78,8 +64,7 @@ func checkAndNormalizeClaims(raw jwt.MapClaims, spec *issuerSpec, b claimBounds,
 		return nil, fmt.Errorf("%w: got %v, want one of %v", ErrInvalidAudience, tokenAudience, spec.Audiences)
 	}
 
-	// A JSON null is treated as absent — presence alone must not satisfy a
-	// required claim.
+	// A JSON null is absent: presence alone must not satisfy a required claim.
 	for _, name := range spec.RequiredClaims {
 		v, present := raw[name]
 		if !present || v == nil {
@@ -93,13 +78,7 @@ func checkAndNormalizeClaims(raw jwt.MapClaims, spec *issuerSpec, b claimBounds,
 	return normalizeClaims(raw, spec.Provider, spec.ClaimMappings)
 }
 
-// resolveDelegatedSpec returns the sole configured issuer's spec plus the
-// live time bounds for a delegated mode. Fails closed if the config is not
-// exactly one issuer.
-//
-// Used by alb mode only: an ALB has exactly one OIDC IdP, so a multi-issuer
-// config is genuinely ambiguous there. apigw mode resolves per request via
-// resolveIssuerSpec instead, since each route's JWT authorizer pins its own issuer.
+// resolveDelegatedSpec returns alb mode's sole issuer spec and live bounds; any other issuer count fails closed.
 func resolveDelegatedSpec(cfg *config.Config) (*issuerSpec, claimBounds, error) {
 	if len(cfg.Issuers) != 1 {
 		return nil, claimBounds{}, fmt.Errorf("delegated jwt_validation mode requires exactly one configured issuer, got %d", len(cfg.Issuers))
@@ -107,13 +86,7 @@ func resolveDelegatedSpec(cfg *config.Config) (*issuerSpec, claimBounds, error) 
 	return newIssuerSpec(&cfg.Issuers[0]), boundsFrom(cfg), nil
 }
 
-// resolveIssuerSpec returns the spec for the exact issuer iss, plus the live
-// time bounds. Exact match only, mirroring buildSnapshot's registry keying.
-// An issuer with no config entry is denied with ErrUnknownIssuer rather than
-// falling back to any other issuer's spec.
-//
-// A linear scan is deliberate: issuer counts are single digits (API Gateway
-// allows at most 10 authorizers per HTTP API), cheaper than building a map per request.
+// resolveIssuerSpec returns the spec for exactly iss and live bounds; an unconfigured iss is ErrUnknownIssuer.
 func resolveIssuerSpec(cfg *config.Config, iss string) (*issuerSpec, claimBounds, error) {
 	for i := range cfg.Issuers {
 		if cfg.Issuers[i].Issuer == iss {
@@ -123,8 +96,7 @@ func resolveIssuerSpec(cfg *config.Config, iss string) (*issuerSpec, claimBounds
 	return nil, claimBounds{}, fmt.Errorf("%w: %q", ErrUnknownIssuer, iss)
 }
 
-// boundsFrom reads the time-bound knobs live from cfg, so a hot-reloaded
-// jwt_leeway/max_token_lifetime/max_token_age applies without a restart.
+// boundsFrom reads the time-bound knobs from the live config.
 func boundsFrom(cfg *config.Config) claimBounds {
 	return claimBounds{
 		leeway:      cfg.LeewayOrDefault(),

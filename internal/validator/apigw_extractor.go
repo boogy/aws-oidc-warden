@@ -12,22 +12,17 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// APIGWExtractor reads pre-validated claims from the API Gateway HTTP API v2
-// JWT Authorizer context. Signature trust is delegated upstream; every other
-// check self mode runs still applies. Empty AuthorizerClaims is rejected:
-// a direct Lambda invoke must not bypass the authorizer.
+// APIGWExtractor reads claims an API Gateway JWT authorizer verified; empty claims (a direct invoke) are rejected.
 type APIGWExtractor struct {
 	provider *config.Provider
 }
 
 // NewAPIGWExtractor creates an APIGWExtractor over the configured issuers.
-// The provider is read per Extract call, so hot reloads apply without restart.
 func NewAPIGWExtractor(provider *config.Provider) *APIGWExtractor {
 	return &APIGWExtractor{provider: provider}
 }
 
-// Extract maps the API Gateway authorizer claims to types.Claims, re-validating
-// issuer and all of self mode's claim checks for defense in depth.
+// Extract maps the authorizer claims to types.Claims, re-running issuer and self mode's claim checks.
 func (a *APIGWExtractor) Extract(_ context.Context, input ExtractionInput) (*types.Claims, error) {
 	if len(input.AuthorizerClaims) == 0 {
 		return nil, fmt.Errorf("no authorizer claims present: request may have bypassed API Gateway JWT Authorizer")
@@ -40,8 +35,7 @@ func (a *APIGWExtractor) Extract(_ context.Context, input ExtractionInput) (*typ
 
 	cfg := input.configOr(a.provider)
 
-	// iss is upstream-verified, not self-asserted. An unconfigured iss denies
-	// outright and is never resolved to another issuer's spec.
+	// An unconfigured iss denies; it never resolves to another issuer's spec.
 	iss, err := raw.GetIssuer()
 	if err != nil || iss == "" {
 		return nil, fmt.Errorf("%w: missing or invalid iss claim", ErrUnknownIssuer)
@@ -74,13 +68,10 @@ func splitAuthorizerAudience(claims *types.Claims) {
 	claims.Audience = jwt.ClaimStrings(split)
 }
 
-// numericClaimKeys need float64: MapClaims.GetExpirationTime and friends
-// never parse a raw string.
+// numericClaimKeys need float64: MapClaims time getters never parse a string.
 var numericClaimKeys = map[string]bool{"exp": true, "iat": true, "nbf": true}
 
-// opaqueExemptClaimKeys are never wrapped in types.OpaqueClaim: aud is decoded
-// by parseAuthorizerAudience, exp/iat/nbf are numeric, and iss must stay a
-// plain string for GetIssuer-based routing.
+// opaqueExemptClaimKeys are never wrapped in types.OpaqueClaim; iss must stay a string for routing.
 var opaqueExemptClaimKeys = map[string]bool{"aud": true, "exp": true, "iat": true, "nbf": true, "iss": true}
 
 // looksStringified reports whether v is Go's %v rendering of an array or object.
@@ -91,10 +82,7 @@ func looksStringified(v string) bool {
 	return strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]")
 }
 
-// mapClaimsFromStrings converts the authorizer's map[string]string claims into
-// a jwt.MapClaims. A value rendered from an array or object is wrapped in
-// types.OpaqueClaim so a none_of veto fires on it instead of failing open;
-// sub is eligible too, and a wrapped sub then fails closed in stringClaim.
+// mapClaimsFromStrings wraps array/object values in types.OpaqueClaim so a none_of veto fires instead of failing open.
 func mapClaimsFromStrings(raw map[string]string) (jwt.MapClaims, error) {
 	mc := make(jwt.MapClaims, len(raw))
 	for k, v := range raw {

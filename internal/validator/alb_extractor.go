@@ -185,8 +185,7 @@ type ALBExtractor struct {
 // ALBOption configures ALBExtractor (functional option pattern).
 type ALBOption func(*ALBExtractor)
 
-// WithALBKeyEndpoint overrides the public key URL format (for testing).
-// The format string receives one %s: the kid.
+// WithALBKeyEndpoint overrides the public key URL format, one %s for the kid (for testing).
 func WithALBKeyEndpoint(fmtURL string) ALBOption {
 	return func(a *ALBExtractor) { a.keyEndpointFmt = fmtURL }
 }
@@ -210,8 +209,7 @@ func NewALBExtractor(provider *config.Provider, opts ...ALBOption) *ALBExtractor
 	return a
 }
 
-// isValidALBKid rejects kid values that could manipulate the key endpoint URL.
-// Only ASCII alphanumeric, hyphen, and underscore are permitted (max 128 chars).
+// isValidALBKid accepts only ASCII alphanumerics, '-' and '_', up to 128 chars.
 func isValidALBKid(kid string) bool {
 	if len(kid) == 0 || len(kid) > 128 {
 		return false
@@ -236,8 +234,7 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 	}
 
 	kid, _ := unverified.Header["kid"].(string)
-	// Validate kid before using it in a URL — prevents SSRF via path
-	// traversal or URL injection in the key endpoint format string.
+	// Must precede building the key URL from kid.
 	if !isValidALBKid(kid) {
 		return nil, fmt.Errorf("ALB JWT kid contains invalid characters: %q", kid)
 	}
