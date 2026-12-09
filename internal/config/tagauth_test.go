@@ -58,7 +58,9 @@ func TestTagAuth_Authorize(t *testing.T) {
 		{"miscased dimension -> deny", map[string]string{"aow/repo": "acme/api", "aow/Branch": "main"}, false},
 		{"misspelled dimension -> deny", map[string]string{"aow/repo": "acme/api", "aow/brnach": "main"}, false},
 		{"bare prefix key -> deny", map[string]string{"aow/repo": "acme/api", "aow/": "x"}, false},
-		{"other-case prefix ignored", map[string]string{"aow/repo": "acme/api", "AOW/Branch": "dev"}, true},
+		{"other-case prefix -> deny", map[string]string{"aow/repo": "acme/api", "AOW/branch": "dev"}, false},
+		{"other-case prefix of a valid key -> deny", map[string]string{"aow/repo": "acme/api", "Aow/Branch": "dev"}, false},
+		{"unrelated tag sharing a shorter prefix ignored", map[string]string{"aow/repo": "acme/api", "AO": "x"}, true},
 		{"empty tags -> deny", map[string]string{}, false},
 		// 3.0.0: aow/environment checks the deployment-environment claim, the
 		// same claim conditions.environment checks; the runner type moved to
