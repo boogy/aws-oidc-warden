@@ -18,7 +18,7 @@ import (
 )
 
 func FuzzIsUniversalIsSound(f *testing.F) {
-	for _, p := range []string{".*", ".+", "(?s).*", `[\s\S]*`, "(.*)", "^.*$", "a|.*", "a*", "[^\n]*", `\C*`, "(?i).*x", "x?.*", ".*|"} {
+	for _, p := range []string{".*", ".+", "(?s).*", `[\s\S]*`, "(.*)", "^.*$", "a|.*", "a*", "[^\n]*", `\C*`, "(?i).*x", "x?.*", ".*|", "..*", ".*.", ".^.*"} {
 		f.Add(p, "abc")
 	}
 	f.Fuzz(func(t *testing.T, pattern, s string) {

@@ -381,7 +381,7 @@ func isUniversal(re *syntax.Regexp) bool {
 	case syntax.OpAlternate:
 		return slices.ContainsFunc(re.Sub, isUniversal)
 	case syntax.OpConcat:
-		universal, ended := false, false
+		universal, ended, strict, fixed := false, false, false, 0
 		for _, sub := range re.Sub {
 			switch {
 			case isUniversal(sub):
@@ -389,17 +389,24 @@ func isUniversal(re *syntax.Regexp) bool {
 					return false
 				}
 				universal = true
+				strict = strict || !isNullable(sub)
 			case sub.Op == syntax.OpBeginLine || sub.Op == syntax.OpBeginText:
-				if universal {
+				if universal || fixed > 0 {
 					return false
 				}
 			case sub.Op == syntax.OpEndLine || sub.Op == syntax.OpEndText:
 				ended = true
+			case isAnyChar(sub):
+				if ended {
+					return false
+				}
+				fixed++
 			case !isNullable(sub):
 				return false
 			}
 		}
-		return universal
+		// One any-char beside a nullable universal is `.+`; more needs 2+ chars, like `.{2,}`.
+		return universal && (fixed == 0 || fixed == 1 && !strict)
 	}
 	return false
 }
