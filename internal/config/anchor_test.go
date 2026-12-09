@@ -71,7 +71,7 @@ var universalPatterns = []string{
 var specificPatterns = []string{
 	`repo:org/.*`, `.*@x\.com`, `[^@]*`, `.{2,}`, `.`, `.?`, `a*`, `a|b`, `x.*|y.*`, `.*x`,
 	`(?i)acme/.*`, `[a-z]*`, `.{0,5}`, `.*/shared-lib`, `^acme$`, `\d+`,
-	`x?.+y`, `a*b.*`, `..+`, `[^/]..*`, `.{1,}.`, `.^.*`,
+	`x?.+y`, `a*b.*`, `..+`, `[^/]..*`, `.{1,}.`, `.^.*`, `.+.+`, `.+.*.+`,
 }
 
 func TestIsUniversalAST(t *testing.T) {
