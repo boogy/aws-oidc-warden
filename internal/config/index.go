@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// issuerIndex buckets an issuer's RoleMappings by subject specificity so lookups skip provable non-matches.
-// Owner and any candidates are re-verified; bucket soundness is classifySubject's job.
+// issuerIndex buckets an issuer's RoleMappings by subject specificity; candidates are re-verified, bucket soundness is classifySubject's job.
 type issuerIndex struct {
 	exact   map[string][]*RoleMapping // subject pattern is a literal, whole string
 	byOwner map[string][]*RoleMapping // subject pattern's first "owner/" segment is literal
@@ -16,9 +15,7 @@ type issuerIndex struct {
 // authzIndex is the per-issuer index built by buildAuthzIndex.
 type authzIndex map[string]*issuerIndex
 
-// buildAuthzIndex classifies every mapping's Subject pattern and buckets it
-// under its resolved Issuer. Order within each bucket is declaration order
-// (RoleMapping.order), for first-match-wins callers.
+// buildAuthzIndex buckets each mapping under its resolved Issuer by subject class, in declaration order for first-match-wins.
 func buildAuthzIndex(mappings []*RoleMapping) authzIndex {
 	idx := make(authzIndex)
 
@@ -74,8 +71,7 @@ func classifySubject(pattern string) (key string, class subjectClass) {
 	return "", subjectAny
 }
 
-// ownerOf returns the "owner" segment of subject (everything before the first
-// '/'), or subject itself if there is no '/'.
+// ownerOf returns subject up to the first '/', or subject itself if none.
 func ownerOf(subject string) string {
 	if before, _, ok := strings.Cut(subject, "/"); ok {
 		return before

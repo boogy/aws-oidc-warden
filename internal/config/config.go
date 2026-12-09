@@ -1441,9 +1441,7 @@ type FragmentChecksum struct {
 	Checksum string `mapstructure:"checksum" json:"checksum"`
 }
 
-// fragmentChecksum returns the pinned integrity value for uri, if one is
-// configured. The list is at most a handful of entries — one per fragment —
-// so a scan costs less than the map it replaced.
+// fragmentChecksum returns the pinned integrity value for uri, if configured.
 func (c *Config) fragmentChecksum(uri string) (string, bool) {
 	for _, p := range c.ConfigFragmentChecksums {
 		if p.URI == uri {
@@ -1560,9 +1558,7 @@ func (c *Config) validateMappingsSplit() error {
 	return nil
 }
 
-// validateFragmentChecksums rejects malformed or inert pins: a pin naming a
-// URI absent from config_fragments would look integrity-checked while
-// nothing is ever verified against it — fail at boot instead.
+// validateFragmentChecksums rejects malformed pins and pins naming a URI no fragment uses (inert).
 func (c *Config) validateFragmentChecksums() error {
 	seen := make(map[string]bool, len(c.ConfigFragmentChecksums))
 	for i, p := range c.ConfigFragmentChecksums {

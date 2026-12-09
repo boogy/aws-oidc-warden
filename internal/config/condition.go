@@ -15,14 +15,9 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
-// This file is the condition engine: shape, clone/compile at Validate() time,
-// and evaluation against a request's raw verified claims.
+// Condition engine: shape, clone/compile at Validate() time, and claim evaluation.
 
-// Condition defines claim predicates that must be met for a role to be
-// assumed. Every key other than the three reserved boolean groups names a raw
-// verified claim; its value is one regex pattern or a list OR'd together. The
-// named fields below are discoverability sugar for common GitHub claims and
-// compile identically to an entry in Claims.
+// Condition holds claim predicates that must all hold for a role to be assumed; non-reserved keys name raw verified claims.
 type Condition struct {
 	Ref               Patterns `mapstructure:"ref"                json:"ref,omitempty"`                // Patterns against the 'ref' claim (e.g., "refs/heads/main", "refs/tags/v.*")
 	RefType           Patterns `mapstructure:"ref_type"           json:"ref_type,omitempty"`           // Patterns against 'ref_type' (e.g., "branch", "tag")
@@ -32,29 +27,22 @@ type Condition struct {
 	RunnerEnvironment Patterns `mapstructure:"runner_environment" json:"runner_environment,omitempty"` // Patterns against 'runner_environment' ("github-hosted", "self-hosted")
 	Environment       Patterns `mapstructure:"environment"        json:"environment,omitempty"`        // Patterns against 'environment' (the deployment environment a job declares)
 
-	// Boolean groups; AND'd with the flat fields above and each other on the
-	// same node, so the top level is an implicit AND. Reserved under
-	// `conditions:` — a claim literally named one of these is reachable under
-	// `claims:` instead. Nesting makes this functionally complete, hence no
-	// `not`/`xor`.
+	// Boolean groups, AND'd with the flat fields; reserved under `conditions:` (use `claims:` for a claim with that name).
 	AllOf  []*Condition `mapstructure:"all_of"  json:"all_of,omitempty"`  // every member must be satisfied
 	AnyOf  []*Condition `mapstructure:"any_of"  json:"any_of,omitempty"`  // at least one member must be satisfied
 	NoneOf []*Condition `mapstructure:"none_of" json:"none_of,omitempty"` // no member may be satisfied
 
-	// ExplicitClaims: entries under the reserved `claims:` key, for a claim
-	// whose name collides with a reserved key (all_of/any_of/none_of/claims).
+	// ExplicitClaims: entries under `claims:`, for claim names colliding with reserved keys.
 	ExplicitClaims map[string]Patterns `mapstructure:"claims" json:"explicit_claims,omitempty"`
 
-	// Claims holds every claimName->patterns entry not covered by a named
-	// field above, keyed by the raw verified claim name (mapstructure remain).
+	// Claims: claimName->patterns entries not covered by a named field (mapstructure remain).
 	Claims map[string]Patterns `mapstructure:",remain" json:"claims,omitempty"`
 
 	// Cached compiled patterns (not serialized): one entry per claim, AND'd.
 	compiled []compiledCondition `mapstructure:"-" json:"-"`
 }
 
-// compiledCondition is one claim's compiled predicate: the anchored patterns
-// are OR'd with each other, and every compiledCondition on a node is AND'd.
+// compiledCondition is one claim's compiled predicate: patterns OR'd, predicates on a node AND'd.
 type compiledCondition struct {
 	claim    string
 	patterns []*matcher
@@ -142,8 +130,7 @@ type namedPatterns struct {
 	patterns Patterns
 }
 
-// namedClaimPatterns returns the shorthand condition keys in compile order.
-// The order is fixed so error reporting is reproducible across runs.
+// namedClaimPatterns returns the shorthand condition keys in a fixed compile order.
 func (c *Condition) namedClaimPatterns() []namedPatterns {
 	return []namedPatterns{
 		{"ref", c.Ref},
@@ -156,11 +143,7 @@ func (c *Condition) namedClaimPatterns() []namedPatterns {
 	}
 }
 
-// compileConditionAt compiles one node and recurses into its groups. path is
-// this node's location (e.g. "conditions.any_of[1].all_of[0]"), used in error
-// messages. depth is 1 for the top-level node; budget counts nodes compiled
-// so far across the whole tree. Every field compiles through the same
-// anchored-regex mechanism as a generic claim entry.
+// compileConditionAt compiles one node and recurses into its groups; path locates it in errors, budget counts nodes tree-wide.
 func compileConditionAt(cond *Condition, path string, depth int, budget *int, rc regexCache) error {
 	if cond == nil {
 		return nil
@@ -203,9 +186,7 @@ func compileConditionAt(cond *Condition, path string, depth int, budget *int, rc
 		}
 	}
 
-	// Sorted iteration: reproducible error reporting across runs. A map key
-	// with a nil value (`repository:` with nothing after it) is checked here,
-	// where presence is observable — add() treats nil as "not written".
+	// Sorted for reproducible errors; a nil-valued key is checked here because add() treats nil as unwritten.
 	for _, claim := range utils.SortedKeys(cond.Claims) {
 		if cond.Claims[claim] == nil {
 			return errNoPatternForKey(path, claim)
@@ -233,32 +214,19 @@ func compileConditionAt(cond *Condition, path string, depth int, budget *int, rc
 		return err
 	}
 
-	// A top-level node that gates nothing would authorize unconditionally;
-	// checked on the aggregate since a field written with no value decodes
-	// the same as one never written.
+	// A top-level node gating nothing would authorize unconditionally; check the aggregate.
 	if depth == 1 && conditionIsEmpty(cond) {
 		return fmt.Errorf("%s: declares no predicate, so it would authorize every request that reaches it; remove the `conditions` key if the mapping is meant to be unconditional, or give the key you wrote a pattern", path)
 	}
 	return nil
 }
 
-// errNoPatternForKey reports a condition key written with no value: distinct
-// from `repository: []` ("match nothing"), but both compile to no predicate.
+// errNoPatternForKey reports a condition key written with no value.
 func errNoPatternForKey(path, key string) error {
 	return fmt.Errorf("%s: %q has no value; a condition key with no pattern gates nothing — give it a pattern or remove the key", path, key)
 }
 
-// compileGroup compiles one boolean group's members and rejects the two shapes
-// that would defeat the gate they appear in:
-//
-//   - an empty list (`any_of: []`) — vacuously false for any_of, vacuously true
-//     for all_of/none_of, and in neither case what the operator meant;
-//   - a member that declares no predicate (`- {}` or a null entry) — always
-//     true, so a single one makes an any_of always pass and a none_of always
-//     fail.
-//
-// compileConditionAt applies the same no-predicate check to the top-level node
-// once its groups are compiled, so `conditions: {}` is rejected too.
+// compileGroup compiles a group's members, rejecting an empty list and members that declare no predicate.
 func compileGroup(name string, nodes []*Condition, path string, depth int, budget *int, rc regexCache) error {
 	if nodes == nil {
 		return nil
@@ -281,10 +249,7 @@ func compileGroup(name string, nodes []*Condition, path string, depth int, budge
 	return nil
 }
 
-// conditionIsEmpty reports whether c gates nothing at all. Called AFTER the
-// node is compiled, so it reads the compiled form: an absent key is not a
-// predicate, and an empty pattern list never compiles (compileConditionAt
-// rejects it).
+// conditionIsEmpty reports whether the compiled c gates nothing.
 func conditionIsEmpty(c *Condition) bool {
 	return len(c.compiled) == 0 &&
 		len(c.AllOf) == 0 &&
@@ -292,18 +257,7 @@ func conditionIsEmpty(c *Condition) bool {
 		len(c.NoneOf) == 0
 }
 
-// cloneCondition returns a DEEP copy of c with fresh, unshared compiled state.
-// The input pattern lists and the Claims map are copied, every nested group
-// member is itself cloned, and the derived compiled field is reset to nil so
-// compileCondition rebuilds it into freshly allocated memory rather than
-// reslicing a backing array another snapshot may be reading.
-// Returns nil for a nil input (a mapping with no conditions).
-//
-// The recursion is load-bearing, not tidiness: a shallow copy would leave every
-// nested node shared across snapshots, and compileConditionAt mutates each node
-// in place. A concurrent reader could then observe a nested node's compiled
-// list transiently empty — and an empty node is TRUE, so the whole gate would
-// silently pass. See TestHotReloadNestedConditionRace.
+// cloneCondition returns a deep copy of c with fresh compiled state, nil for nil; deep is load-bearing, see TestHotReloadNestedConditionRace.
 func cloneCondition(c *Condition) *Condition {
 	if c == nil {
 		return nil
@@ -325,10 +279,7 @@ func cloneCondition(c *Condition) *Condition {
 	return &nc
 }
 
-// cloneConditions deep-copies one group's members. It preserves the nil vs
-// empty-slice distinction: nil means the key was absent (no gate), an empty
-// non-nil slice means the operator wrote `any_of: []`, which compileGroup
-// rejects.
+// cloneConditions deep-copies a group's members, preserving nil (absent) vs empty (`any_of: []`, rejected).
 func cloneConditions(in []*Condition) []*Condition {
 	if in == nil {
 		return nil
@@ -340,8 +291,7 @@ func cloneConditions(in []*Condition) []*Condition {
 	return out
 }
 
-// cloneClaimMap deep-copies one claimName->patterns map, preserving the nil vs
-// empty-map distinction so a cloned snapshot decodes and compiles identically.
+// cloneClaimMap deep-copies a claim map, preserving nil vs empty.
 func cloneClaimMap(in map[string]Patterns) map[string]Patterns {
 	if in == nil {
 		return nil
@@ -353,9 +303,7 @@ func cloneClaimMap(in map[string]Patterns) map[string]Patterns {
 	return out
 }
 
-// clonePatterns copies one claim's pattern list, preserving the nil vs
-// empty-slice distinction (nil means the key was absent; an empty non-nil
-// slice means the operator wrote `ref: []`, which compileConditionAt rejects).
+// clonePatterns copies a pattern list, preserving nil (absent) vs empty slice.
 func clonePatterns(in Patterns) Patterns {
 	if in == nil {
 		return nil
@@ -451,9 +399,7 @@ func isAnyChar(re *syntax.Regexp) bool {
 	return false
 }
 
-// compileAnchoredCondition compiles pattern as an auto-anchored regex,
-// rejecting empty patterns and bare wildcards that would match anything
-// (security conditions must be specific, never `.*`).
+// compileAnchoredCondition compiles pattern as an auto-anchored regex, rejecting empty and match-anything patterns.
 func compileAnchoredCondition(pattern string, rc regexCache) (*matcher, error) {
 	if pattern == "" {
 		return nil, errors.New("pattern must not be empty")
@@ -483,54 +429,18 @@ func valueMatches(v any, pattern *matcher) bool {
 	}
 }
 
-// foldedClaim is one entry of the case-folded claim index: the value, plus how
-// many raw claims fold to that name. n > 1 is a collision, and a collision
-// denies — see claimResolver.
+// foldedClaim is a case-folded index entry: the value and how many raw claims fold to the name (n > 1 denies).
 type foldedClaim struct {
 	value any
 	n     int
 }
 
-// claimResolver resolves a compiled condition key to the token's claim value.
-//
-// It exists because the config loader cannot preserve the case an operator
-// wrote. Viper lowercases every key it reads, from the main file, from
-// MergeBytes, and from every fragment, so `isContractor:` reaches the compiler
-// as `iscontractor` no matter how it was spelled. A plain map lookup against
-// the raw claims would then miss the claim entirely — and a leaf that resolves
-// to "no value" is not merely a denial: under none_of it is a veto that can
-// never fire, which authorizes exactly what the config was written to refuse.
-// GitHub never exposed this because every GitHub Actions claim is already
-// lowercase; any issuer that mints camelCase claims does.
-//
-// Resolution is collision-first, then exact, then case-folded:
-//   - if two or more raw claims fold to the key, the lookup is ambiguous and
-//     the whole evaluation denies. This is checked BEFORE the exact match,
-//     which is the whole point: the key reaching this code is already
-//     lower-cased, so `iscontractor` may be what the operator wrote or may be
-//     what `isContractor` was folded into. When a token carries both spellings
-//     there is no way to tell which claim the config meant, and preferring the
-//     exact one silently picks a claim the operator may never have named. That
-//     is not academic — with `none_of` it disarms the veto, so a token that
-//     adds a lower-case twin of the vetoed claim is authorized outright.
-//   - otherwise a claim whose name matches the key exactly wins;
-//   - otherwise the single claim that folds to the key is used.
-//
-// The original case is unrecoverable by the time the compiler sees the key, so
-// guessing between two candidates is the one thing a gate must not do.
-//
-// Cost: the folded index is built at most once per authorization call, and not
-// at all unless some raw claim name actually carries an upper-case letter. A
-// token whose claim names are all lower-case — every GitHub Actions token —
-// takes a scan that allocates nothing and then the same single map access it
-// always made.
+// claimResolver resolves a condition key (lower-cased by viper) to a claim value: fold collision denies, then exact match, then case-folded.
 type claimResolver struct {
 	raw    map[string]any
 	folded map[string]foldedClaim // nil unless some claim name is mixed-case
 	built  bool                   // folded has been computed (it may stay nil)
-	// ambiguous records that some lookup during this evaluation hit a name two
-	// differently-cased claims fold to. It is sticky for the whole walk: see
-	// satisfiesConditions for why it cannot be handled at the leaf.
+	// ambiguous is sticky for the whole walk; see satisfiesConditions.
 	ambiguous bool
 }
 
@@ -538,17 +448,13 @@ func newClaimResolver(claims map[string]any) claimResolver {
 	return claimResolver{raw: claims}
 }
 
-// lookup returns the value for claim name, or nil when no claim resolves to it.
-// A name two differently-cased claims fold to sets r.ambiguous, which denies
-// the whole evaluation once the walk finishes.
+// lookup returns the value for name or nil; a fold collision sets r.ambiguous, denying the evaluation.
 func (r *claimResolver) lookup(name string) any {
 	if !r.built {
 		r.buildFolded()
 	}
 	if r.folded != nil {
-		// Collision check first, and deliberately not skipped when the exact
-		// lookup below would succeed: an exact hit alongside a differently
-		// cased twin is still two candidate claims for one folded key.
+		// Collision check precedes the exact match: an exact hit beside a differently-cased twin is still ambiguous.
 		if e := r.folded[strings.ToLower(name)]; e.n > 1 {
 			r.ambiguous = true
 		}
@@ -565,16 +471,12 @@ func (r *claimResolver) lookup(name string) any {
 	return nil
 }
 
-// buildFolded indexes every claim under its lower-cased name, counting how many
-// claims fold to each. It runs once per resolver and leaves folded nil when no
-// claim name has an upper-case letter, since without one no two names can fold
-// together and exact lookup answers everything.
+// buildFolded indexes claims by lower-cased name with counts; folded stays nil when no name has an upper-case letter.
 func (r *claimResolver) buildFolded() {
 	r.built = true
 	mixed := false
 	for name := range r.raw {
-		// strings.ToLower returns its argument unchanged when there is nothing
-		// to lower, so this scan allocates nothing on the all-lower-case path.
+		// ToLower returns its argument unchanged when already lower-case, so this scan allocates nothing.
 		if strings.ToLower(name) != name {
 			mixed = true
 			break
@@ -614,8 +516,7 @@ func claimText(v any) (string, bool) {
 	return "", false
 }
 
-// valueIsUndecidable reports whether a negated leaf must treat v as matched so a none_of veto fails closed.
-// OpaqueClaim is asymmetric by design: see TestOpaqueClaimPositiveAndNoneOfAreNotComplements.
+// valueIsUndecidable reports whether a negated leaf must treat v as matched so none_of fails closed; see TestOpaqueClaimPositiveAndNoneOfAreNotComplements.
 func valueIsUndecidable(v any) bool {
 	switch t := v.(type) {
 	case nil:
@@ -639,14 +540,7 @@ func valueIsUndecidable(v any) bool {
 	}
 }
 
-// claimMatches looks the named claim up and reports whether ANY of the entry's
-// patterns match it. The lookup is hoisted out of the pattern loop so the map
-// access happens once per claim, not once per pattern.
-//
-// negated says whether an odd number of none_of groups encloses this leaf. It
-// changes nothing for an ordinary readable value — both polarities decide on
-// canonical text — and matters only for a value valueIsUndecidable rejects,
-// types.OpaqueClaim included. See valueIsUndecidable.
+// claimMatches reports whether ANY pattern matches the claim; negated (odd none_of nesting) matters only for undecidable values.
 func claimMatches(res *claimResolver, cc compiledCondition, negated bool) bool {
 	v := res.lookup(cc.claim)
 	for _, pattern := range cc.patterns {
@@ -657,24 +551,7 @@ func claimMatches(res *claimResolver, cc compiledCondition, negated bool) bool {
 	return negated && valueIsUndecidable(v)
 }
 
-// satisfiesConditions reports whether claims satisfy cond. A nil Condition
-// always satisfies (no gate).
-//
-// One node is satisfied when ALL of these hold, in short-circuit order:
-//   - every flat leaf matches its claim on at least one of its patterns
-//     (OR within one claim's list, AND across claims);
-//   - every all_of member is satisfied;
-//   - at least one any_of member is satisfied, if any_of is present;
-//   - no none_of member is satisfied.
-//
-// none_of is exact negation: a member naming an ABSENT claim cannot match, so
-// its negation holds and the none_of passes. A member naming a PRESENT claim is
-// decided on the claim's value whatever JSON type it arrived as, and a value
-// valueIsUndecidable rejects vetoes.
-//
-// The walk allocates nothing and compiles nothing — every pattern was compiled
-// at Validate() time — and its depth is bounded by the config, never by request
-// input.
+// satisfiesConditions reports whether claims satisfy cond (nil always does); an absent none_of claim passes, an undecidable value vetoes.
 func satisfiesConditions(cond *Condition, claims map[string]any) bool {
 	res := newClaimResolver(claims)
 	return res.satisfies(cond)
