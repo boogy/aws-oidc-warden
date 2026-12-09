@@ -13,7 +13,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -847,4 +850,40 @@ func TestSpokeCredsHubShortcutStaysInHubPartition(t *testing.T) {
 	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	require.ErrorIs(t, err, ErrOtherPartition)
 	assert.Nil(t, creds)
+}
+
+func TestGetCallerIdentityInfo_ConcurrentCallersShareOneFetchAndKeepOwnDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		release := make(chan struct{})
+		w := &AwsServiceWrapper{
+			defaultTimeout: time.Minute,
+			getCallerIdentityFn: func(ctx context.Context) (*sts.GetCallerIdentityOutput, error) {
+				calls.Add(1)
+				<-release
+				return &sts.GetCallerIdentityOutput{
+					Account: aws.String("111111111111"),
+					Arn:     aws.String("arn:aws:sts::111111111111:assumed-role/aow/lambda"),
+				}, nil
+			},
+		}
+
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				account, _, err := w.GetCallerIdentityInfo(context.Background())
+				assert.NoError(t, err)
+				assert.Equal(t, "111111111111", account)
+			})
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, _, err := w.GetCallerIdentityInfo(ctx)
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+
+		close(release)
+		wg.Wait()
+		assert.Equal(t, int32(1), calls.Load())
+	})
 }
