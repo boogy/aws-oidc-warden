@@ -87,6 +87,44 @@ func TestALBKeyFetchMemoizesFailures(t *testing.T) {
 	}
 }
 
+func TestALBKeyFetchOutageIsUnavailable(t *testing.T) {
+	cases := []struct {
+		name        string
+		status      int
+		down        bool
+		unavailable bool
+	}{
+		{"5xx", http.StatusServiceUnavailable, false, true},
+		{"429", http.StatusTooManyRequests, false, true},
+		{"transport error", 0, true, true},
+		{"404 is a token failure", http.StatusNotFound, false, false},
+		{"403 is a token failure", http.StatusForbidden, false, false},
+		{"other 4xx is a token failure", http.StatusBadRequest, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			url := srv.URL
+			if tc.down {
+				srv.Close()
+			} else {
+				defer srv.Close()
+			}
+			a := NewALBExtractor(config.NewStaticProvider(&config.Config{}),
+				WithALBKeyEndpoint(url+"/%s"), WithALBHTTPClient(&http.Client{Timeout: time.Second}))
+			_, err := a.fetchPublicKey(context.Background(), "us-east-1", "kid")
+			if err == nil {
+				t.Fatal("fetch succeeded")
+			}
+			if got := errors.Is(err, ErrJWKSUnavailable); got != tc.unavailable {
+				t.Fatalf("errors.Is(err, ErrJWKSUnavailable) = %v, want %v (err: %v)", got, tc.unavailable, err)
+			}
+		})
+	}
+}
+
 func TestALBKeyFailureMemoAtCapKeepsOthersWhenKidRefails(t *testing.T) {
 	var c albKeyCache
 	now := time.Unix(1_700_000_000, 0)
