@@ -29,6 +29,9 @@ func TestClassifyError(t *testing.T) {
 	}{
 		{ErrEmptyToken, "invalid_request", http.StatusBadRequest},
 		{ErrTokenValidationFailed, "token_invalid", http.StatusUnauthorized},
+		{ErrIssuerKeysUnavailable, "issuer_keys_unavailable", http.StatusServiceUnavailable},
+		{extractFailure(fmt.Errorf("x: %w", validator.ErrJWKSUnavailable)), "issuer_keys_unavailable", http.StatusServiceUnavailable},
+		{extractFailure(validator.ErrKeyNotFound), "token_invalid", http.StatusUnauthorized},
 		{ErrRoleNotPermitted, "permission_denied", http.StatusForbidden},
 		{ErrAccountNotAllowed, "permission_denied", http.StatusForbidden},
 		{ErrSessionPolicyAccess, "policy_error", http.StatusInternalServerError},
