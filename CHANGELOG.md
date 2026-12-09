@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - An unreachable issuer discovery or JWKS endpoint, or one answering 429/5xx, answers `503 issuer_keys_unavailable` instead of `401 token_invalid`, so clients retry an outage.
+- The universal-pattern gate no longer rejects patterns needing two or more characters, such as `.+.+`.
 - An issuer configured with a trailing `/` fetches discovery from `<issuer>/.well-known/openid-configuration`, not `<issuer>//.well-known/…`, which most providers answer 404.
 - An omitted `durationSeconds` is capped at 1h when the `idp` block was added after startup, instead of failing 503 `idp_signing_unavailable` for a `session_duration` over 1h.
 - A literal `role` ARN with surrounding spaces is trimmed like `role_pattern`, instead of loading but never matching.
