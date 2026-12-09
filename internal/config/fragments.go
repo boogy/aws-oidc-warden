@@ -14,10 +14,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-// fragmentAllowedKeys is the config_fragments merge allowlist. Everything
-// else (issuers, hardening knobs, tag_auth, ...) is base-only and rejected by
-// rejectDisallowedFragmentKeys, checked against every key viper discovers
-// (not just FragmentConfig's own fields), regardless of nesting depth.
+// fragmentAllowedKeys is the config_fragments merge allowlist; every other key is base-only (see rejectDisallowedFragmentKeys).
 var fragmentAllowedKeys = map[string]bool{
 	"default_issuer": true,
 	"role_sets":      true,
@@ -25,8 +22,7 @@ var fragmentAllowedKeys = map[string]bool{
 	"role_groups":    true,
 }
 
-// FragmentConfig is the schema for one config_fragments entry: a strict
-// subset of Config — only the fields a fragment is allowed to contribute.
+// FragmentConfig is the schema for one config_fragments entry: the subset of Config a fragment may contribute.
 type FragmentConfig struct {
 	DefaultIssuer string              `mapstructure:"default_issuer"`
 	RoleSets      map[string][]string `mapstructure:"role_sets"`
@@ -34,9 +30,7 @@ type FragmentConfig struct {
 	RoleGroups    []RoleGroup         `mapstructure:"role_groups"`
 }
 
-// parseFragment parses one fragment's raw bytes, rejecting any top-level or
-// nested key outside fragmentAllowedKeys before unmarshalling. format is the
-// viper config type, normally derived from the fragment's URI via FormatFromPath.
+// parseFragment parses one fragment's bytes, rejecting keys outside fragmentAllowedKeys; format is the viper config type.
 func parseFragment(data []byte, format, source string) (*FragmentConfig, error) {
 	if format == "" {
 		format = "json"
@@ -63,9 +57,7 @@ func parseFragment(data []byte, format, source string) (*FragmentConfig, error) 
 	return &frag, nil
 }
 
-// rejectDisallowedFragmentKeys errors on the first key (viper's dotted,
-// fully-flattened set, e.g. "tag_auth.enabled") whose top-level segment is
-// not in fragmentAllowedKeys.
+// rejectDisallowedFragmentKeys errors on the first flattened key whose top-level segment is not in fragmentAllowedKeys.
 func rejectDisallowedFragmentKeys(keys []string) error {
 	for _, key := range keys {
 		top := key
@@ -131,8 +123,7 @@ func mergeFragment(cfg *Config, frag *FragmentConfig, source string, baseIssuers
 	return nil
 }
 
-// isRemoteFragment reports whether uri names a remote source (delegated to
-// the injected FragmentFetchFunc, e.g. "s3://...") vs. a local path.
+// isRemoteFragment reports whether uri names a remote source (e.g. "s3://...") rather than a local path.
 func isRemoteFragment(uri string) bool {
 	return strings.Contains(uri, "://")
 }
