@@ -24,8 +24,8 @@ import (
 // regardless of JSON type, and matched case-sensitively (IAM tag keys are
 // stored verbatim).
 //
-// A key under the prefix that names no dimension (`aow/Branch`, `aow/brnach`)
-// denies: every such tag must name a value the issuer sets in the token.
+// A key under the prefix that names no dimension (`aow/Branch`, `aow/brnach`),
+// or under the prefix in another case (`AOW/branch`), denies.
 //
 // Tag matching is exact — no regex, unlike conditions.
 func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, verifiedIssuer, subject string) bool {
@@ -163,7 +163,11 @@ func (t *TagAuth) unknownKey(roleTags map[string]string, p string) string {
 	found := ""
 	for key := range roleTags {
 		suffix, ok := strings.CutPrefix(key, p)
-		if !ok || validTagSuffix(suffix) || t.underNestedPrefix(key, p) {
+		if !ok {
+			if !t.miscasedPrefix(key, p) {
+				continue
+			}
+		} else if validTagSuffix(suffix) || t.underNestedPrefix(key, p) {
 			continue
 		}
 		if found == "" || key < found {
@@ -176,6 +180,19 @@ func (t *TagAuth) unknownKey(roleTags map[string]string, p string) string {
 // validTagSuffix reports whether suffix names a tag-auth dimension.
 func validTagSuffix(suffix string) bool {
 	return strings.HasPrefix(suffix, "claim.") || knownTagSuffix(suffix)
+}
+
+// miscasedPrefix reports whether key starts with p in another case and under no configured prefix.
+func (t *TagAuth) miscasedPrefix(key, p string) bool {
+	if len(key) < len(p) || !strings.EqualFold(key[:len(p)], p) || strings.HasPrefix(key, t.TagPrefix) {
+		return false
+	}
+	for _, q := range t.prefixByIssuer {
+		if strings.HasPrefix(key, q) {
+			return false
+		}
+	}
+	return true
 }
 
 // underNestedPrefix reports whether key is a valid key of a configured prefix longer than p that starts with p.

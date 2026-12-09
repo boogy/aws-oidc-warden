@@ -262,6 +262,8 @@ func FuzzTagAuthUnknownKeyDenies(f *testing.F) {
 		suffix, under := strings.CutPrefix(key, "aow/")
 		nested, isNested := strings.CutPrefix(suffix, "gh/")
 		unknown := under && !validTagSuffix(suffix) && (!isNested || !validTagSuffix(nested))
+		miscased := !under && len(key) >= 4 && strings.EqualFold(key[:4], "aow/")
+		unknown = unknown || miscased
 		if got && unknown {
 			t.Fatalf("unknown tag key %q did not deny", key)
 		}
