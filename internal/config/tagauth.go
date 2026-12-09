@@ -182,17 +182,23 @@ func validTagSuffix(suffix string) bool {
 	return strings.HasPrefix(suffix, "claim.") || knownTagSuffix(suffix)
 }
 
-// miscasedPrefix reports whether key starts with p in another case and under no configured prefix.
+// miscasedPrefix reports whether key starts with p in another case and is no valid key of another configured prefix.
 func (t *TagAuth) miscasedPrefix(key, p string) bool {
-	if len(key) < len(p) || !strings.EqualFold(key[:len(p)], p) || strings.HasPrefix(key, t.TagPrefix) {
+	if len(key) < len(p) || !strings.EqualFold(key[:len(p)], p) || validKeyUnder(key, t.TagPrefix) {
 		return false
 	}
 	for _, q := range t.prefixByIssuer {
-		if strings.HasPrefix(key, q) {
+		if validKeyUnder(key, q) {
 			return false
 		}
 	}
 	return true
+}
+
+// validKeyUnder reports whether key is prefix q followed by a tag-auth dimension.
+func validKeyUnder(key, q string) bool {
+	rest, ok := strings.CutPrefix(key, q)
+	return ok && validTagSuffix(rest)
 }
 
 // underNestedPrefix reports whether key is a valid key of a configured prefix longer than p that starts with p.
@@ -201,8 +207,7 @@ func (t *TagAuth) underNestedPrefix(key, p string) bool {
 		if len(q) <= len(p) || !strings.HasPrefix(q, p) {
 			return false
 		}
-		rest, ok := strings.CutPrefix(key, q)
-		return ok && validTagSuffix(rest)
+		return validKeyUnder(key, q)
 	}
 	if nested(t.TagPrefix) {
 		return true
