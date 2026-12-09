@@ -153,6 +153,16 @@ func (l *S3Logger) targetBucket() string {
 	return l.s3Config.Bucket
 }
 
+// targetPrefix returns the wired live config's log_prefix, else the boot prefix.
+func (l *S3Logger) targetPrefix() string {
+	if l.configSource != nil {
+		if c := l.configSource(); c != nil {
+			return c.LogPrefix
+		}
+	}
+	return l.s3Config.Prefix
+}
+
 // loadS3Client is the production clientFactory.
 func (l *S3Logger) loadS3Client(ctx context.Context) (s3ClientInterface, error) {
 	awsConfig, err := config.LoadDefaultConfig(ctx, config.WithRetryMaxAttempts(l.s3Config.MaxRetries))
@@ -360,7 +370,7 @@ func (l *S3Logger) capPendingLocked() {
 // generateS3Key generates a unique S3 key for the log file.
 func (l *S3Logger) generateS3Key() string {
 	now := l.timeNow().UTC()
-	parts := []string{strings.Trim(l.s3Config.Prefix, "/")}
+	parts := []string{strings.Trim(l.targetPrefix(), "/")}
 
 	year, month, day := now.Year(), now.Month(), now.Day()
 	hour, minute, seconds := now.Hour(), now.Minute(), now.Second()

@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Audit objects follow a hot-reloaded `log_prefix`, as they already followed `log_bucket`, instead of keeping the boot prefix.
 - Concurrent first requests share one `GetCallerIdentity` call, and each waiter honors its own deadline instead of queuing behind the lock.
 - A flood of new role names no longer starves tag-auth for existing roles: a role read as existing in the last hour refreshes from its own `GetRole` budget.
 - An unreachable issuer discovery or JWKS endpoint, or one answering 429/5xx, answers `503 issuer_keys_unavailable` instead of `401 token_invalid`, so clients retry an outage.

@@ -95,6 +95,15 @@ func TestGenerateS3Key(t *testing.T) {
 	assert.Equal(t, "custom/prefix/2025/05/19/20250519-123045.log", key)
 }
 
+func TestGenerateS3KeyFollowsLivePrefix(t *testing.T) {
+	logger := s3logger.NewS3Logger(&gtvcfg.Config{LogToS3: true, LogBucket: "b", LogPrefix: "boot"})
+	logger.SetTimeNow(func() time.Time { return time.Date(2025, 5, 19, 12, 30, 45, 0, time.UTC) })
+	live := &gtvcfg.Config{LogToS3: true, LogBucket: "b", LogPrefix: "rotated/"}
+	logger.SetConfigSource(func() *gtvcfg.Config { return live })
+
+	assert.True(t, strings.HasPrefix(logger.GenerateS3Key(), "rotated/2025/05/19/"))
+}
+
 func TestLoggerWithOptions(t *testing.T) {
 	cfg := &gtvcfg.Config{
 		LogToS3:   true,
