@@ -526,7 +526,7 @@ The Lambda execution role requires the following IAM permissions:
 }
 ```
 
-> Drop the statements for features you don't enable. The audit bucket (`log_bucket`) needs **both** `s3:PutObject` and `s3:PutObjectTagging` — every record is written with object tags, and with `audit_required` on a missing grant fails every allowed request with `500 audit_write_failed`. `s3:DeleteObject` on the cache bucket is only used with `cache.s3_cleanup`. Add `kms:GenerateDataKey`/`kms:Decrypt` if a bucket uses SSE-KMS.
+> Drop the statements for features you don't enable. The audit bucket (`log_bucket`) needs **both** `s3:PutObject` and `s3:PutObjectTagging` — every record is written with object tags, and with `audit_required` on a missing grant fails every allowed request with `500 audit_write_failed`. Set `log_bucket_owner` so audit records are never written to a re-registered bucket in another account. `s3:DeleteObject` on the cache bucket is only used with `cache.s3_cleanup`. Add `kms:GenerateDataKey`/`kms:Decrypt` if a bucket uses SSE-KMS.
 
 > `iam:GetRole` is only needed when `tag_auth` is enabled (role-tag reads via `GetRoleTags`; performed with spoke credentials only when the role is cross-account — the target `AssumeRole` itself is always direct with the hub's own credentials).
 

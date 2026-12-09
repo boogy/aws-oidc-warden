@@ -13,11 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	gtvcfg "github.com/boogy/aws-oidc-warden/internal/config"
 	s3logger "github.com/boogy/aws-oidc-warden/internal/s3logger"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type MockS3Client struct {
@@ -409,4 +411,25 @@ func TestContextHandling(t *testing.T) {
 	assert.NoError(t, err)
 
 	mockClient.AssertExpectations(t)
+}
+
+func TestWriteRecord_PinsBucketOwner(t *testing.T) {
+	for _, tt := range []struct {
+		name, owner string
+	}{
+		{"owner set", "111122223333"},
+		{"owner unset", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logger := s3logger.NewS3Logger(&gtvcfg.Config{LogToS3: true, LogBucket: "test-bucket", LogBucketOwner: tt.owner})
+			mockClient := new(MockS3Client)
+			logger.SetS3Client(mockClient)
+			mockClient.On("PutObject", mock.Anything, mock.MatchedBy(func(params *s3.PutObjectInput) bool {
+				return aws.ToString(params.ExpectedBucketOwner) == tt.owner
+			})).Return(&s3.PutObjectOutput{}, nil)
+
+			require.NoError(t, logger.WriteRecord(context.Background(), []byte("x")))
+			mockClient.AssertExpectations(t)
+		})
+	}
 }

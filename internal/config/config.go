@@ -275,6 +275,9 @@ type Config struct {
 	// SessionPolicyBucketOwner is sent as ExpectedBucketOwner on session_policy_file reads; base-only.
 	SessionPolicyBucketOwner string `mapstructure:"session_policy_bucket_owner" json:"session_policy_bucket_owner,omitempty"`
 
+	// LogBucketOwner is sent as ExpectedBucketOwner on audit writes to log_bucket; base-only.
+	LogBucketOwner string `mapstructure:"log_bucket_owner" json:"log_bucket_owner,omitempty"`
+
 	// ConfigFragmentChecksums is a list, not a map: viper splits keys on "." and would corrupt URIs.
 	ConfigFragmentChecksums []FragmentChecksum `mapstructure:"config_fragment_checksums" json:"config_fragment_checksums,omitempty"`
 
@@ -480,6 +483,7 @@ var envBindings = []envBinding{
 	{"mappings_file", func(c *Config, v string) { c.MappingsFile = v }},
 	{"s3_config_bucket_owner", func(c *Config, v string) { c.S3ConfigBucketOwner = v }},
 	{"session_policy_bucket_owner", func(c *Config, v string) { c.SessionPolicyBucketOwner = v }},
+	{"log_bucket_owner", func(c *Config, v string) { c.LogBucketOwner = v }},
 
 	// Cache knobs (c.Cache is guaranteed non-nil before these run).
 	{"cache.type", func(c *Config, v string) { c.Cache.Type = v }},
@@ -829,6 +833,7 @@ var baseOnlyStrings = []struct {
 	{"s3_config_path", func(c *Config) *string { return &c.S3ConfigPath }},
 	{"s3_config_bucket_owner", func(c *Config) *string { return &c.S3ConfigBucketOwner }},
 	{"session_policy_bucket_owner", func(c *Config) *string { return &c.SessionPolicyBucketOwner }},
+	{"log_bucket_owner", func(c *Config) *string { return &c.LogBucketOwner }},
 }
 
 // clearOnDeclare zeroes a declared slice before decoding; mapstructure would merge element i onto the old struct.
@@ -1024,6 +1029,9 @@ func (c *Config) Validate() error {
 	}
 	if c.SessionPolicyBucketOwner != "" && !accountIDPattern.MatchString(c.SessionPolicyBucketOwner) {
 		return errors.New("session_policy_bucket_owner must be exactly 12 digits")
+	}
+	if c.LogBucketOwner != "" && !accountIDPattern.MatchString(c.LogBucketOwner) {
+		return errors.New("log_bucket_owner must be exactly 12 digits")
 	}
 
 	// Hardening knobs: apply defaults, then enforce bounds.
