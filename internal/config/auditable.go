@@ -2,18 +2,7 @@ package config
 
 import "strings"
 
-// auditableClaimsFor returns, per issuer, the raw claim names its config
-// references: claim_mappings, required_claims, session_tags (the issuer's own
-// AND those added by any mapping bound to it), and any claim named by a
-// condition on such a mapping (so a none_of/any_of deciding claim is always
-// recordable, not just claim_mappings targets).
-//
-// Both session_tags layers must be here: a claim attached as a session tag but
-// not recordable would break the guarantee that a claim reported in the audit
-// record and the same claim attached to the STS session agree.
-//
-// Stored as written plus lower-cased: viper lower-cases config keys but not
-// raw claims; callers resolve exact-then-folded (see claimResolver).
+// auditableClaimsFor returns the raw claim names an issuer's config references, as written and lower-cased.
 func auditableClaimsFor(issuer string, spec *IssuerConfig, mappings []*RoleMapping) map[string]bool {
 	out := make(map[string]bool)
 	add := func(name string) {
@@ -73,14 +62,7 @@ func collectConditionClaims(c *Condition, add func(string)) {
 	}
 }
 
-// AuditableClaims reports whether claimName is one issuer's config
-// references, exact-first then case-folded (see auditableClaimsFor).
-//
-// An unknown issuer matches nothing (fail-closed).
-//
-// Two differently-cased claims folding to the same referenced name are BOTH
-// recorded, deliberately — neither can be preferred, and this is exactly the
-// case the condition engine denies as ambiguous (see claimResolver).
+// AuditableClaims reports whether claimName is referenced by the issuer's config; an unknown issuer matches nothing.
 func (c *Config) AuditableClaims(issuer, claimName string) bool {
 	set, ok := c.auditable[issuer]
 	if !ok {
