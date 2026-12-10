@@ -7,27 +7,7 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
-// Authorize reports whether the role's IAM tags authorize claims for a
-// verified (issuer, subject) pair. Only keys under the issuer's prefix are
-// read (its own tag_prefix, else the global one).
-//
-// Requires at least one identity tag (`subject`, or legacy `repo`/
-// `repo-owner`) that matches; every other present dimension tag must also
-// match (AND). Values within one tag separated by spaces or `+` are OR'd.
-//
-// With >1 issuer configured, a role must also carry a matching `issuer` tag
-// or it fails closed (no cross-issuer identity collision).
-//
-// Named dimension suffixes mirror role_mapping conditions and name GitHub
-// claims; `claim.<name>` is the issuer-agnostic form for any other claim
-// (e.g. `aow/claim.project_path`), read through claimText so it matches
-// regardless of JSON type, and matched case-sensitively (IAM tag keys are
-// stored verbatim).
-//
-// A key under the prefix that names no dimension (`aow/Branch`, `aow/brnach`),
-// or under the prefix in another case (`AOW/branch`), denies.
-//
-// Tag matching is exact — no regex, unlike conditions.
+// Authorize reports whether the role's tags under the issuer's prefix authorize the verified caller.
 func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, verifiedIssuer, subject string) bool {
 	if t == nil || !t.Enabled {
 		return false

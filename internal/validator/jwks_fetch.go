@@ -161,11 +161,7 @@ func (t *TokenValidator) fetchAndCacheJWKS(ctx context.Context, spec *issuerSpec
 	return jwks, nil
 }
 
-// discoverJWKSURI fetches spec.Issuer's OIDC discovery document
-// (issuer + /.well-known/openid-configuration), validates that the
-// document's own "issuer" matches spec.Issuer (RFC 8414 S8, so a compromised
-// or misconfigured discovery endpoint can't redirect trust to a different
-// issuer), and returns its jwks_uri.
+// discoverJWKSURI returns the jwks_uri of a discovery document whose issuer equals spec.Issuer.
 func (t *TokenValidator) discoverJWKSURI(ctx context.Context, spec *issuerSpec) (string, error) {
 	if err := requireSecureURL(spec.Issuer, t.allowInsecureIssuers); err != nil {
 		return "", fmt.Errorf("invalid issuer URL: %w", err)

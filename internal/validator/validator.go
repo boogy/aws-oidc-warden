@@ -107,10 +107,7 @@ func newIssuerSpec(ic *config.IssuerConfig) *issuerSpec {
 	return spec
 }
 
-// TokenValidator routes an incoming token to its issuer's spec via an
-// atomically-published registry snapshot, verifies it, and normalizes the
-// result. Safe for concurrent use; a hot config reload swaps the snapshot
-// without locking the read path.
+// TokenValidator verifies tokens against an atomically swapped issuer registry; safe for concurrent use.
 type TokenValidator struct {
 	// snap is the current registry AND the identity of the config it was
 	// built from, published as one value so the two can never disagree.
@@ -119,10 +116,7 @@ type TokenValidator struct {
 	provider *config.Provider
 	httpc    *http.Client // built once at init, SSRF/TLS-hardened (ssrf.go)
 
-	// allowInsecureIssuers configures the http client built once at
-	// construction. leeway/maxLifetime/maxAge/maxTokenBytes are instead read
-	// live from the provider on every Validate() call (see currentConfig), so
-	// a hot config reload takes effect immediately, like the registry.
+	// Fixed at construction; the other limits are read live per Validate().
 	allowInsecureIssuers bool
 
 	// timeNow is the clock for lifetime/age checks and the refetch limiter's
@@ -184,10 +178,7 @@ func (t *TokenValidator) currentSnapshot() *snapshot {
 	return t.snapshotFor(t.currentConfig())
 }
 
-// snapshotFor returns the registry snapshot for cfg, rebuilding and
-// atomically publishing it if the config pointer changed since the last
-// build. A concurrent rebuild for the same new pointer redoes the (idempotent)
-// work harmlessly; it can never hand back a registry for a different config.
+// snapshotFor returns the registry for cfg, rebuilding it when the config pointer changed.
 func (t *TokenValidator) snapshotFor(cfg *config.Config) *snapshot {
 	if snap := t.snap.Load(); snap != nil && snap.builtFrom == cfg {
 		return snap
@@ -195,10 +186,7 @@ func (t *TokenValidator) snapshotFor(cfg *config.Config) *snapshot {
 	return t.rebuildSnapshot(cfg)
 }
 
-// rebuildSnapshot builds a fresh registry from cfg and publishes it. It
-// returns the snapshot it built rather than re-loading t.snap, so the caller
-// is served the registry for the cfg it asked about even when a concurrent
-// rebuild for a different config wins the store.
+// rebuildSnapshot returns the registry it built for cfg, even if a concurrent rebuild wins the store.
 func (t *TokenValidator) rebuildSnapshot(cfg *config.Config) *snapshot {
 	snap := buildSnapshot(cfg)
 	t.snap.Store(snap)
@@ -495,10 +483,7 @@ func populateRegisteredClaims(raw jwt.MapClaims, claims *types.Claims) error {
 	return nil
 }
 
-// normalizeClaims converts verified raw claims into the canonical
-// types.Claims for the given provider, always setting Subject from the
-// provider's subject() — never from raw JSON directly. Fails closed on any
-// error, missing required claim, or type mismatch.
+// normalizeClaims converts verified raw claims to types.Claims, failing closed on missing or mistyped claims.
 func normalizeClaims(raw jwt.MapClaims, provider string, mappings map[string]string) (*types.Claims, error) {
 	adapter, ok := providerAdapters[provider]
 	if !ok {
