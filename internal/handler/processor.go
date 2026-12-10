@@ -319,7 +319,7 @@ func (r *RequestProcessor) issueAssumeRole(ctx context.Context, o *authzOutcome,
 	if err != nil {
 		return nil, err
 	}
-	credentials, err := r.consumer.AssumeRole(ctx, requestedRole, sessionName, sessionPolicy, &duration, tags)
+	credentials, err := r.consumer.AssumeRole(ctx, requestedRole, sessionName, sessionPolicy, &duration, tags, cfg.SessionTagsTransitive)
 	if errors.Is(err, aws.ErrAccountNotAllowed) {
 		reason := reasonAccountNotAllowed
 		if errors.Is(err, aws.ErrOtherPartition) {

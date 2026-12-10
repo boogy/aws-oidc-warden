@@ -78,18 +78,18 @@ func TestAwsConsumer_AssumeRole(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, nil)
+	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, nil, false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 	assert.Equal(t, "AKIATEST", *creds.AccessKeyId)
 
-	creds, err = consumer.AssumeRole(context.Background(), "", testSessionName, nil, &testDuration, nil)
+	creds, err = consumer.AssumeRole(context.Background(), "", testSessionName, nil, &testDuration, nil, false)
 	assert.Error(t, err)
 	assert.Nil(t, creds)
 	assert.Contains(t, err.Error(), "roleArn cannot be empty")
 
 	// Test case: Empty session name
-	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, "", nil, &testDuration, nil)
+	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, "", nil, &testDuration, nil, false)
 	assert.Error(t, err)
 	assert.Nil(t, creds)
 	assert.Contains(t, err.Error(), "sessionName cannot be empty")
@@ -106,7 +106,7 @@ func TestAwsConsumer_AssumeRole(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, testPolicy, &testDuration, nil)
+	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, testPolicy, &testDuration, nil, false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 	assert.Equal(t, "AKIATEST2", *creds.AccessKeyId)
@@ -124,7 +124,7 @@ func TestAwsConsumer_AssumeRole(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &shortDuration, nil)
+	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &shortDuration, nil, false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 
@@ -141,7 +141,7 @@ func TestAwsConsumer_AssumeRole(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &longDuration, nil)
+	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &longDuration, nil, false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 
@@ -150,7 +150,7 @@ func TestAwsConsumer_AssumeRole(t *testing.T) {
 		return *input.RoleArn == "arn:aws:iam::123456789012:role/nonexistent"
 	})).Return(nil, errors.New("access denied")).Once()
 
-	creds, err = consumer.AssumeRole(context.Background(), "arn:aws:iam::123456789012:role/nonexistent", testSessionName, nil, &testDuration, nil)
+	creds, err = consumer.AssumeRole(context.Background(), "arn:aws:iam::123456789012:role/nonexistent", testSessionName, nil, &testDuration, nil, false)
 	assert.Error(t, err)
 	assert.Nil(t, creds)
 	assert.Contains(t, err.Error(), "access denied")
@@ -164,7 +164,7 @@ func TestAwsConsumer_AssumeRole(t *testing.T) {
 			return *input.RoleArn == role
 		})).Return(&sts.AssumeRoleOutput{Credentials: cr}, nil).Once()
 
-		creds, err = consumer.AssumeRole(context.Background(), role, testSessionName, nil, &testDuration, nil)
+		creds, err = consumer.AssumeRole(context.Background(), role, testSessionName, nil, &testDuration, nil, false)
 		assert.Nil(t, creds, name)
 		assert.ErrorContains(t, err, "incomplete credentials", name)
 	}
@@ -225,7 +225,7 @@ func TestAwsConsumer_AssumeRole_WithSessionTags(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec))
+	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec), false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 	assert.Equal(t, "AKIATEST", *creds.AccessKeyId)
@@ -242,7 +242,7 @@ func TestAwsConsumer_AssumeRole_WithSessionTags(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, nil)
+	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, nil, false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 	assert.Equal(t, "AKIATEST2", *creds.AccessKeyId)
@@ -254,10 +254,8 @@ func TestAwsConsumer_AssumeRole_WithSessionTags(t *testing.T) {
 func TestAwsConsumer_AssumeRole_TransitiveSessionTags(t *testing.T) {
 	mockAWS := new(MockAwsServiceWrapper)
 	consumer := &AwsConsumer{
-		AWS: mockAWS,
-		Config: &gtvcfg.Config{
-			SessionTagsTransitive: true,
-		},
+		AWS:    mockAWS,
+		Config: &gtvcfg.Config{},
 	}
 
 	testRoleArn := "arn:aws:iam::123456789012:role/test-role"
@@ -293,11 +291,10 @@ func TestAwsConsumer_AssumeRole_TransitiveSessionTags(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec))
+	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec), true)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 
-	consumer.Config.SessionTagsTransitive = false
 	mockAWS.On("AssumeRole", mock.Anything, mock.MatchedBy(func(input *sts.AssumeRoleInput) bool {
 		return *input.RoleArn == testRoleArn && input.TransitiveTagKeys == nil && len(input.Tags) == 2
 	})).Return(&sts.AssumeRoleOutput{
@@ -309,7 +306,7 @@ func TestAwsConsumer_AssumeRole_TransitiveSessionTags(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec))
+	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec), false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 
@@ -856,7 +853,7 @@ func TestAssumeRole_CrossAccount_DirectTransport(t *testing.T) {
 	}}, nil).Once()
 
 	c := newTagAuthConsumer(m)
-	creds, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, nil, nil)
+	creds, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, nil, nil, false)
 	require.NoError(t, err)
 	assert.Equal(t, "AK2", *creds.AccessKeyId)
 	require.NotNil(t, captured)
@@ -878,7 +875,7 @@ func TestAssumeRoleCrossAccountDisabledFailsClosed(t *testing.T) {
 			c := NewAwsConsumer(cfg)
 			c.AWS = m
 
-			_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, nil, nil)
+			_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, nil, nil, false)
 			require.Error(t, err)
 			m.AssertNotCalled(t, "AssumeRole", mock.Anything)
 		})
@@ -892,7 +889,7 @@ func TestAssumeRoleUnparseableARNFailsClosed(t *testing.T) {
 	c := NewAwsConsumer(&gtvcfg.Config{})
 	c.AWS = m
 
-	_, err := c.AssumeRole(context.Background(), "not-an-arn", "sess", nil, nil, nil)
+	_, err := c.AssumeRole(context.Background(), "not-an-arn", "sess", nil, nil, nil, false)
 	require.Error(t, err)
 	m.AssertNotCalled(t, "AssumeRole", mock.Anything)
 	m.AssertNotCalled(t, "GetCallerIdentityInfo")
@@ -944,7 +941,7 @@ func TestAssumeRoleCrossAccountNotAllowedFailsClosed(t *testing.T) {
 	})
 	c.AWS = m
 
-	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, nil, nil)
+	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, nil, nil, false)
 	require.Error(t, err)
 	m.AssertNotCalled(t, "AssumeRole", mock.Anything)
 }
@@ -975,7 +972,7 @@ func TestAssumeRoleClampBoundary(t *testing.T) {
 			c := NewAwsConsumer(&gtvcfg.Config{})
 			c.AWS = m
 			dur := tc.requested
-			_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, &dur, nil)
+			_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, &dur, nil, false)
 			require.NoError(t, err)
 			require.NotNil(t, captured)
 			assert.Equal(t, tc.want, *captured.DurationSeconds)
@@ -1011,7 +1008,7 @@ func TestAssumeRole_TransitiveTags_SameAccount(t *testing.T) {
 		AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"), SessionToken: aws.String("ST"),
 	}}, nil).Once()
 
-	cfg := &gtvcfg.Config{SessionTagsTransitive: true, TagAuth: &gtvcfg.TagAuth{Enabled: true, TagPrefix: "aow/"}}
+	cfg := &gtvcfg.Config{TagAuth: &gtvcfg.TagAuth{Enabled: true, TagPrefix: "aow/"}}
 	c := NewAwsConsumer(cfg)
 	c.AWS = m
 	claims := &gtypes.Claims{
@@ -1019,7 +1016,7 @@ func TestAssumeRole_TransitiveTags_SameAccount(t *testing.T) {
 		Raw: map[string]any{"repository": "acme/api", "actor": "deploy-bot", "ref": "refs/heads/main", "event_name": "push"},
 	}
 
-	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, BuildSessionTags(context.Background(), claims.Raw, defaultGitHubSessionTagsForTest))
+	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, BuildSessionTags(context.Background(), claims.Raw, defaultGitHubSessionTagsForTest), true)
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	// All configured session tags are marked transitive, not just repo/ref/actor:
@@ -1059,7 +1056,7 @@ func TestAssumeRole_TransitiveTags_DisabledByDefault(t *testing.T) {
 		Raw: map[string]any{"repository": "acme/api", "actor": "deploy-bot", "ref": "refs/heads/main"},
 	}
 
-	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, BuildSessionTags(context.Background(), claims.Raw, defaultGitHubSessionTagsForTest))
+	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, BuildSessionTags(context.Background(), claims.Raw, defaultGitHubSessionTagsForTest), false)
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	assert.Empty(t, captured.TransitiveTagKeys)
@@ -1088,7 +1085,7 @@ func TestAssumeRoleClampRoleSession(t *testing.T) {
 		c.AWS = m
 
 		var requested int32 = 7200
-		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, &requested, nil)
+		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, &requested, nil, false)
 		require.NoError(t, err)
 		require.NotNil(t, captured)
 		require.NotNil(t, captured.DurationSeconds)
@@ -1117,7 +1114,7 @@ func TestAssumeRoleClampRoleSession(t *testing.T) {
 		c.AWS = m
 
 		var requested int32 = 7200 // > 1h; must be clamped
-		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, &requested, nil)
+		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, &requested, nil, false)
 		require.NoError(t, err)
 		require.NotNil(t, captured)
 		require.NotNil(t, captured.DurationSeconds)
@@ -1146,7 +1143,7 @@ func TestAssumeRoleNoClampIAMUser(t *testing.T) {
 		c.AWS = m
 
 		var requested int32 = 7200
-		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, &requested, nil)
+		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, &requested, nil, false)
 		require.NoError(t, err)
 		require.NotNil(t, captured)
 		require.NotNil(t, captured.DurationSeconds)
@@ -1175,7 +1172,7 @@ func TestAssumeRoleNoClampIAMUser(t *testing.T) {
 		c.AWS = m
 
 		var requested int32 = 7200
-		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, &requested, nil)
+		_, err := c.AssumeRole(context.Background(), "arn:aws:iam::222222222222:role/app", "sess", nil, &requested, nil, false)
 		require.NoError(t, err)
 		require.NotNil(t, captured)
 		require.NotNil(t, captured.DurationSeconds)
@@ -1317,7 +1314,7 @@ func TestAssumeRoleRefusesAnotherPartition(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerIdentityInfo", mock.Anything).Return("111111111111", false, nil)
 	c := newTagAuthConsumer(m)
-	_, err := c.AssumeRole(context.Background(), "arn:aws-cn:iam::111111111111:role/app", "sess", nil, nil, nil)
+	_, err := c.AssumeRole(context.Background(), "arn:aws-cn:iam::111111111111:role/app", "sess", nil, nil, nil, false)
 	require.ErrorIs(t, err, ErrAccountNotAllowed)
 	require.ErrorIs(t, err, ErrOtherPartition)
 	m.AssertNotCalled(t, "AssumeRole", mock.Anything, mock.Anything)
