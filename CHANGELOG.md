@@ -75,6 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Dependencies
 
+- Go 1.27.4 → 1.27.5 (fixes `net/http` and `encoding/json` GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052).
 - **AWS SDK for Go v2 bumps** (govulncheck clean, `-race` suite green).
   - `github.com/aws/aws-sdk-go-v2` 1.48.2 → 1.49.1
   - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.33.28
