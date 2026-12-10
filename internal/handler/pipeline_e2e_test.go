@@ -77,7 +77,7 @@ func (f *vRecorder) AssumeRoleWithWebIdentity(context.Context, string, string, s
 	return nil, errors.New("not implemented")
 }
 
-func (f *vRecorder) AssumeRole(_ context.Context, roleARN, _ string, policy *string, _ *int32, tags []ststypes.Tag) (*ststypes.Credentials, error) {
+func (f *vRecorder) AssumeRole(_ context.Context, roleARN, _ string, policy *string, _ *int32, tags []ststypes.Tag, _ bool) (*ststypes.Credentials, error) {
 	f.assumeCalls++
 	f.assumedRole = roleARN
 	f.gotPolicy = policy

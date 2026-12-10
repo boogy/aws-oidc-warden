@@ -151,7 +151,8 @@ type fakeConsumer struct {
 	tagsErr         error
 	assumed         string
 	gotSessionTags  map[string]string // session tags passed to AssumeRole (key -> value)
-	gotSessionName  string            // STS session name passed to AssumeRole
+	gotTransitive   bool
+	gotSessionName  string // STS session name passed to AssumeRole
 	assumeOut       *ststypes.Credentials
 	allowAccount    bool
 	allowAccountErr error
@@ -211,8 +212,9 @@ func tagMap(tags []ststypes.Tag) map[string]string {
 	return m
 }
 
-func (f *fakeConsumer) AssumeRole(_ context.Context, roleARN, sessionName string, _ *string, duration *int32, tags []ststypes.Tag) (*ststypes.Credentials, error) {
+func (f *fakeConsumer) AssumeRole(_ context.Context, roleARN, sessionName string, _ *string, duration *int32, tags []ststypes.Tag, transitive bool) (*ststypes.Credentials, error) {
 	f.assumeCalls++
+	f.gotTransitive = transitive
 	if duration != nil {
 		f.gotDuration = *duration
 	}
@@ -268,6 +270,31 @@ func TestProcessRequest_TagAuthAllows(t *testing.T) {
 	assert.Equal(t, "arn:aws:iam::111111111111:role/app", fc.assumed)
 	// Session tags (repo/ref/...) must reach AssumeRole for ABAC.
 	assert.Equal(t, "acme/api", fc.gotSessionTags["repo"])
+}
+
+func TestProcessRequest_TransitiveFromPinnedConfig(t *testing.T) {
+	for _, transitive := range []bool{false, true} {
+		cfg := baseTagCfg(t)
+		cfg.SessionTagsTransitive = transitive
+		claims := &types.Claims{
+			Issuer: testIssuer, Subject: "acme/api",
+			Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+			Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+		}
+		exp := time.Now()
+		fc := &fakeConsumer{
+			tags:         map[string]string{"aow/repo": "acme/api"},
+			assumeOut:    &ststypes.Credentials{AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"), SessionToken: aws.String("ST"), Expiration: &exp},
+			allowAccount: true,
+		}
+		proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, nil, "test")
+		_, err := proc.ProcessRequest(context.Background(),
+			&handler.RequestData{Token: "t", Role: "arn:aws:iam::111111111111:role/app"},
+			validator.ExtractionInput{Token: "t"},
+			"rid", slog.Default())
+		require.NoError(t, err)
+		assert.Equal(t, transitive, fc.gotTransitive)
+	}
 }
 
 func TestProcessRequest_TagAuthDenies(t *testing.T) {

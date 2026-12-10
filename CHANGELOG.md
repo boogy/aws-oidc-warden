@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Session-tag transitivity on `AssumeRole` follows the config the request was authorized under, not one hot-reloaded mid-request.
 - Audit object keys no longer start with `/` when `log_prefix` is empty.
 - GitHub conditions on `check_run_id` or a `repo_property_*` custom property no longer warn as unknown claims or fail `validate -strict`.
 - An S3 JWKS cache object with no `value` is a miss, not a nil hit that kept a key-rotation refetch from rewriting the cache.
