@@ -160,7 +160,7 @@ func TestDynamoDBCacheMissAndErrors(t *testing.T) {
 		{"oversized Value", func(*dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
 			return &dynamodb.GetItemOutput{Item: map[string]ddbtypes.AttributeValue{
 				"Key":        &ddbtypes.AttributeValueMemberS{Value: "key1"},
-				"Value":      &ddbtypes.AttributeValueMemberS{Value: strings.Repeat("x", int(Defaults.MaxItemSize)+1)},
+				"Value":      &ddbtypes.AttributeValueMemberS{Value: paddedJSON(`{"keys":[],"pad":"`, int(Defaults.MaxItemSize)+1)},
 				"Expiration": &ddbtypes.AttributeValueMemberS{Value: time.Now().Add(time.Minute).Format(time.RFC3339)},
 			}}, nil
 		}},

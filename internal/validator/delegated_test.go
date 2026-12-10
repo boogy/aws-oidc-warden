@@ -470,7 +470,7 @@ func TestTimeBounds(t *testing.T) {
 		"iat in future": {"iss": a.url, "aud": "aud-a", "sub": "s", "repository": "myorg/repo",
 			"iat": now.Add(1 * time.Hour).Unix(), "exp": now.Add(2 * time.Hour).Unix()},
 		"nbf in future": {"iss": a.url, "aud": "aud-a", "sub": "s", "repository": "myorg/repo",
-			"iat": now.Unix(), "nbf": now.Add(1 * time.Hour).Unix(), "exp": now.Add(2 * time.Hour).Unix()},
+			"iat": now.Unix(), "nbf": now.Add(1 * time.Hour).Unix(), "exp": now.Add(10 * time.Minute).Unix()},
 		"no exp": {"iss": a.url, "aud": "aud-a", "sub": "s", "repository": "myorg/repo",
 			"iat": now.Unix()},
 		"lifetime over cap": {"iss": a.url, "aud": "aud-a", "sub": "s", "repository": "myorg/repo",

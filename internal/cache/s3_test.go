@@ -135,7 +135,7 @@ func TestS3CacheMissAndErrors(t *testing.T) {
 			return nil, errors.New("access denied")
 		}},
 		{"oversized body", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
-			body := io.NopCloser(strings.NewReader(strings.Repeat("x", int(Defaults.MaxItemSize)+1)))
+			body := io.NopCloser(strings.NewReader(paddedJSON(`{"value":{"keys":[]},"expiration":"2999-01-01T00:00:00Z","pad":"`, int(Defaults.MaxItemSize)+1)))
 			return &s3.GetObjectOutput{Body: body}, nil
 		}},
 		{"invalid JSON", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
