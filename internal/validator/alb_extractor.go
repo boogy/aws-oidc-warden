@@ -29,6 +29,12 @@ const defaultALBKeyEndpoint = "https://public-keys.auth.elb.%s.amazonaws.com/%s"
 // albRegionRe constrains AWS_REGION before it is interpolated into the key endpoint URL.
 var albRegionRe = regexp.MustCompile(`^[a-z]{2}-[a-z]+-\d+$`)
 
+// albGovKeyEndpoints are the GovCloud ALB key URLs, which AWS hosts on S3 rather than public-keys.auth.elb.
+var albGovKeyEndpoints = map[string]string{
+	"us-gov-west-1": "https://s3-us-gov-west-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-west-1/%s",
+	"us-gov-east-1": "https://s3-us-gov-east-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-east-1/%s",
+}
+
 // albKeyCache is a short-lived in-memory cache for ALB EC public keys and failed lookups, keyed by kid.
 type albKeyCache struct {
 	mu       sync.RWMutex
@@ -318,25 +324,30 @@ func bindALBHeader(mc jwt.MapClaims, header map[string]any) error {
 	return nil
 }
 
+func (a *ALBExtractor) keyURL(region, kid string) (string, error) {
+	if a.testEndpoint {
+		return fmt.Sprintf(a.keyEndpointFmt, kid), nil
+	}
+	if region == "" {
+		return "", fmt.Errorf("AWSRegion is required for ALB public key lookup; set AWS_REGION env var")
+	}
+	if gov, ok := albGovKeyEndpoints[region]; ok {
+		return fmt.Sprintf(gov, kid), nil
+	}
+	if !albRegionRe.MatchString(region) {
+		return "", fmt.Errorf("AWSRegion %q is not a valid AWS region", region)
+	}
+	return fmt.Sprintf(a.keyEndpointFmt, region, kid), nil
+}
+
 func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (*ecdsa.PublicKey, error) {
 	if key, ok := a.keyCache.get(kid); ok {
 		return key, nil
 	}
 
-	if !a.testEndpoint {
-		if region == "" {
-			return nil, fmt.Errorf("AWSRegion is required for ALB public key lookup; set AWS_REGION env var")
-		}
-		if !albRegionRe.MatchString(region) {
-			return nil, fmt.Errorf("AWSRegion %q is not a valid AWS region", region)
-		}
-	}
-
-	var keyURL string
-	if !a.testEndpoint {
-		keyURL = fmt.Sprintf(a.keyEndpointFmt, region, kid)
-	} else {
-		keyURL = fmt.Sprintf(a.keyEndpointFmt, kid)
+	keyURL, err := a.keyURL(region, kid)
+	if err != nil {
+		return nil, err
 	}
 
 	// Detached so one caller's cancellation can't fail, or memoize a failure for, the others sharing the flight.

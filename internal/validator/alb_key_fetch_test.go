@@ -482,3 +482,33 @@ func TestALBKeyCacheVerifiedKidSurvivesCapAndRefresh(t *testing.T) {
 		})
 	}
 }
+
+func TestALBKeyURLByRegion(t *testing.T) {
+	a := &ALBExtractor{keyEndpointFmt: defaultALBKeyEndpoint}
+	tests := []struct {
+		region, want string
+		wantErr      bool
+	}{
+		{region: "us-east-1", want: "https://public-keys.auth.elb.us-east-1.amazonaws.com/k1"},
+		{region: "us-gov-west-1", want: "https://s3-us-gov-west-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-west-1/k1"},
+		{region: "us-gov-east-1", want: "https://s3-us-gov-east-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-east-1/k1"},
+		{region: "", wantErr: true},
+		{region: "us-gov-north-9", wantErr: true},
+		{region: "evil.com/x", wantErr: true},
+		{region: "us-east-1.attacker.com#", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.region, func(t *testing.T) {
+			got, err := a.keyURL(tt.region, "k1")
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("keyURL(%q) = %q, want error", tt.region, got)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("keyURL(%q) = %q, %v; want %q", tt.region, got, err, tt.want)
+			}
+		})
+	}
+}
