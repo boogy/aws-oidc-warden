@@ -44,9 +44,7 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 		s, _ := claims[key].(string)
 		return s
 	}
-	// claimMatchesTag: a list claim matches if any element does; scalars go
-	// through claimText so non-string JSON values compare too. Unreadable
-	// (object/null/absent) never matches — fail-closed, claim.* only narrows.
+	// Unreadable claim values (object/null/absent) never match: claim.* only narrows.
 	claimMatchesTag := func(key, tagVal string) bool {
 		switch v := claims[key].(type) {
 		case []any:
@@ -79,8 +77,6 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 		return false
 	}
 
-	// Identity gate: subject OR repo OR repo-owner. At least one must be
-	// present and match.
 	subjectTag, hasSubject := get("subject")
 	repoTag, hasRepo := get("repo")
 	ownerTag, hasOwner := get("repo-owner")

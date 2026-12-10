@@ -1322,8 +1322,6 @@ func (c *Config) Validate() error {
 
 	c.index = buildAuthzIndex(c.effective)
 
-	// Per-issuer set of claim names the config explicitly references, for the
-	// audit record's inclusion test on non-github providers (see auditable.go).
 	c.auditable = make(map[string]map[string]bool, len(c.Issuers))
 	for i := range c.Issuers {
 		iss := c.Issuers[i].Issuer
@@ -1384,8 +1382,6 @@ func (c *Config) Validate() error {
 		c.TagAuth.prefixByIssuer = issuerTagPrefixes(c.Issuers)
 	}
 
-	// Normalize cross-account transport defaults, mirroring the tag-auth block
-	// above for directly-built Configs.
 	if c.CrossAccount != nil && c.CrossAccount.Enabled {
 		if c.CrossAccount.SpokeRoleName == "" {
 			c.CrossAccount.SpokeRoleName = "aow-spoke"
@@ -1415,15 +1411,13 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	// Validate jwt_validation.mode, defaulting to "self" if not set.
 	if c.JWTValidation.Mode == "" {
 		c.JWTValidation.Mode = "self"
 	}
 	if err := checkJWTMode(c.JWTValidation.Mode); err != nil {
 		return err
 	}
-	// alb_expected_signer is required in alb mode — without it any ALB can inject
-	// a signed OIDC header and impersonate any GitHub repository (cross-ALB spoofing).
+	// Without alb_expected_signer any ALB can inject a signed header (cross-ALB spoofing).
 	if c.JWTValidation.Mode == "alb" && c.JWTValidation.ALBExpectedSigner == "" {
 		return fmt.Errorf("jwt_validation.alb_expected_signer is required in alb mode to prevent cross-ALB token injection")
 	}
