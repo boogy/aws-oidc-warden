@@ -945,6 +945,15 @@ func TestInheritedConditionTypoWarnsOncePerSubject(t *testing.T) {
       - role: "` + rsPlan + `"
         session_tags: {two: "custom_two"}
 `, 1},
+		{"check_run_id is a GitHub claim", "check_run_id", `
+      - "` + rsAudit + `"
+`, 0},
+		{"repo_property_ custom properties are GitHub claims", "repo_property_business_unit", `
+      - "` + rsAudit + `"
+`, 0},
+		{"bare repo_property_ prefix is not a claim", "repo_property_", `
+      - "` + rsAudit + `"
+`, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := `

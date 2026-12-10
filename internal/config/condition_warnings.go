@@ -40,7 +40,7 @@ func buildGitHubClaimNames() map[string]bool {
 	walk(reflect.TypeFor[types.Claims]())
 
 	// Claims GitHub issues that types.Claims does not model as a field.
-	for _, extra := range []string{"environment", "enterprise", "enterprise_id", "issuer_scope"} {
+	for _, extra := range []string{"check_run_id", "environment", "enterprise", "enterprise_id", "issuer_scope"} {
 		names[extra] = true
 	}
 	return names
@@ -149,13 +149,19 @@ func warnUnknownClaims(claims map[string]Patterns, prefix, where string, known m
 		code = "condition_none_of_unknown_claim"
 	}
 	for _, claim := range utils.SortedKeys(claims) {
-		if !known[claim] {
+		if !known[claim] && !isGitHubRepoProperty(claim) {
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning, msg,
 				slog.String("warning", code),
 				slog.String("mapping", where),
 				slog.String("key", prefix+"."+claim))
 		}
 	}
+}
+
+// isGitHubRepoProperty reports whether claim is a GitHub repository custom-property claim.
+func isGitHubRepoProperty(claim string) bool {
+	rest, ok := strings.CutPrefix(claim, "repo_property_")
+	return ok && rest != ""
 }
 
 func warnConditionGroup(nodes []*Condition, path, name, where string, known map[string]bool, underNoneOf bool) {
