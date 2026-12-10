@@ -498,7 +498,7 @@ func normalizeClaims(raw jwt.MapClaims, provider string, mappings map[string]str
 }
 
 // genKeyFuncForIssuer returns a jwt.Keyfunc resolving a token's kid within issuer's JWKS.
-// A candidate must also match use, alg and key-type family (blocks alg confusion); scanning continues past mismatches.
+// A candidate must also match use, alg and key-type family (blocks alg confusion); every usable candidate is tried.
 func (t *TokenValidator) genKeyFuncForIssuer(issuer string, jwks *types.JWKS) jwt.Keyfunc {
 	return func(token *jwt.Token) (any, error) {
 		kid, ok := token.Header["kid"].(string)
@@ -508,6 +508,10 @@ func (t *TokenValidator) genKeyFuncForIssuer(issuer string, jwks *types.JWKS) jw
 		tokenAlg, _ := token.Header["alg"].(string)
 
 		kidPresent := false
+		var (
+			keys     []jwt.VerificationKey
+			firstErr error
+		)
 		for _, key := range jwks.Keys {
 			if key.KeyID != kid {
 				continue
@@ -521,15 +525,27 @@ func (t *TokenValidator) genKeyFuncForIssuer(issuer string, jwks *types.JWKS) jw
 			}
 			switch {
 			case key.KeyType == "RSA" && strings.HasPrefix(tokenAlg, "RS"):
-				return t.resolveKey(issuer, key)
-			case key.KeyType == "EC" && strings.HasPrefix(tokenAlg, "ES"):
-				if key.Crv != ecCurveForAlg[tokenAlg] {
-					continue
-				}
-				return t.resolveKey(issuer, key)
+			case key.KeyType == "EC" && strings.HasPrefix(tokenAlg, "ES") && key.Crv == ecCurveForAlg[tokenAlg]:
+			default:
+				continue
 			}
+			k, err := t.resolveKey(issuer, key)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			keys = append(keys, k)
 		}
-		if kidPresent {
+		switch {
+		case len(keys) == 1:
+			return keys[0], nil
+		case len(keys) > 1:
+			return jwt.VerificationKeySet{Keys: keys}, nil
+		case firstErr != nil:
+			return nil, firstErr
+		case kidPresent:
 			return nil, fmt.Errorf("kid %q present but no key matches required use/alg/key-type", kid)
 		}
 		return nil, ErrKeyNotFound
