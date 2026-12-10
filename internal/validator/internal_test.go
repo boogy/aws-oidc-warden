@@ -941,3 +941,15 @@ func TestResolveKey_RotationUnderReusedKidReparses(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, newPriv.PublicKey.Equal(got))
 }
+
+func TestMapClaimsFromStringsRejectsNonFiniteTimes(t *testing.T) {
+	for _, v := range []string{"Inf", "+Inf", "-Inf", "NaN", "infinity"} {
+		_, err := mapClaimsFromStrings(map[string]string{"exp": v})
+		if err == nil {
+			t.Errorf("exp=%q accepted", v)
+		}
+	}
+	if _, err := mapClaimsFromStrings(map[string]string{"exp": "1700000000.5"}); err != nil {
+		t.Errorf("finite exp rejected: %v", err)
+	}
+}
