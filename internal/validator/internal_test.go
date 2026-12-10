@@ -306,6 +306,8 @@ func TestParseRSAKey_ExponentValidation(t *testing.T) {
 	}{
 		{"E=1 rejected (below minimum)", encodeE(1), true},
 		{"E=2 rejected (even)", encodeE(2), true},
+		{"E=4 rejected (even)", encodeE(4), true},
+		{"E=65536 rejected (even)", encodeE(1, 0, 0), true},
 		{"oversized 9-byte exponent rejected", encodeE(1, 2, 3, 4, 5, 6, 7, 8, 9), true},
 		{"E=65537 accepted", encodeE(1, 0, 1), false},
 		{"E=3 accepted", encodeE(3), false},

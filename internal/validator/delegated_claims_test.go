@@ -42,3 +42,65 @@ func TestCheckClaimsWithoutIAT(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckClaimsTimeBoundsAtLeeway(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	spec := &issuerSpec{Issuer: "https://i", Provider: "github", Audiences: []string{"a"}}
+	const leeway = 30 * time.Second
+	b := claimBounds{leeway: leeway, maxLifetime: time.Hour, maxAge: time.Hour}
+	at := func(d time.Duration) float64 { return float64(now.Add(d).Unix()) }
+
+	for _, tc := range []struct {
+		name          string
+		iat, exp, nbf time.Duration
+		wantErr       bool
+	}{
+		{"exp exactly leeway ago rejected", -time.Minute, -leeway, 0, true},
+		{"exp just inside leeway accepted", -time.Minute, -leeway + time.Second, 0, false},
+		{"iat exactly leeway ahead accepted", leeway, 10 * time.Minute, 0, false},
+		{"iat past leeway ahead rejected", leeway + time.Second, 10 * time.Minute, 0, true},
+		{"nbf exactly leeway ahead accepted", 0, 10 * time.Minute, leeway, false},
+		{"nbf past leeway ahead rejected", 0, 10 * time.Minute, leeway + time.Second, true},
+		{"nbf far in future rejected", 0, 10 * time.Minute, time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := jwt.MapClaims{"sub": "s", "aud": "a", "repository": "o/r", "iat": at(tc.iat), "exp": at(tc.exp)}
+			if tc.nbf != 0 {
+				raw["nbf"] = at(tc.nbf)
+			}
+			_, err := checkAndNormalizeClaims(raw, spec, b, now)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestNormalizeClaimsSubjectSource(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		provider string
+		mappings map[string]string
+		raw      jwt.MapClaims
+		want     string
+	}{
+		{"github defaults to repository", "github", nil, jwt.MapClaims{"repository": "o/r", "environment": "prod"}, "o/r"},
+		{"github honors subject mapping", "github", map[string]string{"subject": "environment"}, jwt.MapClaims{"repository": "o/r", "environment": "prod"}, "prod"},
+		{"github empty repository rejected", "github", nil, jwt.MapClaims{"repository": ""}, ""},
+		{"generic empty mapped subject rejected", "generic", map[string]string{"subject": "project_path"}, jwt.MapClaims{"project_path": ""}, ""},
+		{"generic non-string mapped subject rejected", "generic", map[string]string{"subject": "project_path"}, jwt.MapClaims{"project_path": float64(7)}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := normalizeClaims(tc.raw, tc.provider, tc.mappings)
+			if tc.want == "" {
+				if err == nil {
+					t.Fatalf("subject %q accepted, want error", c.Subject)
+				}
+				return
+			}
+			if err != nil || c.Subject != tc.want {
+				t.Fatalf("subject = %v, err = %v, want %q", c, err, tc.want)
+			}
+		})
+	}
+}

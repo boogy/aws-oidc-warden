@@ -18,6 +18,11 @@ func testJWKS(kid string) *types.JWKS {
 	return &types.JWKS{Keys: []types.JSONWebKey{{KeyID: kid, KeyType: "RSA"}}}
 }
 
+// paddedJSON closes prefix's open string so the result is valid JSON of exactly size bytes.
+func paddedJSON(prefix string, size int) string {
+	return prefix + strings.Repeat("x", size-len(prefix)-2) + `"}`
+}
+
 func TestMemoryCacheRoundtrip(t *testing.T) {
 	c := NewMemoryCache()
 
