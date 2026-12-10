@@ -154,7 +154,7 @@ If a `kid` matches but fails these checks, scanning **continues** (a duplicate `
 
 **Key material is validated defensively** (a compromised JWKS source must not enable offline forgery):
 
-- **RSA:** modulus **≥ 2048 bits** or the key is rejected.
+- **RSA:** modulus **2048–16384 bits** or the key is rejected.
 - **EC:** the point must lie on its declared curve (`P-256`/`P-384`/`P-521`); off-curve or identity points are rejected. Unsupported curves are rejected.
 
 ---
@@ -284,7 +284,7 @@ The end-to-end pipeline is the diagram under the table of contents. Key lookup a
 1. Unverified `iss` is used for **routing only**; identity/authz use verified, re-asserted claims.
 2. Canonical `Subject` is always **derived**, never self-asserted.
 3. Algorithm allow-list is **RS/ES 256–512** — never `none`/`HS*`.
-4. Key selection pins `kid` + `alg` + `use` + key-type↔alg-family; RSA ≥ 2048; EC verified on-curve.
+4. Key selection pins `kid` + `alg` + `use` + key-type↔alg-family; RSA 2048–16384 bits; EC verified on-curve.
 5. Audience is **per-issuer isolated**, ANY-match, empty ⇒ deny.
 6. Delegated modes re-validate everything except signature and route through the **same** claim-check path as self mode.
 7. Outbound JWKS/discovery fetches are **SSRF-hardened** and bounded.

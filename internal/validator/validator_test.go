@@ -664,21 +664,30 @@ func TestGenKeyFunc(t *testing.T) {
 	assert.True(t, parsedToken.Valid)
 }
 
-func TestGenKeyFunc_RejectsShortRSAKey(t *testing.T) {
-	// A 1024-bit RSA key must be rejected by the minimum-key-size guard.
+func TestGenKeyFunc_RejectsRSAKeySizeOutOfBounds(t *testing.T) {
 	shortKey, err := rsa.GenerateKey(rand.Reader, 1024)
 	require.NoError(t, err)
+	oversized := &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 16384), E: 65537}
 
-	keyID := "short-rsa-key"
-	jwks := createJWKS(keyID, &shortKey.PublicKey)
+	for _, tc := range []struct {
+		name string
+		pub  *rsa.PublicKey
+		want string
+	}{
+		{"1024 bits", &shortKey.PublicKey, "RSA key too short"},
+		{"16385 bits", oversized, "RSA key too long"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			jwks := createJWKS("k", tc.pub)
+			v := staticValidator(&config.Config{}, nil)
+			token := jwt.New(jwt.SigningMethodRS256)
+			token.Header["kid"] = "k"
 
-	v := staticValidator(&config.Config{}, nil)
-	token := jwt.New(jwt.SigningMethodRS256)
-	token.Header["kid"] = keyID
-
-	_, err = v.GenKeyFunc(jwks)(token)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "RSA key too short")
+			_, err := v.GenKeyFunc(jwks)(token)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
 }
 
 func TestGenKeyFunc_MissingKID(t *testing.T) {

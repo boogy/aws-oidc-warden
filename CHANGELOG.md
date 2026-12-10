@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`) or spell `.+` as `..*` or `.*.`, in subjects, conditions and role paths; a config using one now fails to load. Migration: make the prefix required (`x.*`, `a.*`) or list the values, and run `validate` against the config before upgrading.
 - Tag-auth denies a role carrying a key under the tag prefix that names no dimension or `claim.<name>` (`aow/Branch`, `aow/brnach`, even beside an issuer prefix `aow/b`) or under the prefix in another case (`AOW/branch`, or `aow/GL/branch` beside a nested prefix `aow/gl/`), instead of skipping that narrowing tag, and logs it as `authz.tag_auth.unknown_key`. Migration: rename or remove such tags before upgrading.
 - **Tag-auth read IAM `GetRole` for every new role name a caller sent, so a flood of names could spend the account's IAM quota.** Uncached reads share a per-instance budget (burst 20, then 5/s); over it, the request fails 503 `role_tags_unavailable`.
+- JWKS RSA keys over 16384 bits are rejected, bounding the cost of each signature check.
 - Tag-auth values OR on `+` as well as spaces (`main+release`). Migration: a tag value relying on a literal `+` (e.g. an email claim) now matches each `+`-separated piece instead of itself.
 
 ### Added
