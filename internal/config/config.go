@@ -148,9 +148,7 @@ type IssuerConfig struct {
 	Audiences []string `mapstructure:"audiences" json:"audiences,omitempty"` // Audiences accepted for this issuer (ANY-match)
 	JWKSURI   string   `mapstructure:"jwks_uri"  json:"jwks_uri,omitempty"`  // Optional explicit JWKS URI; skips OIDC discovery when set
 
-	// ClaimMappings projects raw provider claims onto canonical fields.
-	// Keys are canonical field names (e.g. "subject"); values are the raw
-	// verified claim name to read. Non-github issuers must define "subject".
+	// ClaimMappings maps canonical field names to raw verified claim names.
 	ClaimMappings map[string]string `mapstructure:"claim_mappings" json:"claim_mappings,omitempty"`
 
 	// RequiredClaims lists raw verified claim names that must be present, not
@@ -919,9 +917,7 @@ func (k *Cache) Validate() error {
 	return nil
 }
 
-// LeewayOrDefault returns the configured jwt_leeway, or the default when
-// unset (nil). Safe on a config that never ran Validate() (e.g. hand-built
-// test configs).
+// LeewayOrDefault returns jwt_leeway, or the default when unset.
 func (c *Config) LeewayOrDefault() time.Duration {
 	if c.JWTLeeway == nil {
 		return defaultJWTLeeway
@@ -1082,9 +1078,7 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("log_level must be one of debug/info/warn/error, got %q", c.LogLevel)
 	}
 	if c.AuditRequired && (!c.LogToS3 || c.LogBucket == "") {
-		// Never write back: Provider clones the pristine base each reload, so a
-		// mutation here would be permanent and block a later reload from
-		// re-engaging enforcement. AuditEnforced() re-derives per snapshot.
+		// Never write back: a mutation would persist into the pristine base across reloads.
 		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 			"audit_required is set but log_to_s3/log_bucket are not configured; "+
 				"the durable audit trail is inactive until both are set (decisions still log to CloudWatch)",
@@ -2037,9 +2031,7 @@ func roleIdentityKey(role string) string {
 	return partition + ":" + mappedRoleKey(role)
 }
 
-// issuerTagPrefixes indexes the per-issuer tag_prefix overrides. An issuer
-// that declares none is absent, so TagAuth.prefixFor falls back to the global
-// tag_auth.tag_prefix.
+// issuerTagPrefixes indexes per-issuer tag_prefix overrides; absent issuers use the global prefix.
 func issuerTagPrefixes(issuers []IssuerConfig) map[string]string {
 	var m map[string]string
 	for i := range issuers {
@@ -2086,16 +2078,12 @@ func (c *Config) EffectiveSessionTags(issuer string, d Decision) map[string]stri
 	return iss.SessionTags
 }
 
-// FindSessionPolicy returns the session policy from the mapping that
-// authorized role for (issuer, subject), or (nil, nil) when none did.
-// See docs/CONFIGURATION.md for the selection rules.
+// FindSessionPolicy returns the session policy from the mapping that authorized role, or (nil, nil).
 func (c *Config) FindSessionPolicy(issuer, subject, role string, claims map[string]any) (*string, *string) {
 	return c.Authorize(issuer, subject, role, claims).SessionPolicy()
 }
 
-// FindRoleSessionName returns the STS session name override from the mapping
-// that authorized role for (issuer, subject), or "" (use the global
-// RoleSessionName).
+// FindRoleSessionName returns the authorizing mapping's session name override, or "".
 func (c *Config) FindRoleSessionName(issuer, subject, role string, claims map[string]any) string {
 	return c.Authorize(issuer, subject, role, claims).RoleSessionName()
 }
@@ -2106,9 +2094,7 @@ func (c *Config) AuthorizeRoles(issuer, subject string, claims map[string]any) (
 	return d.Matched, d.Roles
 }
 
-// Decision is one authorization pass's result: whether any mapping matched,
-// the union of roles granted, and the mapping that authorized the requested
-// role.
+// Decision is one authorization pass's result.
 type Decision struct {
 	Matched      bool     // some mapping matched subject AND its conditions
 	Roles        []string // union of literal roles granted by every matched mapping; patterns are in RolePatterns
@@ -2173,9 +2159,7 @@ func (d Decision) SessionNameAllowed() bool {
 	return d.authorizing != nil && d.authorizing.AllowSessionName
 }
 
-// Authorize evaluates every mapping bound to issuer whose subject pattern
-// matches subject and whose conditions are satisfied by claims, in one walk.
-// Pass "" for role when only the role union is wanted.
+// Authorize evaluates issuer's mappings against subject and claims; role "" returns only the union.
 func (c *Config) Authorize(issuer, subject, role string, claims map[string]any) Decision {
 	r := RoleRef{arn: role}
 	if c.tagPatterns != nil {

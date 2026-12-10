@@ -222,9 +222,7 @@ func valueInList(claimVal, tagVal string) bool {
 	return false
 }
 
-// repoMatches reports whether claimRepo matches the aow/repo tag value. A
-// bare (no "/") token expands to "<defaultOrg>/<token>"; empty defaultOrg
-// means bare tokens never match.
+// repoMatches reports whether claimRepo matches tagVal; a bare token needs a non-empty defaultOrg.
 func repoMatches(claimRepo, tagVal, defaultOrg string) bool {
 	if claimRepo == "" {
 		return false

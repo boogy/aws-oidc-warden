@@ -19,17 +19,12 @@ func NewSelfExtractor(v TokenValidatorInterface) *SelfExtractor {
 	return &SelfExtractor{v: v}
 }
 
-// pinnedValidator is the optional seam a validator implements to be decided
-// by a caller-supplied config generation. Unexported, so only *TokenValidator
-// satisfies it; an external mock of TokenValidatorInterface takes the
-// Validate path below unchanged.
+// pinnedValidator validates against a caller-supplied config generation.
 type pinnedValidator interface {
 	validateWith(ctx context.Context, cfg *config.Config, tokenString string) (*types.Claims, error)
 }
 
-// Extract validates the JWT in input.Token and returns the verified claims.
-// When the caller pinned a config (ExtractionInput.Config), the token is
-// validated against that same generation rather than a fresh provider read.
+// Extract validates input.Token against input.Config when set and returns the verified claims.
 func (s *SelfExtractor) Extract(ctx context.Context, input ExtractionInput) (*types.Claims, error) {
 	if input.Token == "" {
 		return nil, fmt.Errorf("token is required in self-validation mode")

@@ -74,10 +74,7 @@ type issuerSpec struct {
 type snapshot struct {
 	registry map[string]*issuerSpec
 
-	// builtFrom is the config this registry was projected from, kept inside
-	// the snapshot so both publish atomically in one store: two separate
-	// atomic pointers could let a reader observe a registry from config B
-	// labelled as built from config A.
+	// builtFrom shares the snapshot so registry and config publish atomically.
 	builtFrom *config.Config
 }
 
@@ -91,9 +88,7 @@ func buildSnapshot(cfg *config.Config) *snapshot {
 	return &snapshot{registry: registry, builtFrom: cfg}
 }
 
-// newIssuerSpec projects one config.IssuerConfig into the immutable
-// issuerSpec used on the request path. Shared by the self-mode registry
-// (buildSnapshot) and the delegated (apigw/alb) extractor constructors.
+// newIssuerSpec projects one config.IssuerConfig into the immutable request-path issuerSpec.
 func newIssuerSpec(ic *config.IssuerConfig) *issuerSpec {
 	spec := &issuerSpec{
 		Issuer:         ic.Issuer,
@@ -143,9 +138,7 @@ func WithTimeNow(now func() time.Time) TokenValidatorOption {
 	}
 }
 
-// NewTokenValidator creates a TokenValidator that reads its issuer registry
-// from provider on every Validate call, so a hot-reloaded config change takes
-// effect without a restart. Call once during bootstrap, never per request.
+// NewTokenValidator creates a TokenValidator that reads its issuer registry from provider per call.
 func NewTokenValidator(provider *config.Provider, jwksCache cache.Cache, opts ...TokenValidatorOption) *TokenValidator {
 	cfg := provider.Get()
 
@@ -263,9 +256,7 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 	raw := jwt.MapClaims{}
 	token, err := parser.ParseWithClaims(tokenString, raw, t.genKeyFuncForIssuer(spec.Issuer, jwks))
 
-	// A key-not-found miss may mean the issuer rotated keys: force one
-	// cache-bypassing refetch and retry, subject to the per-(issuer,kid)
-	// refetch limiter.
+	// A kid miss may be a key rotation: one rate-limited cache-bypassing refetch.
 	if err != nil && errors.Is(err, ErrKeyNotFound) {
 		kid, _ := token.Header["kid"].(string)
 		// Must precede refetch.allow: a suppressed fetch would spend the kid's slot.
@@ -334,9 +325,7 @@ func malformedTokenErr(reason string) error {
 	return fmt.Errorf("failed to parse token: %w: %s", jwt.ErrTokenMalformed, reason)
 }
 
-// audienceMatches reports whether any of the token's audiences matches any of
-// the issuer's configured audiences (ANY-match). A missing/empty audience on
-// either side denies.
+// audienceMatches reports whether any token audience matches any expected one; empty denies.
 func audienceMatches(tokenAudiences jwt.ClaimStrings, expected []string) bool {
 	if len(tokenAudiences) == 0 || len(expected) == 0 {
 		return false
@@ -349,16 +338,12 @@ func audienceMatches(tokenAudiences jwt.ClaimStrings, expected []string) bool {
 	return false
 }
 
-// providerAdapter derives canonical claims from an issuer's verified raw
-// claims for one provider. Adding a provider = implement this interface and
-// register it in providerAdapters; no core Validate()/normalizeClaims edits.
+// providerAdapter derives canonical claims from one provider's verified raw claims.
 type providerAdapter interface {
 	// subject returns the canonical subject for raw, given the issuer's
 	// configured claim_mappings (may be nil).
 	subject(raw jwt.MapClaims, mappings map[string]string) (string, error)
-	// populate does provider-specific population on top of the registered
-	// claims already set by populateRegisteredClaims. Must never set
-	// claims.Subject — that is set once, afterward, by normalizeClaims.
+	// populate must never set claims.Subject; normalizeClaims owns it.
 	populate(raw jwt.MapClaims, claims *types.Claims) error
 }
 
@@ -443,9 +428,7 @@ func stringClaim(raw jwt.MapClaims, name string) (string, error) {
 	return s, nil
 }
 
-// populateRegisteredClaims copies the standard registered claims (iss, aud,
-// exp, iat, nbf, jti) from raw into claims.RegisteredClaims. Deliberately
-// does NOT set claims.Subject — see the types.Claims doc.
+// populateRegisteredClaims copies iss, aud, exp, iat, nbf and jti from raw; never sub.
 func populateRegisteredClaims(raw jwt.MapClaims, claims *types.Claims) error {
 	iss, err := raw.GetIssuer()
 	if err != nil {
