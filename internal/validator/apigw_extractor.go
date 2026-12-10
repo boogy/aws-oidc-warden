@@ -3,6 +3,7 @@ package validator
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -104,6 +105,9 @@ func mapClaimsFromStrings(raw map[string]string) (jwt.MapClaims, error) {
 		f, err := strconv.ParseFloat(v, 64)
 		if err != nil {
 			return nil, fmt.Errorf("claim %q is not numeric: %w", k, err)
+		}
+		if math.IsInf(f, 0) || math.IsNaN(f) {
+			return nil, fmt.Errorf("claim %q is not finite", k)
 		}
 		mc[k] = f
 	}
