@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/types"
@@ -37,21 +38,23 @@ func TestMemoryCacheRoundtrip(t *testing.T) {
 }
 
 func TestMemoryCacheTTLExpiry(t *testing.T) {
-	c := NewMemoryCache().(*memoryCache)
+	synctest.Test(t, func(t *testing.T) {
+		c := NewMemoryCache().(*memoryCache)
 
-	c.Set(context.Background(), "key1", testJWKS("kid1"), time.Nanosecond)
-	time.Sleep(2 * time.Millisecond)
+		c.Set(context.Background(), "key1", testJWKS("kid1"), time.Second)
+		time.Sleep(2 * time.Second)
 
-	if _, found := c.Get(context.Background(), "key1"); found {
-		t.Fatal("expected miss for expired entry")
-	}
+		if _, found := c.Get(context.Background(), "key1"); found {
+			t.Fatal("expected miss for expired entry")
+		}
 
-	c.local.mu.Lock()
-	_, stillThere := c.local.entries["key1"]
-	c.local.mu.Unlock()
-	if stillThere {
-		t.Fatal("expired entry should be removed on Get")
-	}
+		c.local.mu.Lock()
+		_, stillThere := c.local.entries["key1"]
+		c.local.mu.Unlock()
+		if stillThere {
+			t.Fatal("expired entry should be removed on Get")
+		}
+	})
 }
 
 func TestMemoryCacheDefaultTTL(t *testing.T) {
@@ -82,30 +85,32 @@ func TestMemoryCacheOptionsHonored(t *testing.T) {
 }
 
 func TestMemoryCacheLRUEviction(t *testing.T) {
-	c := NewMemoryCache(WithMemoryMaxSize(2))
+	synctest.Test(t, func(t *testing.T) {
+		c := NewMemoryCache(WithMemoryMaxSize(2))
 
-	c.Set(context.Background(), "a", testJWKS("a"), time.Minute)
-	time.Sleep(time.Millisecond)
-	c.Set(context.Background(), "b", testJWKS("b"), time.Minute)
-	time.Sleep(time.Millisecond)
+		c.Set(context.Background(), "a", testJWKS("a"), time.Minute)
+		time.Sleep(time.Millisecond)
+		c.Set(context.Background(), "b", testJWKS("b"), time.Minute)
+		time.Sleep(time.Millisecond)
 
-	// Touch "a" so "b" becomes least recently used
-	if _, found := c.Get(context.Background(), "a"); !found {
-		t.Fatal("expected hit for a")
-	}
-	time.Sleep(time.Millisecond)
+		// Touch "a" so "b" becomes least recently used
+		if _, found := c.Get(context.Background(), "a"); !found {
+			t.Fatal("expected hit for a")
+		}
+		time.Sleep(time.Millisecond)
 
-	c.Set(context.Background(), "c", testJWKS("c"), time.Minute)
+		c.Set(context.Background(), "c", testJWKS("c"), time.Minute)
 
-	if _, found := c.Get(context.Background(), "b"); found {
-		t.Fatal("expected b to be evicted as LRU")
-	}
-	if _, found := c.Get(context.Background(), "a"); !found {
-		t.Fatal("a should survive eviction")
-	}
-	if _, found := c.Get(context.Background(), "c"); !found {
-		t.Fatal("c should be present")
-	}
+		if _, found := c.Get(context.Background(), "b"); found {
+			t.Fatal("expected b to be evicted as LRU")
+		}
+		if _, found := c.Get(context.Background(), "a"); !found {
+			t.Fatal("a should survive eviction")
+		}
+		if _, found := c.Get(context.Background(), "c"); !found {
+			t.Fatal("c should be present")
+		}
+	})
 }
 
 func TestMemoryCacheNoEvictionOnOverwrite(t *testing.T) {
