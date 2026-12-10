@@ -604,8 +604,14 @@ func parseRSAKey(key types.JSONWebKey) (*rsa.PublicKey, error) {
 	if pub.N.BitLen() < 2048 {
 		return nil, fmt.Errorf("RSA key too short: %d bits (minimum 2048)", pub.N.BitLen())
 	}
+	if pub.N.BitLen() > maxRSAKeyBits {
+		return nil, fmt.Errorf("RSA key too long: %d bits (maximum %d)", pub.N.BitLen(), maxRSAKeyBits)
+	}
 	return pub, nil
 }
+
+// maxRSAKeyBits bounds verify cost; real RSA keys stop at 8192 bits.
+const maxRSAKeyBits = 16384
 
 func parseECKey(key types.JSONWebKey) (*ecdsa.PublicKey, error) {
 	if key.X == "" || key.Y == "" || key.Crv == "" {
