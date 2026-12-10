@@ -184,7 +184,10 @@ func (c *s3Cache) getFromS3(ctx context.Context, key string) (*types.JWKS, time.
 	}
 
 	var item s3CacheItem
-	if err := json.Unmarshal(bodyBytes, &item); err != nil {
+	if err := json.Unmarshal(bodyBytes, &item); err != nil || item.Value == nil {
+		if err == nil {
+			err = errors.New("missing value")
+		}
 		logevent.Error(ctx, nil, logevent.CacheItemInvalid, "failed to decode S3 cache item",
 			cacheAttrs(backendS3, key, slog.String("error", err.Error()))...)
 		return nil, time.Time{}, false

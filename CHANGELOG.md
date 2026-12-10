@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An S3 JWKS cache object with no `value` is a miss, not a nil hit that kept a key-rotation refetch from rewriting the cache.
 - `alb` mode works in GovCloud: `us-gov-west-1` and `us-gov-east-1` fetch keys from AWS's documented S3 endpoints instead of failing every request.
 - Audit objects follow a hot-reloaded `log_prefix`, as they already followed `log_bucket`, instead of keeping the boot prefix.
 - An unreachable ALB key endpoint, or one answering 429/5xx, returns 503 `issuer_keys_unavailable` instead of 401 `token_invalid`.

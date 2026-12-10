@@ -271,6 +271,27 @@ func TestFetchJWKS_UnchangedWriteStillRepopulatesAnEvictedCache(t *testing.T) {
 	assert.Equal(t, before+1, cc.sets.Load(), "an entry no longer cached is written even if the hash matches")
 }
 
+func TestFetchJWKS_UnchangedWriteReplacesANilCacheHit(t *testing.T) {
+	srv := newJWKSTestServer(t)
+	mem := cache.NewMemoryCache()
+	cc := &countingCache{Cache: mem}
+	v, _ := clockValidator(cc)
+	spec := newIssuerSpec(&config.IssuerConfig{Issuer: srv.URL})
+	ctx := context.Background()
+
+	_, err := v.fetchJWKS(ctx, spec, false)
+	require.NoError(t, err)
+	mem.Set(ctx, srv.URL, nil, time.Hour)
+	before := cc.sets.Load()
+
+	_, err = v.fetchJWKS(ctx, spec, true)
+	require.NoError(t, err)
+	assert.Equal(t, before+1, cc.sets.Load(), "a nil hit is not a cached key set")
+	got, ok := mem.Get(ctx, srv.URL)
+	require.True(t, ok)
+	require.NotNil(t, got)
+}
+
 func TestFetchJWKS_UpstreamFailureIsJWKSUnavailable(t *testing.T) {
 	for _, tc := range []struct {
 		status      int

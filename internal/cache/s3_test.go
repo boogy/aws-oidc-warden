@@ -141,6 +141,14 @@ func TestS3CacheMissAndErrors(t *testing.T) {
 		{"invalid JSON", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
 			return &s3.GetObjectOutput{Body: io.NopCloser(strings.NewReader("{not json"))}, nil
 		}},
+		{"null value", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
+			body := `{"value":null,"expiration":"2999-01-01T00:00:00Z"}`
+			return &s3.GetObjectOutput{Body: io.NopCloser(strings.NewReader(body))}, nil
+		}},
+		{"missing value", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
+			body := `{"expiration":"2999-01-01T00:00:00Z"}`
+			return &s3.GetObjectOutput{Body: io.NopCloser(strings.NewReader(body))}, nil
+		}},
 	}
 
 	for _, tt := range tests {

@@ -99,7 +99,7 @@ func (t *TokenValidator) storeJWKS(ctx context.Context, key string, jwks *types.
 	now := t.timeNow()
 	hash, hashed := hashJWKS(jwks)
 	if force && hashed && t.jwksState.writtenRecently(key, hash, now, ttl/2) {
-		if _, stillCached := t.cache.Get(ctx, key); stillCached {
+		if cached, ok := t.cache.Get(ctx, key); ok && cached != nil {
 			return
 		}
 	}
