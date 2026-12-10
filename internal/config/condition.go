@@ -257,7 +257,7 @@ func conditionIsEmpty(c *Condition) bool {
 		len(c.NoneOf) == 0
 }
 
-// cloneCondition returns a deep copy of c with fresh compiled state, nil for nil; deep is load-bearing, see TestHotReloadNestedConditionRace.
+// cloneCondition returns a deep copy of c with fresh compiled state, nil for nil; deep is load-bearing, see TestCloneConditionDeepCopiesNestedGroups.
 func cloneCondition(c *Condition) *Condition {
 	if c == nil {
 		return nil

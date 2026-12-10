@@ -36,6 +36,7 @@ func TestValidateRole(t *testing.T) {
 		{"arn:aws:iam::123456789012:role//MyRole", ErrInvalidRoleFormat},
 		{"arn:aws:iam:us-east-1:123456789012:role/MyRole", ErrInvalidRoleFormat},
 		{"arn:aws:iam::123456789012:role/" + strings.Repeat("a", 64), nil},
+		{strings.Repeat("a", MaxRoleLength+1), ErrRoleTooLarge},
 	}
 	for _, tc := range tests {
 		t.Run(tc.role, func(t *testing.T) {

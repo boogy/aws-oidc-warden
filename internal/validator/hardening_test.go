@@ -196,17 +196,15 @@ func TestFetchJWKS_ZeroKeyJWKSNeverCached(t *testing.T) {
 	assert.False(t, found, "an empty JWKS must never be cached")
 }
 
-// TestFetchJWKS_SingleflightCollapsesConcurrentFetches sends many concurrent
-// Validate calls against a cold cache for the same issuer and asserts the
-// upstream JWKS endpoint is hit exactly once -- singleflight must
-// deduplicate concurrent cold fetches for one issuer rather than each
-// goroutine independently hammering it.
 func TestFetchJWKS_SingleflightCollapsesConcurrentFetches(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	jwks := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k1", &key.PublicKey)}}
 
-	var jwksHits atomic.Int64
+	var jwksHits, started atomic.Int64
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	open := func() { releaseOnce.Do(func() { close(release) }) }
 	var srvURL string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -218,14 +216,14 @@ func TestFetchJWKS_SingleflightCollapsesConcurrentFetches(t *testing.T) {
 			})
 		case "/jwks":
 			jwksHits.Add(1)
-			// Give concurrent callers a real window to overlap the fetch.
-			time.Sleep(50 * time.Millisecond)
+			<-release
 			json.NewEncoder(w).Encode(jwks) //nolint:errcheck
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer server.Close()
+	defer open()
 	srvURL = server.URL
 
 	cfg := githubIssuer(server.URL, "aud")
@@ -240,10 +238,13 @@ func TestFetchJWKS_SingleflightCollapsesConcurrentFetches(t *testing.T) {
 	for range workers {
 		go func() {
 			defer wg.Done()
+			started.Add(1)
 			_, err := v.Validate(context.Background(), token)
 			assert.NoError(t, err)
 		}()
 	}
+	require.Eventually(t, func() bool { return jwksHits.Load() >= 1 && started.Load() == workers }, 5*time.Second, time.Millisecond)
+	open()
 	wg.Wait()
 
 	assert.Equal(t, int64(1), jwksHits.Load(), "concurrent cold fetches for the same issuer must collapse to one upstream call")

@@ -8,6 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"encoding/base64"
 	"fmt"
 	"net"
@@ -831,6 +832,13 @@ func TestSecureHTTPClient_NeverUsesEnvironmentProxy(t *testing.T) {
 	tr, ok := newSecureHTTPClient(false, time.Second).Transport.(*http.Transport)
 	require.True(t, ok)
 	assert.Nil(t, tr.Proxy)
+}
+
+func TestSecureHTTPClient_RequiresTLS12(t *testing.T) {
+	tr, ok := newSecureHTTPClient(false, time.Second).Transport.(*http.Transport)
+	require.True(t, ok)
+	require.NotNil(t, tr.TLSClientConfig)
+	assert.GreaterOrEqual(t, tr.TLSClientConfig.MinVersion, uint16(tls.VersionTLS12))
 }
 
 // Hostname targets are vetted after resolution, not by name.

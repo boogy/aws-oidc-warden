@@ -674,10 +674,10 @@ func TestProvider_FragmentReload_Race(t *testing.T) {
 
 	p := NewProvider(base, time.Millisecond, "yaml", noopBaseFetch, WithFragmentFetcher(store.fetch))
 
-	var wg sync.WaitGroup
+	var wg, writer sync.WaitGroup
 	stop := make(chan struct{})
 
-	wg.Go(func() {
+	writer.Go(func() {
 		i := 0
 		for {
 			select {
@@ -711,9 +711,9 @@ role_mappings:
 		})
 	}
 
-	time.Sleep(50 * time.Millisecond)
-	close(stop)
 	wg.Wait()
+	close(stop)
+	writer.Wait()
 }
 
 func TestProviderRefreshRejectsIdPIssuerCollision(t *testing.T) {

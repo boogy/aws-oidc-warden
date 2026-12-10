@@ -56,11 +56,11 @@ role_mappings:
 
 	var stop atomic.Bool
 	var bypasses atomic.Int64
-	var wg sync.WaitGroup
+	var wg, reloaders sync.WaitGroup
 
 	for range 2 {
-		wg.Go(func() {
-			for !stop.Load() {
+		reloaders.Go(func() {
+			for range 500 {
 				p.MaybeRefresh(ctx)
 			}
 		})
@@ -82,7 +82,7 @@ role_mappings:
 		})
 	}
 
-	time.Sleep(200 * time.Millisecond)
+	reloaders.Wait()
 	stop.Store(true)
 	wg.Wait()
 
@@ -130,4 +130,19 @@ func TestHotReloadNestedConditionRace(t *testing.T) {
 		map[string]any{"event_name": "push", "ref": "refs/heads/main"},
 		map[string]any{"event_name": "workflow_dispatch", "actor": "release-bot"},
 	)
+}
+
+func TestCloneConditionDeepCopiesNestedGroups(t *testing.T) {
+	leaf := func() *Condition { return &Condition{Ref: Patterns{"refs/heads/main"}} }
+	orig := &Condition{AllOf: []*Condition{leaf()}, AnyOf: []*Condition{leaf()}, NoneOf: []*Condition{leaf()}}
+	c := cloneCondition(orig)
+	for name, pair := range map[string][2][]*Condition{
+		"all_of":  {orig.AllOf, c.AllOf},
+		"any_of":  {orig.AnyOf, c.AnyOf},
+		"none_of": {orig.NoneOf, c.NoneOf},
+	} {
+		if len(pair[1]) != 1 || pair[0][0] == pair[1][0] {
+			t.Errorf("%s: clone shares nested node with original", name)
+		}
+	}
 }
