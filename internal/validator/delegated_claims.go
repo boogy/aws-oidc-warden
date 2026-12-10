@@ -14,6 +14,8 @@ type claimBounds struct {
 	leeway      time.Duration
 	maxLifetime time.Duration
 	maxAge      time.Duration
+	// optionalIAT admits a token without iat; its lifetime is then bounded by exp-now and age is unchecked.
+	optionalIAT bool
 }
 
 // checkAndNormalizeClaims is the one claim check shared by self, apigw and alb modes, so no mode drifts weaker.
@@ -25,10 +27,13 @@ func checkAndNormalizeClaims(raw jwt.MapClaims, spec *issuerSpec, b claimBounds,
 
 	// WithIssuedAt() alone does not make iat mandatory.
 	iat, err := raw.GetIssuedAt()
-	if err != nil || iat == nil {
+	if err != nil {
 		return nil, fmt.Errorf("%w: iat", ErrMissingRequiredClaim)
 	}
-	if now.Before(iat.Add(-b.leeway)) {
+	if iat == nil && !b.optionalIAT {
+		return nil, fmt.Errorf("%w: iat", ErrMissingRequiredClaim)
+	}
+	if iat != nil && now.Before(iat.Add(-b.leeway)) {
 		return nil, fmt.Errorf("token used before issued: iat=%s now=%s", iat, now)
 	}
 
@@ -49,10 +54,14 @@ func checkAndNormalizeClaims(raw jwt.MapClaims, spec *issuerSpec, b claimBounds,
 	}
 
 	// Lifetime/age caps: both opt-in, zero value disables the check.
-	if b.maxLifetime > 0 && exp.Sub(iat.Time) > b.maxLifetime {
-		return nil, fmt.Errorf("%w: %s > %s", ErrTokenLifetimeExceeded, exp.Sub(iat.Time), b.maxLifetime)
+	issued := now
+	if iat != nil {
+		issued = iat.Time
 	}
-	if b.maxAge > 0 && now.Sub(iat.Time) > b.maxAge {
+	if b.maxLifetime > 0 && exp.Sub(issued) > b.maxLifetime {
+		return nil, fmt.Errorf("%w: %s > %s", ErrTokenLifetimeExceeded, exp.Sub(issued), b.maxLifetime)
+	}
+	if iat != nil && b.maxAge > 0 && now.Sub(iat.Time) > b.maxAge {
 		return nil, fmt.Errorf("%w: %s > %s", ErrTokenTooOld, now.Sub(iat.Time), b.maxAge)
 	}
 

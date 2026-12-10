@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -140,6 +141,80 @@ func TestALBExtractor_Extract(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "org/repo", claims.Repository)
 	assert.Equal(t, "octocat", claims.Actor)
+}
+
+func TestALBExtractor_SignedHeaderIsAuthoritativeOverUserinfo(t *testing.T) {
+	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	pubDER, _ := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(pubPEM) }))
+	defer srv.Close()
+
+	const iss = "https://idp.example.com"
+	soon := time.Now().Add(2 * time.Minute).Unix()
+	past := time.Now().Add(-time.Hour).Unix()
+	far := time.Now().Add(48 * time.Hour).Unix()
+	userinfo := map[string]any{"sub": "user-1", "email": "a@example.com"}
+	header := map[string]any{"client": "client-123", "exp": soon, "iss": iss}
+	with := func(base map[string]any, kv ...any) map[string]any {
+		m := maps.Clone(base)
+		for i := 0; i < len(kv); i += 2 {
+			if kv[i+1] == nil {
+				delete(m, kv[i].(string))
+			} else {
+				m[kv[i].(string)] = kv[i+1]
+			}
+		}
+		return m
+	}
+
+	tests := []struct {
+		name    string
+		claims  map[string]any
+		header  map[string]any
+		wantErr string
+	}{
+		{"userinfo payload, header client/exp/iss", userinfo, header, ""},
+		{"header client not an audience", userinfo, with(header, "client", "other"), "audience"},
+		{"header client beats a matching payload aud", with(userinfo, "aud", "client-123"), with(header, "client", "other"), "audience"},
+		{"header client beats a wrong payload aud", with(userinfo, "aud", "other"), header, ""},
+		{"no client and no aud", userinfo, with(header, "client", nil), "audience"},
+		{"header exp past, payload exp future", with(userinfo, "exp", far), with(header, "exp", past), "expired"},
+		{"payload exp past, header exp future", with(userinfo, "exp", past), header, "expired"},
+		{"no exp anywhere", userinfo, with(header, "exp", nil), "exp"},
+		{"header exp beyond max_token_lifetime without iat", userinfo, with(header, "exp", far), "lifetime"},
+		{"payload iss disagrees with header iss", with(userinfo, "iss", "https://other.example.com"), header, "iss mismatch"},
+		{"header iss not the configured issuer", with(userinfo, "iss", "https://other.example.com"), with(header, "iss", "https://other.example.com"), "iss mismatch"},
+		{"no iss anywhere", userinfo, with(header, "iss", nil), "iss mismatch"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims(tt.claims))
+			tok.Header["kid"] = "kid-1"
+			tok.Header["signer"] = testALBSigner
+			maps.Copy(tok.Header, tt.header)
+			signed, err := tok.SignedString(priv)
+			require.NoError(t, err)
+
+			cfg := &config.Config{
+				Issuers: []config.IssuerConfig{{Issuer: iss, Provider: "generic", Audiences: []string{"client-123"},
+					ClaimMappings: map[string]string{"subject": "email"}}},
+				RoleSessionName: "test",
+				JWTValidation:   config.JWTValidation{Mode: "alb", ALBExpectedSigner: testALBSigner},
+			}
+			require.NoError(t, cfg.Validate())
+			ex := validator.NewALBExtractor(config.NewStaticProvider(cfg),
+				validator.WithALBKeyEndpoint(srv.URL+"/%s"), validator.WithALBHTTPClient(srv.Client()))
+			claims, err := ex.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: signed, AWSRegion: "us-east-1"})
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "a@example.com", claims.Subject)
+		})
+	}
 }
 
 func padSegment(s string) string { return s + strings.Repeat("=", (4-len(s)%4)%4) }
