@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Audit object keys no longer start with `/` when `log_prefix` is empty.
 - GitHub conditions on `check_run_id` or a `repo_property_*` custom property no longer warn as unknown claims or fail `validate -strict`.
 - An S3 JWKS cache object with no `value` is a miss, not a nil hit that kept a key-rotation refetch from rewriting the cache.
 - `alb` mode works in GovCloud: `us-gov-west-1` and `us-gov-east-1` fetch keys from AWS's documented S3 endpoints instead of failing every request.

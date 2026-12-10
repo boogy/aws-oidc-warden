@@ -213,10 +213,17 @@ func TestCompressGzip_PooledWritersRoundTrip(t *testing.T) {
 }
 
 func TestGenerateS3Key_UsesUTC(t *testing.T) {
-	l := NewS3Logger(&gtvcfg.Config{LogBucket: "b", LogPrefix: "logs"})
-	l.SetS3ConfigOption(WithIncludeUUID(false))
-	l.SetTimeNow(func() time.Time {
-		return time.Date(2026, 8, 21, 1, 30, 45, 0, time.FixedZone("CEST", 2*60*60))
-	})
-	assert.Equal(t, "logs/2026/08/20/20260820-233045.json.gz", l.generateS3Key())
+	for _, tc := range []struct{ prefix, want string }{
+		{"logs", "logs/2026/08/20/20260820-233045.json.gz"},
+		{"/logs/", "logs/2026/08/20/20260820-233045.json.gz"},
+		{"", "2026/08/20/20260820-233045.json.gz"},
+		{"/", "2026/08/20/20260820-233045.json.gz"},
+	} {
+		l := NewS3Logger(&gtvcfg.Config{LogBucket: "b", LogPrefix: tc.prefix})
+		l.SetS3ConfigOption(WithIncludeUUID(false))
+		l.SetTimeNow(func() time.Time {
+			return time.Date(2026, 8, 21, 1, 30, 45, 0, time.FixedZone("CEST", 2*60*60))
+		})
+		assert.Equal(t, tc.want, l.generateS3Key(), "prefix %q", tc.prefix)
+	}
 }
