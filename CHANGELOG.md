@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A tag read refused for a disallowed account, including after a reload turns `cross_account` off, is audited as an account refusal, not a failed tag lookup.
 - A role with its own settings beside the same role name and account in another partition no longer fails to load as a duplicate, and no longer warns `role_arn_alias`.
 - `jwt_validation.mode: alb` rejected every real ALB token; the padded base64url `x-amzn-oidc-data` JWT now verifies.
+- `alb` mode denied every userinfo payload, which carries no `aud` or `iat`. The signed ALB header now decides audience (`client`), issuer and the earlier `exp`, and `iat` is optional, with `max_token_lifetime` bounding `exp` from now.
 
 ### Documentation
 

@@ -265,7 +265,6 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 		func(t *jwt.Token) (any, error) { return ecKey, nil },
 		jwt.WithValidMethods([]string{"ES256"}),
 		jwt.WithPaddingAllowed(),
-		jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(),
 		jwt.WithLeeway(bounds.leeway),
 	)
@@ -278,13 +277,45 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 	if !ok {
 		return nil, fmt.Errorf("unexpected ALB JWT claims type")
 	}
+	if err := bindALBHeader(mc, token.Header); err != nil {
+		return nil, err
+	}
 
 	verifiedIssuer, err := mc.GetIssuer()
 	if err != nil || verifiedIssuer != spec.Issuer {
 		return nil, fmt.Errorf("iss mismatch: got %q, want %q", verifiedIssuer, spec.Issuer)
 	}
 
+	bounds.optionalIAT = true
 	return checkAndNormalizeClaims(mc, spec, bounds, time.Now())
+}
+
+// bindALBHeader makes the ALB-signed header authoritative over the IdP userinfo payload:
+// header iss must agree with any payload iss, header client is the audience, and the earlier exp wins.
+func bindALBHeader(mc jwt.MapClaims, header map[string]any) error {
+	if hIss, ok := header["iss"]; ok {
+		if pIss, ok := mc["iss"]; ok && pIss != hIss {
+			return fmt.Errorf("iss mismatch: payload %v, ALB header %v", pIss, hIss)
+		}
+		mc["iss"] = hIss
+	}
+	if client, ok := header["client"]; ok {
+		mc["aud"] = client
+	}
+	if hExp, ok := header["exp"]; ok {
+		he, err := jwt.MapClaims{"exp": hExp}.GetExpirationTime()
+		if err != nil || he == nil {
+			return fmt.Errorf("invalid ALB header exp: %v", hExp)
+		}
+		pe, err := mc.GetExpirationTime()
+		if err != nil {
+			return fmt.Errorf("invalid exp claim: %w", err)
+		}
+		if pe == nil || he.Before(pe.Time) {
+			mc["exp"] = hExp
+		}
+	}
+	return nil
 }
 
 func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (*ecdsa.PublicKey, error) {
