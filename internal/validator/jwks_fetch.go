@@ -215,10 +215,7 @@ func upstreamStatusErr(err error, status int) error {
 	return err
 }
 
-// getJWKS fetches and decodes the JWKS document at jwksURI. The returned
-// status code lets callers distinguish a 404 (candidate for one
-// re-discovery retry) from other failures. A zero-key or oversized JWKS is
-// rejected and, since the caller only caches on a nil error, is never cached.
+// getJWKS fetches and decodes the JWKS at jwksURI, returning the HTTP status for 404 re-discovery.
 func (t *TokenValidator) getJWKS(ctx context.Context, issuer, jwksURI string) (*types.JWKS, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURI, nil)
 	if err != nil {
