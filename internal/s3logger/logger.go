@@ -60,15 +60,13 @@ type S3LoggerConfig struct {
 // S3Logger writes audit logs to S3.
 type S3Logger struct {
 	config *gtvcfg.Config
-	// configSource is a live-config getter (e.g. config.Provider.Get); config
-	// above is only the boot-time snapshot, which a hot reload can outdate.
+	// configSource is a live-config getter; config above is only the boot-time snapshot.
 	configSource func() *gtvcfg.Config
 	s3Client     s3ClientInterface
 	// initMu guards s3Client, batchTimer and closed. Never acquire mu while holding it.
 	initMu sync.Mutex
 	closed bool
-	// clientFactory builds the S3 client; indirected so lazy init is testable
-	// without reaching AWS.
+	// clientFactory builds the S3 client; indirected so lazy init is testable without AWS.
 	clientFactory func(context.Context) (s3ClientInterface, error)
 	// mu guards logBatch only and is never held across I/O.
 	mu       sync.Mutex
@@ -110,9 +108,7 @@ func NewS3Logger(cfg *gtvcfg.Config) *S3Logger {
 
 	logger.clientFactory = logger.loadS3Client
 
-	// When S3 logging starts disabled, the client is instead built lazily on
-	// first need (ensureDurableClient), so a later hot-reload enabling it
-	// doesn't require a cold start.
+	// Disabled at boot: ensureDurableClient builds it lazily, so a reload can enable logging.
 	if cfg.LogToS3 && cfg.LogBucket != "" {
 		logger.initS3Client()
 	}
@@ -127,13 +123,10 @@ func (l *S3Logger) SetS3Client(client s3ClientInterface) {
 	l.s3Client = client
 }
 
-// SetConfigSource wires a live-config getter (e.g. config.Provider.Get) so
-// runtime-changeable values are read per-write instead of from the boot-time
-// snapshot. Optional: with none wired, the snapshot is used.
+// SetConfigSource wires a live-config getter read per write; without one the boot snapshot is used.
 func (l *S3Logger) SetConfigSource(fn func() *gtvcfg.Config) { l.configSource = fn }
 
-// liveConfig returns the active config, falling back to the construction-time
-// snapshot when no source is wired or it yields nil.
+// liveConfig returns the active config, else the construction-time snapshot.
 func (l *S3Logger) liveConfig() *gtvcfg.Config {
 	if l.configSource != nil {
 		if c := l.configSource(); c != nil {
@@ -143,9 +136,7 @@ func (l *S3Logger) liveConfig() *gtvcfg.Config {
 	return l.config
 }
 
-// targetBucket returns the live config's log_bucket over the boot snapshot,
-// used by every write path so a hot-reload rotation never splits records
-// across two buckets.
+// targetBucket returns the live log_bucket; every write path uses it so a rotation never splits records.
 func (l *S3Logger) targetBucket() string {
 	if c := l.liveConfig(); c != nil && c.LogBucket != "" {
 		return c.LogBucket
@@ -172,9 +163,7 @@ func (l *S3Logger) loadS3Client(ctx context.Context) (s3ClientInterface, error) 
 	return s3.NewFromConfig(awsConfig), nil
 }
 
-// initS3Client initializes the S3 client at construction time. A failure here
-// is not fatal: ensureDurableClient retries for the enforced audit path, and
-// the best-effort paths already tolerate a nil client.
+// initS3Client builds the S3 client at construction; a failure is retried by ensureDurableClient.
 func (l *S3Logger) initS3Client() {
 	if err := l.ensureDurableClient(l.ctx); err != nil {
 		logevent.Error(l.ctx, nil, logevent.AuditClientInitFailure, "failed to initialize S3 client for logging",
@@ -182,9 +171,7 @@ func (l *S3Logger) initS3Client() {
 	}
 }
 
-// ensureDurableClient lazily builds the S3 client used by the enforced audit
-// path from the live config. A nil client must remain an error, never a
-// silent no-op, since callers hand out credentials only if this succeeds.
+// ensureDurableClient lazily builds the enforced-path client; a nil client is an error, never a no-op.
 func (l *S3Logger) ensureDurableClient(ctx context.Context) error {
 	l.initMu.Lock()
 	defer l.initMu.Unlock()
@@ -204,8 +191,7 @@ func (l *S3Logger) ensureDurableClient(ctx context.Context) error {
 		return fmt.Errorf("s3 audit logger: %w", err)
 	}
 	l.s3Client = client
-	// Started here (not in NewS3Logger) so a reload that enables S3 logging
-	// also starts flushing records buffered since boot.
+	// Started here, not in NewS3Logger, so a reload enabling logging flushes records buffered since boot.
 	l.startBatchTimerLocked()
 
 	logevent.Info(ctx, nil, logevent.AuditClientInit, "S3 audit client initialized",
@@ -213,16 +199,14 @@ func (l *S3Logger) ensureDurableClient(ctx context.Context) error {
 	return nil
 }
 
-// client returns the S3 client under initMu, so a lazy build racing a write
-// cannot be observed half-done.
+// client returns the S3 client under initMu, so a racing lazy build is never seen half-done.
 func (l *S3Logger) client() s3ClientInterface {
 	l.initMu.Lock()
 	defer l.initMu.Unlock()
 	return l.s3Client
 }
 
-// ensureBestEffortClient is ensureDurableClient for the batched, non-enforced
-// paths, which no-op rather than propagate a failure.
+// ensureBestEffortClient is ensureDurableClient for the batched paths, which no-op on failure.
 func (l *S3Logger) ensureBestEffortClient() bool {
 	if err := l.ensureDurableClient(l.ctx); err != nil {
 		logevent.Debug(l.ctx, nil, logevent.AuditClientUnavailable, "S3 audit client unavailable for best-effort write",
@@ -232,8 +216,7 @@ func (l *S3Logger) ensureBestEffortClient() bool {
 	return true
 }
 
-// startBatchTimerLocked starts the batch-flush timer if not already running.
-// Caller must hold initMu.
+// startBatchTimerLocked starts the batch-flush timer if not running; caller holds initMu.
 func (l *S3Logger) startBatchTimerLocked() {
 	if l.batchTimer != nil || l.closed {
 		return
@@ -370,7 +353,10 @@ func (l *S3Logger) capPendingLocked() {
 // generateS3Key generates a unique S3 key for the log file.
 func (l *S3Logger) generateS3Key() string {
 	now := l.timeNow().UTC()
-	parts := []string{strings.Trim(l.targetPrefix(), "/")}
+	var parts []string
+	if p := strings.Trim(l.targetPrefix(), "/"); p != "" {
+		parts = append(parts, p)
+	}
 
 	year, month, day := now.Year(), now.Month(), now.Day()
 	hour, minute, seconds := now.Hour(), now.Minute(), now.Second()
@@ -412,8 +398,7 @@ func (l *S3Logger) writeObject(parent context.Context, s3Bucket, key string, bod
 
 	maps.Copy(metadata, l.s3Config.ExtraTags)
 
-	// Tagging is a URL query string: values are escaped so a literal "+" in
-	// the RFC3339 offset isn't decoded as a space.
+	// Escaped: tagging is a query string, so a raw "+" in the RFC3339 offset would decode as a space.
 	tags := url.Values{}
 	for k, v := range metadata {
 		tags.Set(k, v)
@@ -481,9 +466,7 @@ func (l *S3Logger) WriteRecord(ctx context.Context, record []byte) error {
 	return l.writeObject(ctx, l.targetBucket(), l.generateS3Key(), compressedData, logevent.AuditWriteSuccess)
 }
 
-// BufferRecord appends a record to the batch buffer writeLogToS3 flushes
-// (BatchSize/MaxBatchAge or Close), for the best-effort path. No-ops when S3
-// logging is disabled.
+// BufferRecord appends a best-effort record to the batch; no-op when S3 logging is disabled.
 func (l *S3Logger) BufferRecord(record []byte) error {
 	return l.writeLogToS3(record)
 }
