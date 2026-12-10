@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `apigw` mode rejects non-finite `exp`/`iat`/`nbf` values such as `Inf` or `NaN` instead of relying on platform-specific conversion.
+- A token whose `kid` appears more than once in a JWKS verifies against every usable key with that `kid`, not only the first.
 - Session-tag transitivity on `AssumeRole` follows the config the request was authorized under, not one hot-reloaded mid-request.
 - Audit object keys no longer start with `/` when `log_prefix` is empty.
 - GitHub conditions on `check_run_id` or a `repo_property_*` custom property no longer warn as unknown claims or fail `validate -strict`.

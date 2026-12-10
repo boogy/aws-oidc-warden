@@ -133,6 +133,39 @@ func TestGenKeyFunc_DuplicateKidDifferentType_SelectsCorrectKey(t *testing.T) {
 	assert.True(t, ecKey.PublicKey.Equal(ecPub))
 }
 
+func TestGenKeyFunc_DuplicateKidTriesEveryCandidate(t *testing.T) {
+	signer, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	short, err := rsa.GenerateKey(rand.Reader, 1024)
+	require.NoError(t, err)
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name  string
+		first *rsa.PublicKey
+	}{
+		{"unusable short key first", &short.PublicKey},
+		{"other valid key first", &other.PublicKey},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jwks := &types.JWKS{Keys: []types.JSONWebKey{
+				jwkFromKey("dup", tt.first),
+				jwkFromKey("dup", &signer.PublicKey),
+			}}
+			tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"sub": "x"})
+			tok.Header["kid"] = "dup"
+			signed, err := tok.SignedString(signer)
+			require.NoError(t, err)
+
+			parsed, err := jwt.Parse(signed, staticValidator(&config.Config{}, nil).GenKeyFunc(jwks), jwt.WithoutClaimsValidation())
+			require.NoError(t, err)
+			assert.True(t, parsed.Valid)
+		})
+	}
+}
+
 // discoveryDoc is the minimal RFC 8414 discovery document shape used across
 // these tests.
 type discoveryDoc struct {
