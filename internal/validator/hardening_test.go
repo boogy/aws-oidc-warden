@@ -229,6 +229,55 @@ func TestFetchJWKS_ZeroKeyJWKSNeverCached(t *testing.T) {
 	assert.False(t, found, "an empty JWKS must never be cached")
 }
 
+func TestFetchJWKS_CachedJWKSOutsideKeyBoundsRefetches(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	good := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("good", &key.PublicKey)}}
+	tooMany := &types.JWKS{}
+	for i := range 21 {
+		tooMany.Keys = append(tooMany.Keys, jwkFromKey(fmt.Sprintf("k%d", i), &key.PublicKey))
+	}
+
+	tests := []struct {
+		name   string
+		cached *types.JWKS
+	}{
+		{"no keys", &types.JWKS{Keys: []types.JSONWebKey{}}},
+		{"too many keys", tooMany},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var jwksHits atomic.Int64
+			var srvURL string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/.well-known/openid-configuration" {
+					json.NewEncoder(w).Encode(discoveryDoc{ //nolint:errcheck
+						Issuer:  srvURL,
+						JwksURI: fmt.Sprintf("http://%s/jwks", r.Host),
+					})
+					return
+				}
+				jwksHits.Add(1)
+				json.NewEncoder(w).Encode(good) //nolint:errcheck
+			}))
+			defer server.Close()
+			srvURL = server.URL
+
+			c := cache.NewMemoryCache()
+			c.Set(context.Background(), server.URL, tt.cached, time.Hour)
+			cfg := &config.Config{Cache: &config.Cache{TTL: time.Minute}, AllowInsecureIssuers: true}
+			v := staticValidator(cfg, c)
+
+			got, err := v.FetchJWKS(context.Background(), server.URL)
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), jwksHits.Load())
+			require.Len(t, got.Keys, 1)
+			assert.Equal(t, "good", got.Keys[0].KeyID)
+		})
+	}
+}
+
 func TestFetchJWKS_SingleflightCollapsesConcurrentFetches(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
