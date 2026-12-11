@@ -129,7 +129,7 @@ func TestIsTargetAccountAllowed_OtherPartitionReadsOneConfig(t *testing.T) {
 		return &disabled
 	})
 
-	ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws-cn:iam::222222222222:role/x")
+	ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws-cn:iam::222222222222:role/x")
 	require.NoError(t, err)
 	assert.False(t, ok)
 }

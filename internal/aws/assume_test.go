@@ -84,7 +84,7 @@ func TestCrossAccountDisabledFailsClosed(t *testing.T) {
 	c, f := vconsumer(t, vbaseCfg()) // CrossAccount nil == disabled
 	memberRole := "arn:aws:iam::" + memberAcct + ":role/Target"
 
-	if ok, err := c.IsTargetAccountAllowed(context.Background(), memberRole); err != nil || ok {
+	if ok, err := c.IsTargetAccountAllowed(context.Background(), nil, memberRole); err != nil || ok {
 		t.Errorf("GUARD BYPASS: member account allowed with cross-account disabled (ok=%v err=%v)", ok, err)
 	}
 	if _, err := c.AssumeRole(context.Background(), memberRole, "aow", nil, nil, nil, false); err == nil {
@@ -93,7 +93,7 @@ func TestCrossAccountDisabledFailsClosed(t *testing.T) {
 	if f.assumeCalls != 0 {
 		t.Errorf("STS was called %d times despite the guard denying", f.assumeCalls)
 	}
-	if ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws:iam::"+hubAcct+":role/Target"); err != nil || !ok {
+	if ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws:iam::"+hubAcct+":role/Target"); err != nil || !ok {
 		t.Errorf("hub account should be allowed: ok=%v err=%v", ok, err)
 	}
 }
@@ -104,7 +104,7 @@ func TestCrossAccountAllowListEnforced(t *testing.T) {
 	c, f := vconsumer(t, cfg)
 
 	notAllowed := "arn:aws:iam::" + memberAcct + ":role/Target"
-	if ok, _ := c.IsTargetAccountAllowed(context.Background(), notAllowed); ok {
+	if ok, _ := c.IsTargetAccountAllowed(context.Background(), nil, notAllowed); ok {
 		t.Error("ALLOW-LIST BYPASS: account outside allowed_accounts permitted")
 	}
 	if _, err := c.AssumeRole(context.Background(), notAllowed, "aow", nil, nil, nil, false); err == nil {
@@ -114,7 +114,7 @@ func TestCrossAccountAllowListEnforced(t *testing.T) {
 		t.Error("STS called despite allow-list denial")
 	}
 	allowed := "arn:aws:iam::333333333333:role/Target"
-	if ok, _ := c.IsTargetAccountAllowed(context.Background(), allowed); !ok {
+	if ok, _ := c.IsTargetAccountAllowed(context.Background(), nil, allowed); !ok {
 		t.Error("allow-listed account should be permitted")
 	}
 	if _, err := c.AssumeRole(context.Background(), allowed, "aow", nil, nil, nil, false); err != nil {
@@ -133,7 +133,7 @@ func TestMalformedARNFailsClosed(t *testing.T) {
 		"arn:aws:iam:::role/Target", // no account
 		"arn:aws:s3:::bucket/key",
 	} {
-		if ok, err := c.IsTargetAccountAllowed(context.Background(), bad); ok && err == nil {
+		if ok, err := c.IsTargetAccountAllowed(context.Background(), nil, bad); ok && err == nil {
 			t.Errorf("GUARD BYPASS: malformed ARN %q passed the account check", bad)
 		}
 		if _, err := c.AssumeRole(context.Background(), bad, "aow", nil, nil, nil, false); err == nil {

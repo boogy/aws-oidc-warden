@@ -30,7 +30,7 @@ type AwsConsumerInterface interface {
 	GetS3Object(ctx context.Context, bucket, key string) (io.ReadCloser, error)
 	GetS3ObjectIfChanged(ctx context.Context, bucket, key, prevETag, expectedOwner string) (data []byte, etag string, err error)
 	GetRoleTags(ctx context.Context, roleARN string) (map[string]string, error)
-	IsTargetAccountAllowed(ctx context.Context, roleArn string) (bool, error)
+	IsTargetAccountAllowed(ctx context.Context, cfg *gtvcfg.Config, roleArn string) (bool, error)
 }
 
 // cachedCreds holds spoke credentials for an account until shortly before expiry.
@@ -214,7 +214,7 @@ func (a *AwsConsumer) AssumeRoleWithWebIdentity(ctx context.Context, roleARN, se
 		return nil, errors.New("token cannot be empty")
 	}
 	// Unsigned call: the warden's IAM permissions don't bound the target account.
-	allowed, err := a.IsTargetAccountAllowed(ctx, roleARN)
+	allowed, err := a.IsTargetAccountAllowed(ctx, nil, roleARN)
 	if err != nil {
 		return nil, err
 	}
@@ -442,8 +442,8 @@ func accountListed(cfg *gtvcfg.Config, account string) bool {
 	return !slices.Contains(ca.DeniedAccounts, account) && (len(ca.AllowedAccounts) == 0 || slices.Contains(ca.AllowedAccounts, account))
 }
 
-// IsTargetAccountAllowed reports whether roleArn's account passes the cross_account rule.
-func (a *AwsConsumer) IsTargetAccountAllowed(ctx context.Context, roleArn string) (bool, error) {
+// IsTargetAccountAllowed reports whether roleArn's account passes cfg's cross_account rule; nil cfg means the live config.
+func (a *AwsConsumer) IsTargetAccountAllowed(ctx context.Context, cfg *gtvcfg.Config, roleArn string) (bool, error) {
 	account, _, err := utils.ParseRoleARN(roleArn)
 	if err != nil {
 		return false, err
@@ -452,7 +452,9 @@ func (a *AwsConsumer) IsTargetAccountAllowed(ctx context.Context, roleArn string
 	if err != nil {
 		return false, err
 	}
-	cfg := a.cfg()
+	if cfg == nil {
+		cfg = a.cfg()
+	}
 	if utils.ARNPartition(roleArn) != hubPartition {
 		return crossAccountOn(cfg) && accountListed(cfg, account), nil
 	}
@@ -502,7 +504,7 @@ var ErrRoleReadLimited = errors.New("role tag read rate-limited")
 // GetRoleTags returns roleARN's IAM tags, read with spoke credentials when cross-account.
 func (a *AwsConsumer) GetRoleTags(ctx context.Context, roleARN string) (map[string]string, error) {
 	// Checked against the live config before the cache so a revoked account is refused immediately.
-	allowed, err := a.IsTargetAccountAllowed(ctx, roleARN)
+	allowed, err := a.IsTargetAccountAllowed(ctx, nil, roleARN)
 	if err != nil {
 		return nil, err
 	}

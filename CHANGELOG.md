@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The target-account allow-list check uses the config the request was authorized under, so a mid-request hot reload cannot combine one generation's mappings with another's allow-list.
 - DynamoDB and S3 JWKS cache calls time out after 2s instead of 10s, so a hung cache falls back to the issuer within the request budget.
 - A JWKS read back from the DynamoDB or S3 cache with no keys or more than 20 is refetched from the issuer instead of being used.
 - `apigw` mode rejects non-finite `exp`/`iat`/`nbf` values such as `Inf` or `NaN` instead of relying on platform-specific conversion.

@@ -173,7 +173,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	log = o.log
 
 	// IsTargetAccountAllowed encodes disabled-means-hub-only (fail closed).
-	ok, aerr := r.consumer.IsTargetAccountAllowed(ctx, requestedRole)
+	ok, aerr := r.consumer.IsTargetAccountAllowed(ctx, cfg, requestedRole)
 	if aerr != nil {
 		rec.setErrorReason("account_check", aerr)
 		return nil, r.deny(ctx, o, "Account allow-list check failed", ErrAssumeRoleFailed, rec.reasonAttr(cfg.LogClaimValues))

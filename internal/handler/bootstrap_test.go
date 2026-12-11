@@ -264,7 +264,7 @@ type overlayConsumer struct {
 	warmErr   error
 }
 
-func (c *overlayConsumer) IsTargetAccountAllowed(context.Context, string) (bool, error) {
+func (c *overlayConsumer) IsTargetAccountAllowed(context.Context, *config.Config, string) (bool, error) {
 	c.warmCalls++
 	return false, c.warmErr
 }
@@ -350,7 +350,7 @@ func TestBootstrapWarmCallerIdentityNeverFailsBootstrap(t *testing.T) {
 
 type stalledConsumer struct{ overlayConsumer }
 
-func (c *stalledConsumer) IsTargetAccountAllowed(ctx context.Context, _ string) (bool, error) {
+func (c *stalledConsumer) IsTargetAccountAllowed(ctx context.Context, _ *config.Config, _ string) (bool, error) {
 	<-ctx.Done()
 	return false, ctx.Err()
 }

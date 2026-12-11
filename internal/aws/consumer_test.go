@@ -576,14 +576,14 @@ func TestConfigSource_ReflectsLiveConfig(t *testing.T) {
 	c.AWS = m
 
 	// Before wiring a source, the base config governs: member allowed.
-	ok, err := c.IsTargetAccountAllowed(context.Background(), member)
+	ok, err := c.IsTargetAccountAllowed(context.Background(), nil, member)
 	require.NoError(t, err)
 	assert.True(t, ok, "base config should allow the member account")
 
 	// Wire a live-config getter that returns the reloaded (tighter) config.
 	c.SetConfigSource(func() *gtvcfg.Config { return live })
 
-	ok, err = c.IsTargetAccountAllowed(context.Background(), member)
+	ok, err = c.IsTargetAccountAllowed(context.Background(), nil, member)
 	require.NoError(t, err)
 	assert.False(t, ok, "live config removed the member account; must be rejected")
 }
@@ -609,13 +609,13 @@ func TestConfigSource_ToggleEnabled(t *testing.T) {
 
 	// Disabled: no cross-account path exists, so a member-account target is
 	// rejected (fail closed; only the hub account is reachable).
-	ok, err := c.IsTargetAccountAllowed(context.Background(), member)
+	ok, err := c.IsTargetAccountAllowed(context.Background(), nil, member)
 	require.NoError(t, err)
 	assert.False(t, ok)
 
 	// Reload enables cross-account with an allow-list excluding the member.
 	current = enabled
-	ok, err = c.IsTargetAccountAllowed(context.Background(), member)
+	ok, err = c.IsTargetAccountAllowed(context.Background(), nil, member)
 	require.NoError(t, err)
 	assert.False(t, ok, "after enabling cross-account, member not in allow-list must be rejected")
 }
@@ -628,7 +628,7 @@ func TestConfigSource_FallsBackToConfig(t *testing.T) {
 
 	c := consumerWithAllowed(m, []string{"333333333333"})
 	// nil configSource → fall back to a.Config.
-	ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws:iam::222222222222:role/app")
+	ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws:iam::222222222222:role/app")
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
@@ -669,7 +669,30 @@ func TestIsTargetAccountAllowed(t *testing.T) {
 			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 			c := consumerWithAllowed(m, tc.allowed)
 			c.cfg().CrossAccount.DeniedAccounts = tc.denied
-			ok, err := c.IsTargetAccountAllowed(context.Background(), tc.arn)
+			ok, err := c.IsTargetAccountAllowed(context.Background(), nil, tc.arn)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, ok)
+		})
+	}
+}
+
+func TestIsTargetAccountAllowed_GivenConfigOverridesLive(t *testing.T) {
+	member := "arn:aws:iam::222222222222:role/app"
+	cases := []struct {
+		name         string
+		live, pinned []string
+		want         bool
+	}{
+		{"pinned denies, live allows", []string{"222222222222"}, []string{"333333333333"}, false},
+		{"pinned allows, live denies", []string{"333333333333"}, []string{"222222222222"}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := new(MockAwsServiceWrapper)
+			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
+			c := consumerWithAllowed(m, tc.live)
+			pinned := consumerWithAllowed(m, tc.pinned).cfg()
+			ok, err := c.IsTargetAccountAllowed(context.Background(), pinned, member)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, ok)
 		})
@@ -680,7 +703,7 @@ func TestIsTargetAccountAllowed_EmptyListFailsOpen(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 	c := consumerWithAllowed(m, nil) // enabled, empty allow-list
-	ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws:iam::222222222222:role/anything")
+	ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws:iam::222222222222:role/anything")
 	require.NoError(t, err)
 	assert.True(t, ok, "empty allowed_accounts must fail open (any account allowed)")
 }
@@ -694,11 +717,11 @@ func TestIsTargetAccountAllowedDisabled(t *testing.T) {
 	c := NewAwsConsumer(&gtvcfg.Config{}) // CrossAccount nil
 	c.AWS = m
 
-	ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws:iam::111111111111:role/app")
+	ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws:iam::111111111111:role/app")
 	require.NoError(t, err)
 	assert.True(t, ok, "hub account must be allowed even when cross-account is disabled")
 
-	ok, err = c.IsTargetAccountAllowed(context.Background(), "arn:aws:iam::222222222222:role/app")
+	ok, err = c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws:iam::222222222222:role/app")
 	require.NoError(t, err)
 	assert.False(t, ok, "member account must be disallowed when cross-account is disabled")
 }
@@ -706,7 +729,7 @@ func TestIsTargetAccountAllowedDisabled(t *testing.T) {
 func TestIsTargetAccountAllowed_BadARN(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	c := consumerWithAllowed(m, []string{"222222222222"})
-	ok, err := c.IsTargetAccountAllowed(context.Background(), "not-an-arn")
+	ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "not-an-arn")
 	require.Error(t, err) // ParseRoleARN error propagated
 	assert.False(t, ok)
 }
@@ -1277,7 +1300,7 @@ func TestCrossAccountChecksUseOneConfigSnapshot(t *testing.T) {
 			return err
 		}},
 		{"IsTargetAccountAllowed", func(c *AwsConsumer) error {
-			ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws:iam::222222222222:role/app")
+			ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws:iam::222222222222:role/app")
 			if err == nil && !ok {
 				return errors.New("not allowed")
 			}
@@ -1341,7 +1364,7 @@ func TestIsTargetAccountAllowedAnotherPartition(t *testing.T) {
 			m.On("GetCallerAccount", mock.Anything).Return("111111111111", nil)
 			c := consumerWithAllowed(m, tc.allowed)
 			c.cfg().CrossAccount.Enabled = tc.enabled
-			ok, err := c.IsTargetAccountAllowed(context.Background(), "arn:aws-us-gov:iam::"+tc.account+":role/app")
+			ok, err := c.IsTargetAccountAllowed(context.Background(), nil, "arn:aws-us-gov:iam::"+tc.account+":role/app")
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, ok)
 		})
