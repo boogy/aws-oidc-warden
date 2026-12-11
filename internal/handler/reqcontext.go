@@ -59,10 +59,10 @@ func headerValue(headers map[string]string, name string) string {
 	return bestValue
 }
 
-// newRequestContext binds per-request tracking values under DefaultTimeout; the caller must defer cancel.
-func newRequestContext(ctx context.Context, frontendID, directIP string, headers map[string]string) (context.Context, context.CancelFunc) {
+// newRequestContext binds per-request tracking values under DefaultTimeout; the caller must defer cancel; xffHeaders is nil for attested front ends.
+func newRequestContext(ctx context.Context, frontendID, directIP string, xffHeaders map[string]string) (context.Context, context.CancelFunc) {
 	requestID, frontendRequestID := resolveRequestID(ctx, frontendID)
-	sourceIP, sourceIPFrom := clientIP(directIP, headers)
+	sourceIP, sourceIPFrom := clientIP(directIP, xffHeaders)
 
 	ctx = context.WithValue(ctx, RequestIDContextKey, requestID)
 	ctx = context.WithValue(ctx, FrontendRequestIDContextKey, frontendRequestID)
