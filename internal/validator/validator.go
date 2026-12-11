@@ -154,7 +154,7 @@ func NewTokenValidator(provider *config.Provider, jwksCache cache.Cache, opts ..
 		opt(t)
 	}
 
-	t.refetch = newRefetchLimiter(t.timeNow, cfg.JWKSRefetchCooldown)
+	t.refetch = newRefetchLimiter(t.timeNow)
 	t.keyMemo = newKeyMemo()
 	t.rebuildSnapshot(cfg)
 	return t
@@ -263,7 +263,7 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 		if serr := t.fetchSuppressed(ctx, spec); serr != nil {
 			return nil, serr
 		}
-		if t.refetch.allow(spec.Issuer, kid) {
+		if t.refetch.allow(spec.Issuer, kid, cfg.JWKSRefetchCooldown) {
 			logevent.Info(ctx, nil, logevent.JWKSRefetchForced, "signing key not found in cached JWKS; refetching",
 				issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
 			if jwks, err = t.fetchJWKS(ctx, spec, true); err != nil {

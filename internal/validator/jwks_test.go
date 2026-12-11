@@ -161,6 +161,35 @@ func TestRefetch_SuppressedFetchDoesNotSpendKidSlot(t *testing.T) {
 	assert.Equal(t, "owner/repo", claims.Subject)
 }
 
+func TestRefetch_KidCooldownFollowsConfig(t *testing.T) {
+	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	newKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	var mu sync.Mutex
+	served := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-old", &oldKey.PublicKey)}}
+	srv := oidcServer(t, func() *types.JWKS { mu.Lock(); defer mu.Unlock(); return served })
+
+	cfg := githubIssuer(srv.URL, "aud")
+	cfg.JWKSRefetchCooldown = 10 * time.Second
+	require.NoError(t, cfg.Validate())
+	v, advance := clockedValidator(cfg, cache.NewMemoryCache())
+
+	rotated := signToken(t, newKey, "k-new", srv.URL, "aud")
+	_, err = v.Validate(context.Background(), rotated)
+	require.Error(t, err, "k-new is not served yet; its refetch slot is spent")
+
+	mu.Lock()
+	served = &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-new", &newKey.PublicKey)}}
+	mu.Unlock()
+
+	advance(15 * time.Second)
+	claims, err := v.Validate(context.Background(), rotated)
+	require.NoError(t, err, "the kid cooldown must come from the config, not the 60s default")
+	assert.Equal(t, "owner/repo", claims.Subject)
+}
+
 // TestRefetch_DeniedRefetchNeverAcceptsAgainstStaleKeySet pins the fail-closed
 // direction explicitly: when the limiter denies a refetch, the token must be
 // REJECTED, never accepted against the stale cached key set. A revoked key
