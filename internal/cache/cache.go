@@ -54,7 +54,7 @@ type CacheDefaults struct {
 // Defaults provides the default configuration values for all cache implementations
 var Defaults = CacheDefaults{
 	MaxRetries:          3,                // Default number of retries for cache operations
-	Timeout:             10 * time.Second, // Default timeout for cache operations
+	Timeout:             2 * time.Second,  // Per remote call; below the request budget so a hung backend falls back to the issuer
 	TTL:                 10 * time.Minute, // Default TTL for cache entries
 	MaxLocalSize:        100,              // Default max local size for in-memory caches
 	MaxItemSize:         512 * 1024,       // Maximum size of a cache item (512KB), enforced on both read and write paths
