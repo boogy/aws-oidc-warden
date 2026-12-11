@@ -26,38 +26,33 @@ type refetchLimiter struct {
 	mu             sync.Mutex
 	perKey         map[string]time.Time
 	perIssuer      map[string]time.Time
-	keyCooldown    time.Duration
 	issuerCooldown time.Duration
 	now            func() time.Time
 }
 
-// newRefetchLimiter builds a limiter with the given per-(issuer,kid) cooldown
-// (normally cfg.JWKSRefetchCooldown, already defaulted by config.Validate();
-// keyCooldown<=0 falls back to the same default here too).
-func newRefetchLimiter(now func() time.Time, keyCooldown time.Duration) *refetchLimiter {
-	if keyCooldown <= 0 {
-		keyCooldown = defaultRefetchKeyCooldown
-	}
+// newRefetchLimiter builds an empty limiter.
+func newRefetchLimiter(now func() time.Time) *refetchLimiter {
 	return &refetchLimiter{
 		perKey:         make(map[string]time.Time),
 		perIssuer:      make(map[string]time.Time),
-		keyCooldown:    keyCooldown,
 		issuerCooldown: defaultRefetchIssuerCooldown,
 		now:            now,
 	}
 }
 
-// allow reports whether a forced refetch for (issuer, kid) may proceed right
-// now, and records that decision so subsequent calls within the cooldown
-// windows are denied.
-func (l *refetchLimiter) allow(issuer, kid string) bool {
+// allow reports whether a forced refetch for (issuer, kid) may proceed now under
+// the request's keyCooldown (<=0 means the default), and records an allowed one.
+func (l *refetchLimiter) allow(issuer, kid string, keyCooldown time.Duration) bool {
+	if keyCooldown <= 0 {
+		keyCooldown = defaultRefetchKeyCooldown
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	now := l.now()
 	key := issuer + "|" + kid
 
-	if last, ok := l.perKey[key]; ok && now.Sub(last) < l.keyCooldown {
+	if last, ok := l.perKey[key]; ok && now.Sub(last) < keyCooldown {
 		return false
 	}
 	if last, ok := l.perIssuer[issuer]; ok && now.Sub(last) < l.issuerCooldown {

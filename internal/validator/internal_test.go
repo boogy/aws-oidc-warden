@@ -132,31 +132,31 @@ func TestSecureHTTPClient_RedirectCapEnforced(t *testing.T) {
 
 func TestRefetchLimiter_NewKidAlwaysAllowedOnce(t *testing.T) {
 	now := time.Now()
-	l := newRefetchLimiter(func() time.Time { return now }, time.Minute)
+	l := newRefetchLimiter(func() time.Time { return now })
 
-	assert.True(t, l.allow("issuer-a", "kid-1"), "a never-seen kid must be allowed on its first refetch")
+	assert.True(t, l.allow("issuer-a", "kid-1", time.Minute), "a never-seen kid must be allowed on its first refetch")
 }
 
 func TestRefetchLimiter_SameKidThrottledWithinCooldown(t *testing.T) {
 	now := time.Now()
 	clock := func() time.Time { return now }
-	l := newRefetchLimiter(clock, time.Minute)
+	l := newRefetchLimiter(clock)
 
-	require.True(t, l.allow("issuer-a", "kid-1"))
-	assert.False(t, l.allow("issuer-a", "kid-1"), "repeated refetch for the same kid within the cooldown must be denied")
+	require.True(t, l.allow("issuer-a", "kid-1", time.Minute))
+	assert.False(t, l.allow("issuer-a", "kid-1", time.Minute), "repeated refetch for the same kid within the cooldown must be denied")
 
 	now = now.Add(2 * time.Minute)
-	assert.True(t, l.allow("issuer-a", "kid-1"), "refetch must be allowed again once the cooldown has elapsed")
+	assert.True(t, l.allow("issuer-a", "kid-1", time.Minute), "refetch must be allowed again once the cooldown has elapsed")
 }
 
 func TestRefetchLimiter_FloodOfDistinctBogusKidsBoundedByIssuerBackstop(t *testing.T) {
 	now := time.Now()
 	clock := func() time.Time { return now }
-	l := newRefetchLimiter(clock, time.Minute)
+	l := newRefetchLimiter(clock)
 
 	allowed := 0
 	for i := range 50 {
-		if l.allow("issuer-a", fmt.Sprintf("bogus-kid-%d", i)) {
+		if l.allow("issuer-a", fmt.Sprintf("bogus-kid-%d", i), time.Minute) {
 			allowed++
 		}
 	}
@@ -168,18 +168,33 @@ func TestRefetchLimiter_FloodOfDistinctBogusKidsBoundedByIssuerBackstop(t *testi
 func TestRefetchLimiter_RotationAcrossDifferentIssuersIndependent(t *testing.T) {
 	now := time.Now()
 	clock := func() time.Time { return now }
-	l := newRefetchLimiter(clock, time.Minute)
+	l := newRefetchLimiter(clock)
 
-	require.True(t, l.allow("issuer-a", "kid-1"))
-	assert.True(t, l.allow("issuer-b", "kid-1"), "the same kid string under a different issuer must not be throttled by issuer-a's state")
+	require.True(t, l.allow("issuer-a", "kid-1", time.Minute))
+	assert.True(t, l.allow("issuer-b", "kid-1", time.Minute), "the same kid string under a different issuer must not be throttled by issuer-a's state")
 }
 
-func TestRefetchLimiter_NonPositiveCooldownFallsBackToDefault(t *testing.T) {
-	l := newRefetchLimiter(time.Now, 0)
-	assert.Equal(t, defaultRefetchKeyCooldown, l.keyCooldown)
+func TestRefetchLimiter_KeyCooldownIsReadPerCall(t *testing.T) {
+	tests := []struct {
+		name     string
+		cooldown time.Duration
+		want     bool
+	}{
+		{"lowered cooldown already elapsed", 10 * time.Second, true},
+		{"raised cooldown not yet elapsed", 5 * time.Minute, false},
+		{"zero falls back to default", 0, false},
+		{"negative falls back to default", -5 * time.Second, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			now := time.Now()
+			l := newRefetchLimiter(func() time.Time { return now })
+			require.True(t, l.allow("issuer-a", "kid-1", time.Minute))
 
-	l = newRefetchLimiter(time.Now, -5*time.Second)
-	assert.Equal(t, defaultRefetchKeyCooldown, l.keyCooldown)
+			now = now.Add(defaultRefetchKeyCooldown / 2)
+			assert.Equal(t, tt.want, l.allow("issuer-a", "kid-1", tt.cooldown))
+		})
+	}
 }
 
 func TestKeyMemo_StoreAndLoadRoundTrip(t *testing.T) {
