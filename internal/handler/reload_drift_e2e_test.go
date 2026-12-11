@@ -94,7 +94,7 @@ func (c *driftConsumer) GetS3ObjectIfChanged(context.Context, string, string, st
 func (c *driftConsumer) GetRoleTags(context.Context, string) (map[string]string, error) {
 	return nil, nil
 }
-func (c *driftConsumer) IsTargetAccountAllowed(context.Context, string) (bool, error) {
+func (c *driftConsumer) IsTargetAccountAllowed(context.Context, *config.Config, string) (bool, error) {
 	return true, nil
 }
 func (c *driftConsumer) AssumeRoleWithWebIdentity(context.Context, string, string, string, *string, int32) (*ststypes.Credentials, error) {

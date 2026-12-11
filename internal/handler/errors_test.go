@@ -112,7 +112,7 @@ type stubConsumer struct {
 	duration    int32
 }
 
-func (s *stubConsumer) IsTargetAccountAllowed(context.Context, string) (bool, error) {
+func (s *stubConsumer) IsTargetAccountAllowed(context.Context, *config.Config, string) (bool, error) {
 	return true, nil
 }
 

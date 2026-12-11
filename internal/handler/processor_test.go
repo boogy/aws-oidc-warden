@@ -168,6 +168,7 @@ type fakeConsumer struct {
 		duration          int32
 	}
 	wiErr          error
+	accountCfg     *config.Config
 	wiErrEchoToken bool // AssumeRoleWithWebIdentity fails with an error that quotes the token
 }
 
@@ -182,7 +183,8 @@ func (f *fakeConsumer) GetRoleTags(context.Context, string) (map[string]string, 
 	f.tagCalls++
 	return f.tags, f.tagsErr
 }
-func (f *fakeConsumer) IsTargetAccountAllowed(context.Context, string) (bool, error) {
+func (f *fakeConsumer) IsTargetAccountAllowed(_ context.Context, cfg *config.Config, _ string) (bool, error) {
+	f.accountCfg = cfg
 	return f.allowAccount, f.allowAccountErr
 }
 func (f *fakeConsumer) AssumeRoleWithWebIdentity(_ context.Context, role, name, token string, policy *string, duration int32) (*ststypes.Credentials, error) {
@@ -492,6 +494,21 @@ func TestProcessRequest_AccountNotAllowed(t *testing.T) {
 		"rid", slog.Default())
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, handler.ErrAccountNotAllowed))
+}
+
+func TestProcessRequest_AccountCheckUsesRequestConfig(t *testing.T) {
+	cfg := baseTagCfg(t)
+	claims := &types.Claims{
+		Issuer: testIssuer, Subject: "acme/api",
+		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+	}
+	fc := &fakeConsumer{tags: map[string]string{"aow/repo": "acme/api"}}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, nil, "test")
+	_, _ = proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Token: "t", Role: "arn:aws:iam::999999999999:role/app"},
+		validator.ExtractionInput{Token: "t"},
+		"rid", slog.Default())
+	assert.Same(t, cfg, fc.accountCfg)
 }
 
 func TestProcessRequest_AccountCheckError(t *testing.T) {

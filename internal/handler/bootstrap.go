@@ -52,7 +52,7 @@ const warmRoleARN = "arn:aws:iam::000000000000:role/warm"
 func warmCallerIdentity(logger *slog.Logger, c aws.AwsConsumerInterface) {
 	ctx, cancel := context.WithTimeout(context.Background(), callerWarmTimeout)
 	defer cancel()
-	if _, err := c.IsTargetAccountAllowed(ctx, warmRoleARN); err != nil {
+	if _, err := c.IsTargetAccountAllowed(ctx, nil, warmRoleARN); err != nil {
 		logevent.Warn(ctx, logger, logevent.AppWarmFailure, "sts caller identity not warmed at startup; retrying lazily",
 			slog.String("component", "sts_caller_identity"), slog.String("error", err.Error()))
 	}
