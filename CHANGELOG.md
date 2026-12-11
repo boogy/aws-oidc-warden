@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On API Gateway and Lambda URL, the audit `sourceIp` never falls back to the caller's `X-Forwarded-For` header when the platform IP is unparseable.
 - `jwks_refetch_cooldown` changes take effect on hot reload instead of only at cold start.
 - The target-account allow-list check uses the config the request was authorized under, so a mid-request hot reload cannot combine one generation's mappings with another's allow-list.
 - DynamoDB and S3 JWKS cache calls time out after 2s instead of 10s, so a hung cache falls back to the issuer within the request budget.

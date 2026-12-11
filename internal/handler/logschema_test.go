@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambdacontext"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
@@ -277,4 +278,41 @@ func TestAuditRecord_CarriesSourceIPProvenance(t *testing.T) {
 
 	assert.Equal(t, "203.0.113.7", rec.SourceIP, "redact() must not drop request metadata")
 	assert.Equal(t, ipSourceForwardedFor, rec.SourceIPFrom)
+}
+
+func TestAttestedFrontendsNeverUseXFF(t *testing.T) {
+	xff := map[string]string{"x-forwarded-for": "6.6.6.6"}
+	for _, tc := range []struct {
+		name  string
+		build func(sourceIP string) (context.Context, context.CancelFunc)
+	}{
+		{"apigw v1", func(ip string) (context.Context, context.CancelFunc) {
+			ev := events.APIGatewayProxyRequest{Headers: xff}
+			ev.RequestContext.Identity.SourceIP = ip
+			return (&AwsApiGateway{}).createRequestContext(context.Background(), ev)
+		}},
+		{"apigw v2", func(ip string) (context.Context, context.CancelFunc) {
+			ev := events.APIGatewayV2HTTPRequest{Headers: xff}
+			ev.RequestContext.HTTP.SourceIP = ip
+			return (&AwsApiGatewayV2{}).createRequestContext(context.Background(), ev)
+		}},
+		{"lambda url", func(ip string) (context.Context, context.CancelFunc) {
+			ev := events.LambdaFunctionURLRequest{Headers: xff}
+			ev.RequestContext.HTTP.SourceIP = ip
+			return (&AwsLambdaUrl{}).createRequestContext(context.Background(), ev)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, ip := range []string{"test-invoke-source-ip", ""} {
+				ctx, cancel := tc.build(ip)
+				assert.Empty(t, ctx.Value(SourceIPContextKey), "source %q", ip)
+				assert.Empty(t, ctx.Value(SourceIPSourceContextKey), "source %q", ip)
+				cancel()
+			}
+			ctx, cancel := tc.build("203.0.113.7")
+			defer cancel()
+			assert.Equal(t, "203.0.113.7", ctx.Value(SourceIPContextKey))
+			assert.Equal(t, ipSourceFrontend, ctx.Value(SourceIPSourceContextKey))
+		})
+	}
 }

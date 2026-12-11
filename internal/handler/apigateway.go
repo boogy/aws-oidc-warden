@@ -76,7 +76,7 @@ func (h *AwsApiGateway) createRequestContext(ctx context.Context, event events.A
 	return newRequestContext(ctx,
 		event.RequestContext.RequestID,
 		event.RequestContext.Identity.SourceIP,
-		event.Headers,
+		nil, // attested front end: never fall back to X-Forwarded-For
 	)
 }
 

@@ -67,7 +67,7 @@ func (h *AwsLambdaUrl) createRequestContext(ctx context.Context, event events.La
 	return newRequestContext(ctx,
 		event.RequestContext.RequestID,
 		event.RequestContext.HTTP.SourceIP,
-		event.Headers,
+		nil, // attested front end: never fall back to X-Forwarded-For
 	)
 }
 
