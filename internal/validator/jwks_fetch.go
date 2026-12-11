@@ -53,7 +53,7 @@ func (t *TokenValidator) fetchSuppressed(ctx context.Context, spec *issuerSpec) 
 func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force bool) (*types.JWKS, error) {
 	key := jwksCacheKey(spec)
 	if !force {
-		if cachedJWKS, found := t.cache.Get(ctx, key); found && cachedJWKS != nil {
+		if cachedJWKS, found := t.cache.Get(ctx, key); found && cachedJWKS != nil && checkJWKSKeyCount(cachedJWKS) == nil {
 			return cachedJWKS, nil
 		}
 	}
@@ -247,12 +247,21 @@ func (t *TokenValidator) getJWKS(ctx context.Context, issuer, jwksURI string) (*
 			issuerAttrs(issuer, slog.String("error", err.Error()))...)
 		return nil, resp.StatusCode, fmt.Errorf("failed to parse JWKS: %w", err)
 	}
-	if len(jwks.Keys) == 0 {
-		return nil, resp.StatusCode, errors.New("jwks contains no keys")
-	}
-	const maxJWKSKeys = 20
-	if len(jwks.Keys) > maxJWKSKeys {
-		return nil, resp.StatusCode, fmt.Errorf("jwks contains too many keys (%d > %d)", len(jwks.Keys), maxJWKSKeys)
+	if err := checkJWKSKeyCount(&jwks); err != nil {
+		return nil, resp.StatusCode, err
 	}
 	return &jwks, resp.StatusCode, nil
+}
+
+const maxJWKSKeys = 20
+
+// checkJWKSKeyCount rejects a JWKS with no keys or more than maxJWKSKeys.
+func checkJWKSKeyCount(jwks *types.JWKS) error {
+	if len(jwks.Keys) == 0 {
+		return errors.New("jwks contains no keys")
+	}
+	if len(jwks.Keys) > maxJWKSKeys {
+		return fmt.Errorf("jwks contains too many keys (%d > %d)", len(jwks.Keys), maxJWKSKeys)
+	}
+	return nil
 }

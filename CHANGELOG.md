@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A JWKS read back from the DynamoDB or S3 cache with no keys or more than 20 is refetched from the issuer instead of being used.
 - `apigw` mode rejects non-finite `exp`/`iat`/`nbf` values such as `Inf` or `NaN` instead of relying on platform-specific conversion.
 - A token whose `kid` appears more than once in a JWKS verifies against every usable key with that `kid`, not only the first.
 - Session-tag transitivity on `AssumeRole` follows the config the request was authorized under, not one hot-reloaded mid-request.
