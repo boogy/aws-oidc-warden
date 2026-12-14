@@ -70,6 +70,7 @@ func (f *vRecorder) GetRoleTags(context.Context, string) (map[string]string, err
 	f.tagAuthCalled++
 	return f.tags, f.tagsErr
 }
+func (f *vRecorder) NoteTagAuthGrant(string) {}
 func (f *vRecorder) IsTargetAccountAllowed(context.Context, *config.Config, string) (bool, error) {
 	return f.allowAccount, nil
 }

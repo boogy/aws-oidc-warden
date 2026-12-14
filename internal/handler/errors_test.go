@@ -116,6 +116,8 @@ func (s *stubConsumer) IsTargetAccountAllowed(context.Context, *config.Config, s
 	return true, nil
 }
 
+func (s *stubConsumer) NoteTagAuthGrant(string) {}
+
 func (s *stubConsumer) GetRoleTags(context.Context, string) (map[string]string, error) {
 	s.assumeCalls++
 	return nil, nil

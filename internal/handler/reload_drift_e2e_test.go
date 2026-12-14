@@ -94,6 +94,7 @@ func (c *driftConsumer) GetS3ObjectIfChanged(context.Context, string, string, st
 func (c *driftConsumer) GetRoleTags(context.Context, string) (map[string]string, error) {
 	return nil, nil
 }
+func (c *driftConsumer) NoteTagAuthGrant(string) {}
 func (c *driftConsumer) IsTargetAccountAllowed(context.Context, *config.Config, string) (bool, error) {
 	return true, nil
 }

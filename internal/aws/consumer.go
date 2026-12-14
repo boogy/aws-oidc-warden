@@ -30,6 +30,7 @@ type AwsConsumerInterface interface {
 	GetS3Object(ctx context.Context, bucket, key string) (io.ReadCloser, error)
 	GetS3ObjectIfChanged(ctx context.Context, bucket, key, prevETag, expectedOwner string) (data []byte, etag string, err error)
 	GetRoleTags(ctx context.Context, roleARN string) (map[string]string, error)
+	NoteTagAuthGrant(roleARN string)
 	IsTargetAccountAllowed(ctx context.Context, cfg *gtvcfg.Config, roleArn string) (bool, error)
 }
 
@@ -45,17 +46,17 @@ type AwsConsumer struct {
 	AWS    AwsServiceWrapperInterface
 	Config *gtvcfg.Config
 
-	configSource  func() *gtvcfg.Config // live-config getter; nil falls back to Config
-	now           func() time.Time
-	mu            sync.Mutex
-	spokeCache    map[string]cachedCreds // keyed by partition and account
-	spokeFlight   singleflight.Group     // keyed by spokeCacheKey
-	roleFlight    singleflight.Group     // keyed by roleCacheKey
-	roleTagCache  ttlCache[map[string]string]
-	roleMissCache ttlCache[error]
-	roleKnown     ttlCache[struct{}]
-	roleReadTAT   time.Time // GCRA theoretical arrival time for uncached GetRole calls
-	knownReadTAT  time.Time // same, for roles last read as existing
+	configSource   func() *gtvcfg.Config // live-config getter; nil falls back to Config
+	now            func() time.Time
+	mu             sync.Mutex
+	spokeCache     map[string]cachedCreds // keyed by partition and account
+	spokeFlight    singleflight.Group     // keyed by spokeCacheKey
+	roleFlight     singleflight.Group     // keyed by roleCacheKey
+	roleTagCache   ttlCache[map[string]string]
+	roleMissCache  ttlCache[error]
+	roleGranted    ttlCache[struct{}]
+	roleReadTAT    time.Time // GCRA theoretical arrival time for uncached GetRole calls
+	grantedReadTAT time.Time // same, for roles tag-auth recently granted
 }
 
 // cfg returns the live config if a source is wired, else the construction-time Config.
@@ -491,8 +492,8 @@ const (
 	roleMissTTL   = 30 * time.Second
 	maxRoleTags   = 4096
 	maxRoleMisses = 4096
-	// roleKnownTTL bounds how long a role read as existing keeps its own read budget.
-	roleKnownTTL = time.Hour
+	// roleGrantedTTL bounds how long a role tag-auth granted keeps its own read budget.
+	roleGrantedTTL = time.Hour
 	// roleReadBurst and roleReadInterval bound uncached IAM GetRole calls per instance.
 	roleReadBurst    = 20
 	roleReadInterval = 200 * time.Millisecond
@@ -558,14 +559,14 @@ func (a *AwsConsumer) cachedRoleTags(key string) (map[string]string, bool, error
 }
 
 // allowRoleRead reports whether an uncached GetRole for key may start now (GCRA token bucket).
-// A role last read as existing has its own bucket, so a flood of new names cannot starve it.
+// A role tag-auth recently granted has its own bucket, so a flood of other names cannot starve it.
 func (a *AwsConsumer) allowRoleRead(key string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
 	lane := &a.roleReadTAT
-	if _, known := a.roleKnown.get(key, now); known {
-		lane = &a.knownReadTAT
+	if _, granted := a.roleGranted.get(key, now); granted {
+		lane = &a.grantedReadTAT
 	}
 	tat := *lane
 	if tat.Before(now) {
@@ -633,9 +634,20 @@ func (a *AwsConsumer) readRoleTags(ctx context.Context, key, roleARN string) (ma
 	a.mu.Lock()
 	now := a.now()
 	a.roleTagCache.put(key, tags, now.Add(roleTagCacheTTL), now, maxRoleTags)
-	a.roleKnown.put(key, struct{}{}, now.Add(roleKnownTTL), now, maxRoleTags)
 	a.mu.Unlock()
 	return tags, nil
+}
+
+// NoteTagAuthGrant gives roleARN its own tag read budget after tag-auth granted it.
+func (a *AwsConsumer) NoteTagAuthGrant(roleARN string) {
+	key, err := roleCacheKey(roleARN)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	a.roleGranted.put(key, struct{}{}, now.Add(roleGrantedTTL), now, maxRoleTags)
 }
 
 // GetS3Object retrieves an object from S3

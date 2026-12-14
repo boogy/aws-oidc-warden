@@ -221,6 +221,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 		} else if cfg.TagAuth.Authorize(roleTags, claimsMap, claims.Issuer, claims.Subject) {
 			allowed = true
 			rec.MatchedVia = "tag-auth"
+			r.consumer.NoteTagAuthGrant(requestedRole)
 			logevent.Info(ctx, log, logevent.AuthzTagAuthSuccess, "authorized via role tags")
 		} else if k := cfg.TagAuth.UnknownKey(roleTags, claims.Issuer); k != "" {
 			unknownKey = true
