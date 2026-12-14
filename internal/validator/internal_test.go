@@ -105,9 +105,6 @@ func TestSecureHTTPClient_RedirectToNonLoopbackHTTPRejected(t *testing.T) {
 	assert.Contains(t, err.Error(), "redirect target rejected")
 }
 
-// TestSecureHTTPClient_RedirectCapEnforced verifies a redirect chain longer
-// than maxJWKSRedirects is stopped, even when every hop individually passes
-// requireSecureURL (all loopback, under allowInsecureIssuers).
 func TestSecureHTTPClient_RedirectCapEnforced(t *testing.T) {
 	var handler http.HandlerFunc
 	mux := http.NewServeMux()
@@ -127,7 +124,7 @@ func TestSecureHTTPClient_RedirectCapEnforced(t *testing.T) {
 	}
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped after")
-	assert.GreaterOrEqual(t, hops, maxJWKSRedirects)
+	assert.Equal(t, maxJWKSRedirects, hops)
 }
 
 func TestRefetchLimiter_NewKidAlwaysAllowedOnce(t *testing.T) {

@@ -165,6 +165,7 @@ ALB public-key fetch hardening against forged `kid` floods, a tag-auth 503 for t
 
 - Concurrent `alb` public-key lookups of one `kid` are tested to share a single fetch and return the key, and one caller's cancellation is tested not to fail it for the others.
 - Audit redaction, the audit-write-failure deny error, the session tag key length cap and the literal condition caps are tested.
+- Validator gates are tested: the delegated lifetime cap measured from `iat`, ALB `kid` and ES256-only checks, https-only JWKS and discovery URLs, token alg vs key type, the discovery body bound, the exact redirect cap and EC coordinate width.
 
 ## [5.0.1] - 2026-11-27
 
