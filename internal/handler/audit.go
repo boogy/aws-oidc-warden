@@ -189,6 +189,9 @@ func subjectAttr(cfg *config.Config, subject string) slog.Attr {
 	return slog.String("subject", subject)
 }
 
+// auditWriteTimeout bounds the enforced write independently of the request deadline.
+const auditWriteTimeout = DefaultTimeout
+
 // recordDecision logs the redacted rec and sends it to the sink; a synchronous-path failure wraps ErrAuditWriteFailed and must fail closed.
 func (r *RequestProcessor) recordDecision(ctx context.Context, log *slog.Logger, cfg *config.Config, rec *auditRecord) error {
 	rec.redact(cfg.LogClaimValues)
@@ -223,7 +226,9 @@ func (r *RequestProcessor) recordDecision(ctx context.Context, log *slog.Logger,
 	}
 
 	if enforced {
-		if werr := r.audit.WriteRecord(ctx, data); werr != nil {
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditWriteTimeout)
+		defer cancel()
+		if werr := r.audit.WriteRecord(wctx, data); werr != nil {
 			logevent.Error(ctx, log, logevent.AuditWriteFailure, "failed to write audit record", slog.String("error", werr.Error()))
 			return fmt.Errorf("%w: %w", ErrAuditWriteFailed, werr)
 		}
