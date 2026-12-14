@@ -1413,6 +1413,24 @@ func TestAudit_Required_PreAuthDenyIsBatchedOthersSynchronous(t *testing.T) {
 	}
 }
 
+func TestAudit_Required_WriteFailureOnPostAuthDeny_WrapsBothErrors(t *testing.T) {
+	cfg := auditTestCfg(t, true, true)
+	sinkErr := errors.New("s3 unavailable")
+	sink := &fakeAuditSink{err: sinkErr}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), mockConsumer(t), &fixedExtractor{claims: allowClaims("other/repo")}, sink, "test")
+
+	creds, err := proc.ProcessRequest(context.Background(),
+		&handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"},
+		validator.ExtractionInput{Token: "t"}, "req-deny-write-fail", slog.Default())
+
+	require.Error(t, err)
+	assert.Nil(t, creds)
+	assert.Equal(t, 1, sink.writes)
+	require.ErrorIs(t, err, handler.ErrAuditWriteFailed)
+	require.ErrorIs(t, err, sinkErr)
+	assert.ErrorIs(t, err, handler.ErrRoleNotPermitted)
+}
+
 // A failing or missing sink must not turn a pre-auth deny into a different error, nor fail it closed.
 func TestAudit_Required_PreAuthDenyIgnoresSinkFailure(t *testing.T) {
 	cfg := auditTestCfg(t, true, true)
