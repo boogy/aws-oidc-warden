@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	gTypes "github.com/boogy/aws-oidc-warden/internal/types"
@@ -24,6 +25,7 @@ type mockS3 struct {
 	deleteCalls int
 	lastPutKey  string
 	lastDelKey  string
+	lastIfMatch *string
 	owners      []*string
 }
 
@@ -53,6 +55,7 @@ func (m *mockS3) DeleteObject(_ context.Context, params *s3.DeleteObjectInput, _
 	m.deleteCalls++
 	m.owners = append(m.owners, params.ExpectedBucketOwner)
 	m.lastDelKey = *params.Key
+	m.lastIfMatch = params.IfMatch
 	m.mu.Unlock()
 	return &s3.DeleteObjectOutput{}, nil
 }
@@ -167,10 +170,12 @@ func TestS3CacheExpiredObjectCleanup(t *testing.T) {
 	tests := []struct {
 		name            string
 		cleanup         bool
+		etag            *string
 		wantDeleteCalls int
 	}{
-		{"cleanup enabled deletes expired object", true, 1},
-		{"cleanup disabled keeps expired object", false, 0},
+		{"cleanup enabled deletes expired object", true, aws.String(`"v1"`), 1},
+		{"cleanup disabled keeps expired object", false, aws.String(`"v1"`), 0},
+		{"cleanup without etag keeps expired object", true, nil, 0},
 	}
 
 	for _, tt := range tests {
@@ -179,6 +184,7 @@ func TestS3CacheExpiredObjectCleanup(t *testing.T) {
 			mock.getFn = func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
 				return &s3.GetObjectOutput{
 					Body: s3ObjectBody(t, testJWKS("kid1"), time.Now().Add(-time.Minute)),
+					ETag: tt.etag,
 				}, nil
 			}
 			c := newTestS3Cache(mock)
@@ -191,8 +197,11 @@ func TestS3CacheExpiredObjectCleanup(t *testing.T) {
 			if mock.deleteCalls != tt.wantDeleteCalls {
 				t.Fatalf("DeleteObject called %d times, want %d", mock.deleteCalls, tt.wantDeleteCalls)
 			}
-			if tt.cleanup && mock.lastDelKey != "jwks/key1" {
+			if tt.wantDeleteCalls > 0 && mock.lastDelKey != "jwks/key1" {
 				t.Fatalf("deleted key = %q, want jwks/key1", mock.lastDelKey)
+			}
+			if tt.wantDeleteCalls > 0 && aws.ToString(mock.lastIfMatch) != aws.ToString(tt.etag) {
+				t.Fatalf("delete IfMatch = %q, want %q", aws.ToString(mock.lastIfMatch), aws.ToString(tt.etag))
 			}
 		})
 	}
@@ -277,7 +286,7 @@ func TestS3CacheExpectedBucketOwner(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &mockS3{}
 			mock.getFn = func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
-				return &s3.GetObjectOutput{Body: s3ObjectBody(t, testJWKS("kid1"), time.Now().Add(-time.Minute))}, nil
+				return &s3.GetObjectOutput{Body: s3ObjectBody(t, testJWKS("kid1"), time.Now().Add(-time.Minute)), ETag: aws.String(`"v1"`)}, nil
 			}
 			c := newTestS3Cache(mock)
 			c.cleanup = true

@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `s3_cleanup` deletes an expired JWKS object only if it is still the version read (`If-Match` ETag), so it never removes a fresh copy another instance just wrote.
 - On API Gateway and Lambda URL, the audit `sourceIp` never falls back to the caller's `X-Forwarded-For` header when the platform IP is unparseable.
 - `jwks_refetch_cooldown` changes take effect on hot reload instead of only at cold start.
 - The target-account allow-list check uses the config the request was authorized under, so a mid-request hot reload cannot combine one generation's mappings with another's allow-list.
