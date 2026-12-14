@@ -1101,6 +1101,7 @@ func (c *Config) Validate() error {
 	}
 	// entry+subject pairs bound by default_issuer while several issuers exist.
 	implicitlyBound := make(map[string]bool)
+	policyFileNoBucket := 0
 	resolveIssuer := func(explicit, entry string) (string, error) {
 		switch {
 		case explicit != "":
@@ -1173,6 +1174,9 @@ func (c *Config) Validate() error {
 		}
 		if m.SessionPolicy != "" && m.SessionPolicyFile != "" {
 			return fmt.Errorf("%s: set session_policy or session_policy_file, not both", label)
+		}
+		if m.SessionPolicyFile != "" && c.S3SessionPolicyBucket == "" {
+			policyFileNoBucket++
 		}
 		if m.AllowSessionName && m.RoleSessionName != "" {
 			return fmt.Errorf("%s: set allow_session_name or role_session_name, not both", label)
@@ -1297,6 +1301,13 @@ func (c *Config) Validate() error {
 				}
 			}
 		}
+	}
+
+	if policyFileNoBucket > 0 {
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+			"session_policy_file is set but session_policy_bucket is empty; requests through those mappings fail until it is set",
+			slog.String("warning", "session_policy_bucket_unset"),
+			slog.Int("mappingCount", policyFileNoBucket))
 	}
 
 	// mergeFragment guards fragments against re-homing implicit grants; the primary overlay only warns.

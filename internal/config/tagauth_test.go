@@ -943,3 +943,26 @@ func TestTagAuthMayGrantDeniesUnvalidatedConfig(t *testing.T) {
 	c := &Config{TagAuth: &TagAuth{Enabled: true}}
 	assert.False(t, c.TagAuthMayGrant("arn:aws:iam::123456789012:role/deploy"))
 }
+
+func TestValidate_WarnsSessionPolicyFileWithoutBucket(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		bucket   string
+		wantWarn bool
+	}{
+		{"bucket unset", "", true},
+		{"bucket set", "policies", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := baseConfig(t)
+			cfg.S3SessionPolicyBucket = tc.bucket
+			cfg.RoleMappings = []RoleMapping{{
+				Subject:           Patterns{"org/repo"},
+				Roles:             roleEntries("arn:aws:iam::123456789012:role/R"),
+				SessionPolicyFile: "team.json",
+			}}
+			logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
+			assert.Equal(t, tc.wantWarn, strings.Contains(logs, `"warning":"session_policy_bucket_unset"`))
+		})
+	}
+}

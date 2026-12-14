@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A token `kid` over 256 bytes is denied without a JWKS refetch or a log line carrying it.
+- A `session_policy_file` with no `session_policy_bucket` logs `session_policy_bucket_unset` (Warn) at load instead of surfacing only as request 5xx.
 - Under `audit_required`, the audit write gets its own 10s deadline instead of the request's remainder, so a slow STS call no longer loses the record and fails 500.
 - `s3_cleanup` deletes an expired JWKS object only if it is still the version read (`If-Match` ETag), so it never removes a fresh copy another instance just wrote.
 - On API Gateway and Lambda URL, the audit `sourceIp` never falls back to the caller's `X-Forwarded-For` header when the platform IP is unparseable.
