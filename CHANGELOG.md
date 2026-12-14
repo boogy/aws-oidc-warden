@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A token `kid` over 256 bytes is denied without a JWKS refetch or a log line carrying it.
 - `s3_cleanup` deletes an expired JWKS object only if it is still the version read (`If-Match` ETag), so it never removes a fresh copy another instance just wrote.
 - On API Gateway and Lambda URL, the audit `sourceIp` never falls back to the caller's `X-Forwarded-For` header when the platform IP is unparseable.
 - `jwks_refetch_cooldown` changes take effect on hot reload instead of only at cold start.
