@@ -342,3 +342,30 @@ func TestAttestedFrontendsNeverUseXFF(t *testing.T) {
 		})
 	}
 }
+
+type ctxProbeSink struct {
+	err      error
+	deadline bool
+}
+
+func (s *ctxProbeSink) WriteRecord(ctx context.Context, _ []byte) error {
+	s.err = ctx.Err()
+	_, s.deadline = ctx.Deadline()
+	return s.err
+}
+
+func (s *ctxProbeSink) BufferRecord([]byte) error { return nil }
+
+func TestRecordDecision_EnforcedWriteSurvivesExpiredRequestContext(t *testing.T) {
+	sink := &ctxProbeSink{}
+	r := &RequestProcessor{audit: sink}
+	cfg := &config.Config{AuditRequired: true, LogToS3: true, LogBucket: "b"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := r.recordDecision(ctx, slog.Default(), cfg, &auditRecord{Decision: "allow"})
+
+	require.NoError(t, err)
+	assert.NoError(t, sink.err)
+	assert.True(t, sink.deadline)
+}
