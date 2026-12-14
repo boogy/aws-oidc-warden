@@ -190,6 +190,47 @@ func TestRefetch_KidCooldownFollowsConfig(t *testing.T) {
 	assert.Equal(t, "owner/repo", claims.Subject)
 }
 
+func TestRefetch_OversizedKidNeverRefetches(t *testing.T) {
+	tests := []struct {
+		name    string
+		kidLen  int
+		wantErr bool
+	}{
+		{"kid at the bound refetches", 256, false},
+		{"kid over the bound is denied without refetch", 257, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
+			require.NoError(t, err)
+			newKey, err := rsa.GenerateKey(rand.Reader, 2048)
+			require.NoError(t, err)
+			kid := string(bytes.Repeat([]byte("k"), tt.kidLen))
+
+			var mu sync.Mutex
+			served := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-old", &oldKey.PublicKey)}}
+			srv := oidcServer(t, func() *types.JWKS { mu.Lock(); defer mu.Unlock(); return served })
+
+			cfg := githubIssuer(srv.URL, "aud")
+			require.NoError(t, cfg.Validate())
+			v, _ := clockedValidator(cfg, cache.NewMemoryCache())
+			_, err = v.Validate(context.Background(), signToken(t, oldKey, "k-old", srv.URL, "aud"))
+			require.NoError(t, err)
+
+			mu.Lock()
+			served = &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey(kid, &newKey.PublicKey)}}
+			mu.Unlock()
+
+			_, err = v.Validate(context.Background(), signToken(t, newKey, kid, srv.URL, "aud"))
+			if tt.wantErr {
+				require.ErrorIs(t, err, validator.ErrKeyNotFound)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 // TestRefetch_DeniedRefetchNeverAcceptsAgainstStaleKeySet pins the fail-closed
 // direction explicitly: when the limiter denies a refetch, the token must be
 // REJECTED, never accepted against the stale cached key set. A revoked key

@@ -257,8 +257,7 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 	token, err := parser.ParseWithClaims(tokenString, raw, t.genKeyFuncForIssuer(spec.Issuer, jwks))
 
 	// A kid miss may be a key rotation: one rate-limited cache-bypassing refetch.
-	if err != nil && errors.Is(err, ErrKeyNotFound) {
-		kid, _ := token.Header["kid"].(string)
+	if kid, _ := token.Header["kid"].(string); err != nil && errors.Is(err, ErrKeyNotFound) && len(kid) <= maxRefetchKidLen {
 		// Must precede refetch.allow: a suppressed fetch would spend the kid's slot.
 		if serr := t.fetchSuppressed(ctx, spec); serr != nil {
 			return nil, serr
@@ -496,6 +495,9 @@ func normalizeClaims(raw jwt.MapClaims, provider string, mappings map[string]str
 
 	return claims, nil
 }
+
+// maxRefetchKidLen bounds the unverified kid that may trigger a refetch or be logged.
+const maxRefetchKidLen = 256
 
 // genKeyFuncForIssuer returns a jwt.Keyfunc resolving a token's kid within issuer's JWKS.
 // A candidate must also match use, alg and key-type family (blocks alg confusion); every usable candidate is tried.
