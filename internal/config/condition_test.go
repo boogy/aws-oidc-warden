@@ -502,6 +502,8 @@ func TestValidate_RejectsExcessiveNesting(t *testing.T) {
 		{"at the cap", maxConditionDepth, false},
 		{"one past the cap", maxConditionDepth + 1, true},
 		{"far past the cap", maxConditionDepth + 10, true},
+		{"literal depth 5 accepted", 5, false},
+		{"literal depth 6 rejected", 6, true},
 	}
 
 	for _, tc := range cases {
@@ -535,6 +537,9 @@ func TestValidate_RejectsTooManyNodes(t *testing.T) {
 	err := validateCond(build(maxConditionNodes))
 	require.Error(t, err, "a tree one node past the cap must be rejected")
 	require.Contains(t, err.Error(), "condition nodes")
+
+	require.NoError(t, validateCond(build(63)), "literal 64 nodes accepted")
+	require.Error(t, validateCond(build(64)), "literal 65 nodes rejected")
 }
 
 // TestNestedConditionIndexParity proves the owner-bucketed index stays

@@ -280,6 +280,32 @@ func TestAuditRecord_CarriesSourceIPProvenance(t *testing.T) {
 	assert.Equal(t, ipSourceForwardedFor, rec.SourceIPFrom)
 }
 
+func TestAuditRecord_Redact_ClearsSessionTagsAndClaims(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		logClaimValues bool
+		wantNil        bool
+	}{
+		{"values not logged", false, true},
+		{"values logged", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := auditRecord{
+				SessionTags: map[string]string{"repo": "org/repo"},
+				Claims:      map[string]string{"actor": "octocat"},
+			}
+			rec.redact(tc.logClaimValues)
+			if tc.wantNil {
+				assert.Nil(t, rec.SessionTags)
+				assert.Nil(t, rec.Claims)
+				return
+			}
+			assert.Equal(t, map[string]string{"repo": "org/repo"}, rec.SessionTags)
+			assert.Equal(t, map[string]string{"actor": "octocat"}, rec.Claims)
+		})
+	}
+}
+
 func TestAttestedFrontendsNeverUseXFF(t *testing.T) {
 	xff := map[string]string{"x-forwarded-for": "6.6.6.6"}
 	for _, tc := range []struct {

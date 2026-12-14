@@ -442,6 +442,28 @@ func TestBuildSessionTags(t *testing.T) {
 		assert.Empty(t, tags)
 	})
 
+	t.Run("key length boundary", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			keyLen  int
+			wantTag bool
+		}{
+			{"at the 128 limit", 128, true},
+			{"one past the 128 limit", 129, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				key := strings.Repeat("k", tc.keyLen)
+				tags := BuildSessionTags(context.Background(), map[string]any{"claim": "v"}, map[string]string{key: "claim"})
+				if !tc.wantTag {
+					assert.Empty(t, tags)
+					return
+				}
+				require.Len(t, tags, 1)
+				assert.Equal(t, key, *tags[0].Key)
+			})
+		}
+	})
+
 	t.Run("over-length value is skipped", func(t *testing.T) {
 		raw := map[string]any{"claim": strings.Repeat("a", maxSessionTagValLen+1)}
 		spec := map[string]string{"tag": "claim"}
