@@ -176,23 +176,37 @@ func TestGetRoleTags_UncachedReadsAreBudgeted(t *testing.T) {
 	m.AssertNumberOfCalls(t, "GetRole", roleReadBurst+1)
 }
 
-func TestGetRoleTags_NewNamesCannotStarveKnownRole(t *testing.T) {
-	m := new(MockAwsServiceWrapper)
-	c, clock := newMissConsumer(m)
-	const known = "arn:aws:iam::111111111111:role/known"
-	m.On("GetRole", mock.Anything, mock.MatchedBy(func(in *iam.GetRoleInput) bool { return *in.RoleName == "known" })).
-		Return(&iam.GetRoleOutput{Role: &iamtypes.Role{}}, nil)
-	m.On("GetRole", mock.Anything, mock.Anything).Return(nil, &iamtypes.NoSuchEntityException{Message: new("no")})
+func TestGetRoleTags_FloodCannotStarveGrantedRole(t *testing.T) {
+	const role = "arn:aws:iam::111111111111:role/target"
+	for _, tt := range []struct {
+		name    string
+		granted bool
+		wantErr error
+	}{
+		{"granted role keeps its own budget", true, nil},
+		{"role only read as existing shares the flooded budget", false, ErrRoleReadLimited},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := new(MockAwsServiceWrapper)
+			c, clock := newMissConsumer(m)
+			m.On("GetRole", mock.Anything, mock.Anything).Return(&iam.GetRoleOutput{Role: &iamtypes.Role{}}, nil)
 
-	_, err := c.GetRoleTags(context.Background(), known)
-	require.NoError(t, err)
-	*clock = clock.Add(roleTagCacheTTL)
-	for i := range roleReadBurst + 5 {
-		_, _ = c.GetRoleTags(context.Background(), fmt.Sprintf("arn:aws:iam::111111111111:role/flood%d", i))
+			_, err := c.GetRoleTags(context.Background(), role)
+			require.NoError(t, err)
+			if tt.granted {
+				c.NoteTagAuthGrant(role)
+			}
+			*clock = clock.Add(roleTagCacheTTL)
+			for i := range roleReadBurst + 5 {
+				_, _ = c.GetRoleTags(context.Background(), fmt.Sprintf("arn:aws:iam::111111111111:role/flood%d", i))
+			}
+
+			_, err = c.GetRoleTags(context.Background(), role)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+		})
 	}
-	_, err = c.GetRoleTags(context.Background(), "arn:aws:iam::111111111111:role/flood-next")
-	require.ErrorIs(t, err, ErrRoleReadLimited)
-
-	_, err = c.GetRoleTags(context.Background(), known)
-	require.NoError(t, err, "a role read as existing keeps its own budget")
 }

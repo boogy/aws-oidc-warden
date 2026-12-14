@@ -169,6 +169,7 @@ type fakeConsumer struct {
 	}
 	wiErr          error
 	accountCfg     *config.Config
+	granted        []string
 	wiErrEchoToken bool // AssumeRoleWithWebIdentity fails with an error that quotes the token
 }
 
@@ -183,6 +184,7 @@ func (f *fakeConsumer) GetRoleTags(context.Context, string) (map[string]string, 
 	f.tagCalls++
 	return f.tags, f.tagsErr
 }
+func (f *fakeConsumer) NoteTagAuthGrant(role string) { f.granted = append(f.granted, role) }
 func (f *fakeConsumer) IsTargetAccountAllowed(_ context.Context, cfg *config.Config, _ string) (bool, error) {
 	f.accountCfg = cfg
 	return f.allowAccount, f.allowAccountErr
@@ -272,6 +274,7 @@ func TestProcessRequest_TagAuthAllows(t *testing.T) {
 	assert.Equal(t, "arn:aws:iam::111111111111:role/app", fc.assumed)
 	// Session tags (repo/ref/...) must reach AssumeRole for ABAC.
 	assert.Equal(t, "acme/api", fc.gotSessionTags["repo"])
+	assert.Equal(t, []string{"arn:aws:iam::111111111111:role/app"}, fc.granted)
 }
 
 func TestProcessRequest_TransitiveFromPinnedConfig(t *testing.T) {
@@ -314,6 +317,7 @@ func TestProcessRequest_TagAuthDenies(t *testing.T) {
 		"rid", slog.Default())
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, handler.ErrRoleNotPermitted))
+	assert.Empty(t, fc.granted, "a denied role must not earn its own read budget")
 }
 
 func TestProcessRequest_TagAuthNeverGrants(t *testing.T) {
