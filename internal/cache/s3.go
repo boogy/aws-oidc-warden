@@ -195,8 +195,8 @@ func (c *s3Cache) getFromS3(ctx context.Context, key string) (*types.JWKS, time.
 
 	if time.Now().After(item.Expiration) {
 		logevent.Debug(ctx, nil, logevent.CacheExpired, "cache entry expired", cacheAttrs(backendS3, key)...)
-		if c.cleanup {
-			c.deleteObject(ctx, objectKey)
+		if c.cleanup && resp.ETag != nil {
+			c.deleteObject(ctx, objectKey, resp.ETag)
 		}
 		return nil, time.Time{}, false
 	}
@@ -292,14 +292,15 @@ func (c *s3Cache) formatKey(key string) string {
 	return fmt.Sprintf("%s/%s", c.prefix, key)
 }
 
-// deleteObject removes an expired object from S3
-func (c *s3Cache) deleteObject(ctx context.Context, key string) {
+// deleteObject removes an expired object from S3 only if it is still the version read (etag).
+func (c *s3Cache) deleteObject(ctx context.Context, key string, etag *string) {
 	ctx, cancel := context.WithTimeout(ctx, Defaults.Timeout)
 	defer cancel()
 
 	_, err := c.client.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket:              aws.String(c.bucketName),
 		Key:                 aws.String(key),
+		IfMatch:             etag,
 		ExpectedBucketOwner: c.owner(),
 	})
 
