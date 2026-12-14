@@ -64,6 +64,42 @@ func TestGenKeyFunc_AlgConfusion_ESTokenRejectsRSAKeyUnderSameKid(t *testing.T) 
 	assert.False(t, errors.Is(err, validator.ErrKeyNotFound))
 }
 
+func TestGenKeyFunc_TokenAlgFamilyMustMatchKeyType(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	rsaJWK := jwkFromKey("k", &rsaKey.PublicKey)
+	ecJWK := ecJwkFromKey("k", &ecKey.PublicKey)
+	rsaJWK.Algorithm, ecJWK.Algorithm = "", ""
+
+	for _, tc := range []struct {
+		name    string
+		jwk     types.JSONWebKey
+		alg     string
+		wantErr bool
+	}{
+		{"RSA key with RS256", rsaJWK, "RS256", false},
+		{"EC key with ES256", ecJWK, "ES256", false},
+		{"RSA key with ES256", rsaJWK, "ES256", true},
+		{"RSA key with PS256", rsaJWK, "PS256", true},
+		{"RSA key with HS256", rsaJWK, "HS256", true},
+		{"EC key with RS256", ecJWK, "RS256", true},
+		{"EC key with HS256", ecJWK, "HS256", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keyFunc := staticValidator(&config.Config{}, nil).GenKeyFunc(&types.JWKS{Keys: []types.JSONWebKey{tc.jwk}})
+			_, err := keyFunc(&jwt.Token{Header: map[string]any{"kid": "k", "alg": tc.alg}})
+			if !tc.wantErr {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.False(t, errors.Is(err, validator.ErrKeyNotFound))
+		})
+	}
+}
+
 // TestGenKeyFunc_UseEncRejected ensures a JWKS key explicitly marked for
 // encryption (use != "sig") is never selected for signature verification.
 func TestGenKeyFunc_UseEncRejected(t *testing.T) {
