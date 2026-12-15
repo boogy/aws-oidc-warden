@@ -84,7 +84,7 @@ Keys other than `subject` are accepted rather than rejected: the validator ignor
 
 ### Zero-config seed
 
-If no config file/S3 source is found at all, `LoadConfig()` seeds a single default GitHub Actions issuer equivalent to:
+If no config file is found, `LoadConfig()` seeds a single default GitHub Actions issuer equivalent to:
 
 ```yaml
 issuers:
@@ -101,7 +101,7 @@ issuers:
       event-name: "event_name"
 ```
 
-This only happens when there is **no** configuration source whatsoever. If a config file (or S3 object) _is_ present but declares an empty `issuers` list, `Validate()` hard-fails — the seed never masks a misconfigured file.
+This only happens when no config file is found. An env-only S3 overlay starts from the seed, so declare `issuers` in the overlay to replace it. If a config file (or S3 object) _is_ present but declares an empty `issuers` list, `Validate()` hard-fails — the seed never masks a misconfigured file.
 
 An `issuers` key declared anywhere — a config file, or a hot-reloaded S3/remote payload — is authoritative: it replaces the existing `issuers` list outright rather than merging onto it entry-by-entry. This matters for hand-written or remotely served configs, since it means a payload's own issuer entries are never silently backfilled with the zero-config seed's GitHub defaults.
 
@@ -921,7 +921,7 @@ This fetches the other fragments, so it needs S3 read access. When all fragments
 
 ## Hot-reloading
 
-When `s3_config_bucket`/`s3_config_path` are set, the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept. `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). `cache` and the AWS clients are built once from the base config; an overlay does not change them.
+When `s3_config_bucket`/`s3_config_path` are set (setting only one is a load error), the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept. `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). `cache` and the AWS clients are built once from the base config; an overlay does not change them.
 
 ### Overlay merge semantics
 
