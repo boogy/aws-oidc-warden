@@ -71,6 +71,35 @@ func TestNewCacheMemoryHonorsConfig(t *testing.T) {
 	}
 }
 
+func TestGetConfiguredMaxLocalSizeFitsEveryIssuer(t *testing.T) {
+	issuers := func(n int) []config.IssuerConfig { return make([]config.IssuerConfig, n) }
+	cases := []struct {
+		name    string
+		size    int
+		issuers int
+		want    int
+	}{
+		{"configured size above issuer count", 10, 3, 10},
+		{"issuer count above configured size", 2, 11, 11},
+		{"issuer count equal to configured size", 4, 4, 4},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{Cache: &config.Cache{Type: "memory", MaxLocalSize: tc.size}, Issuers: issuers(tc.issuers)}
+			if got := GetConfiguredMaxLocalSize(cfg); got != tc.want {
+				t.Fatalf("GetConfiguredMaxLocalSize = %d, want %d", got, tc.want)
+			}
+			c, err := NewCache(cfg)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got := c.(*memoryCache).local.maxSize; got != tc.want {
+				t.Fatalf("memory local maxSize = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 // Run with -race: proves the shared map is correctly mutex-guarded.
 func TestMemoryCacheConcurrentAccessRace(t *testing.T) {
 	c := NewMemoryCache(WithMemoryMaxSize(5), WithMemoryDefaultTTL(50*time.Millisecond))

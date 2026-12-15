@@ -586,7 +586,7 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 | --------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- | -------- |
 | `AOW_CACHE_TYPE`            | `cache.type`            | Cache type (memory, dynamodb, s3)                                                                                     | `memory` |
 | `AOW_CACHE_TTL`             | `cache.ttl`             | Cache TTL                                                                                                             | `1h`     |
-| `AOW_CACHE_MAX_LOCAL_SIZE`  | `cache.max_local_size`  | Max size for memory cache                                                                                             | `10`     |
+| `AOW_CACHE_MAX_LOCAL_SIZE`  | `cache.max_local_size`  | Max entries in the local cache tier; raised to the issuer count when lower                                            | `10`     |
 | `AOW_CACHE_DYNAMODB_TABLE`  | `cache.dynamodb_table`  | DynamoDB table name                                                                                                   |          |
 | `AOW_CACHE_S3_BUCKET`       | `cache.s3_bucket`       | S3 bucket name                                                                                                        |          |
 | `AOW_CACHE_S3_PREFIX`       | `cache.s3_prefix`       | S3 key prefix                                                                                                         |          |
