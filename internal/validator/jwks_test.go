@@ -735,6 +735,7 @@ func TestValidate_HungJWKSHonorsCallerContext(t *testing.T) {
 	start := time.Now()
 	_, err = v.Validate(ctx, signToken(t, key, "k1", srv.URL, "aud"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorIs(t, err, validator.ErrJWKSUnavailable)
 	assert.Less(t, time.Since(start), time.Second)
 }
 
@@ -750,6 +751,7 @@ func TestFetchJWKS_AlreadyCancelledContextStartsNoFetch(t *testing.T) {
 	cancel()
 	_, err := v.FetchJWKS(ctx, srv.URL)
 	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, validator.ErrJWKSUnavailable)
 	assert.Zero(t, hits.Load())
 }
 
