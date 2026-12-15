@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A request deadline spent waiting on a slow issuer's JWKS returns 503 `issuer_keys_unavailable` instead of 401 `token_invalid`.
 - Setting only one of `s3_config_bucket` / `s3_config_path` is a load error instead of silently skipping the S3 overlay.
 - Credential responses also send `Pragma: no-cache` and `X-Content-Type-Options: nosniff`; cacheable IdP discovery/JWKS responses omit `Pragma`.
 - An `idp.issuer` with percent-escapes in its path is a load error instead of loading with discovery and JWKS routes STS can never reach.

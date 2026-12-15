@@ -59,7 +59,7 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 	}
 
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, deadlineUnavailable(err)
 	}
 	if err := t.fetchSuppressed(ctx, spec); err != nil {
 		return nil, err
@@ -83,8 +83,16 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 		}
 		return r.Val.(*types.JWKS), nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, deadlineUnavailable(ctx.Err())
 	}
+}
+
+// deadlineUnavailable marks a request deadline spent waiting on an issuer as ErrJWKSUnavailable.
+func deadlineUnavailable(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", ErrJWKSUnavailable, err)
+	}
+	return err
 }
 
 // discoveredURI is a memoized discovery-resolved jwks_uri.
