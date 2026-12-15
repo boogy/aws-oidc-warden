@@ -944,6 +944,38 @@ func TestTagAuthMayGrantDeniesUnvalidatedConfig(t *testing.T) {
 	assert.False(t, c.TagAuthMayGrant("arn:aws:iam::123456789012:role/deploy"))
 }
 
+func TestValidate_WarnsInvalidCrossAccountSpokeSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		ca        CrossAccount
+		wantField string
+	}{
+		{"defaults", CrossAccount{}, ""},
+		{"pathed role name", CrossAccount{SpokeRoleName: "team/aow-spoke"}, ""},
+		{"valid external id", CrossAccount{ExternalID: "acme:prod/id_1"}, ""},
+		{"duration within 15m-1h", CrossAccount{SpokeSessionDuration: 30 * time.Minute}, ""},
+		{"role name with a space", CrossAccount{SpokeRoleName: "aow spoke"}, "spoke_role_name"},
+		{"role name over 64", CrossAccount{SpokeRoleName: strings.Repeat("a", 65)}, "spoke_role_name"},
+		{"one-character external id", CrossAccount{ExternalID: "x"}, "external_id"},
+		{"external id with a space", CrossAccount{ExternalID: "bad id"}, "external_id"},
+		{"external id over 1224", CrossAccount{ExternalID: strings.Repeat("a", 1225)}, "external_id"},
+		{"duration under 15m", CrossAccount{SpokeSessionDuration: 5 * time.Minute}, "spoke_session_duration"},
+		{"duration over 1h", CrossAccount{SpokeSessionDuration: 2 * time.Hour}, "spoke_session_duration"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := baseConfig(t)
+			ca := tc.ca
+			ca.Enabled = true
+			cfg.CrossAccount = &ca
+			logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
+			assert.Equal(t, tc.wantField != "", strings.Contains(logs, `"warning":"cross_account_spoke_invalid"`), logs)
+			if tc.wantField != "" {
+				assert.Contains(t, logs, `"field":"`+tc.wantField+`"`)
+			}
+		})
+	}
+}
+
 func TestValidate_WarnsSessionPolicyFileWithoutBucket(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
