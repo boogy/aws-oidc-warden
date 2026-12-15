@@ -56,6 +56,8 @@ var (
 	// dimension suffix still fits inside IAM's 128-char key limit.
 	tagPrefixPattern = regexp.MustCompile(`^[A-Za-z0-9_.:/=+@-]{1,64}$`)
 
+	externalIDPattern = regexp.MustCompile(`^[\w+=,.@:/-]{2,}$`)
+
 	// nonIdentityClaims may never be claim_mappings.subject targets; "sub" is deliberately absent.
 	nonIdentityClaims = map[string]bool{
 		"iss": true, "aud": true, "exp": true, "nbf": true, "iat": true,
@@ -1394,6 +1396,7 @@ func (c *Config) Validate() error {
 		if c.CrossAccount.SpokeSessionDuration == 0 {
 			c.CrossAccount.SpokeSessionDuration = 15 * time.Minute
 		}
+		warnSpokeSettings(c.CrossAccount)
 		for _, l := range []struct {
 			key  string
 			list []string
@@ -2253,4 +2256,21 @@ func checkJWTMode(mode string) error {
 		return fmt.Errorf("jwt_validation.mode must be one of 'self', 'apigw', 'alb'; got %q", mode)
 	}
 	return nil
+}
+
+// warnSpokeSettings flags cross_account spoke settings STS would refuse or clamp on every spoke assume.
+func warnSpokeSettings(ca *CrossAccount) {
+	warn := func(field, msg string) {
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning, msg,
+			slog.String("warning", "cross_account_spoke_invalid"), slog.String("field", field))
+	}
+	if _, ok := parseRoleRef("arn:aws:iam::000000000000:role/" + ca.SpokeRoleName); !ok {
+		warn("spoke_role_name", "cross_account.spoke_role_name is not a valid IAM role name; every spoke assume will fail")
+	}
+	if ca.ExternalID != "" && (len(ca.ExternalID) > 1224 || !externalIDPattern.MatchString(ca.ExternalID)) {
+		warn("external_id", "cross_account.external_id is not 2-1224 characters of [\\w+=,.@:/-]; every spoke assume will fail")
+	}
+	if secs := ca.SpokeSessionDuration.Seconds(); secs < utils.MinSTSSessionSecs || secs > utils.RoleChainingMaxSecs {
+		warn("spoke_session_duration", "cross_account.spoke_session_duration is outside 15m-1h and is clamped on every spoke assume")
+	}
 }
