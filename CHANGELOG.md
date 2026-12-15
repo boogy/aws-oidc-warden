@@ -96,15 +96,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Go 1.27.4 → 1.27.5 (fixes `net/http` and `encoding/json` GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052).
 - **AWS SDK for Go v2 bumps** (govulncheck clean, `-race` suite green).
-  - `github.com/aws/aws-sdk-go-v2` 1.48.2 → 1.49.1
-  - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.33.30
-  - `github.com/aws/aws-sdk-go-v2/credentials` 1.21.5 → 1.21.11
-  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.74.3 → 1.75.1
-  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.71.0
-  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.64.1
-  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.118.1
-  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.56.1
-  - `github.com/aws/smithy-go` 1.28.11 → 1.30.0
+  - `github.com/aws/aws-sdk-go-v2` 1.48.2 → 1.51.0
+  - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.34.1
+  - `github.com/aws/aws-sdk-go-v2/credentials` 1.21.5 → 1.22.1
+  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.74.3 → 1.76.1
+  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.72.0
+  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.65.0
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.119.1
+  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.57.1
+  - `github.com/aws/smithy-go` 1.28.11 → 1.31.0
 - `pymdown-extensions` 13.1.2 → 14.0 (docs site build).
 
 ## [5.0.4] - 2026-11-30
