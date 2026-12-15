@@ -18,7 +18,7 @@ This file is a map plus the rules code cannot state. Read `Validate()` in `valid
 - Audience is ANY-match against the matched issuer's set only.
 - `claims.Subject` comes from the adapter and config (`claim_mappings.subject`), never straight from the token. Authorization reads `Subject` and `Raw`.
 - A new provider is a new `providerAdapter`; do not branch in `Validate()`.
-- Extractors use `ExtractionInput.Config`; they never call `provider.Get()`.
+- `ProcessRequest` pins `ExtractionInput.Config` (guarded by `TestProcessRequestNeverAuthorizesAcrossGenerations`); the extractors' `provider.Get()` fallback serves only direct callers and tests.
 - Delegated extractors fail closed on missing claims or an unconfigured issuer; `alb` mode requires `ALBExpectedSigner` and one issuer.
 - Remote documents are bound-read (`io.LimitReader`); a `kid` miss allows one rate-limited refetch, not a loop.
 - Build the validator once at bootstrap.
