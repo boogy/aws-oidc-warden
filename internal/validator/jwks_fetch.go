@@ -93,14 +93,16 @@ type discoveredURI struct {
 	storedAt time.Time
 }
 
-// storeJWKS caches jwks under key; a forced refetch skips rewriting an unchanged, still-cached set younger than half the TTL.
+// storeJWKS caches jwks under key; a forced refetch skips rewriting a set the cache still holds unchanged, written under half a TTL ago.
 func (t *TokenValidator) storeJWKS(ctx context.Context, key string, jwks *types.JWKS, force bool) {
 	ttl := cache.GetConfiguredTTL(t.currentConfig())
 	now := t.timeNow()
 	hash, hashed := hashJWKS(jwks)
 	if force && hashed && t.jwksState.writtenRecently(key, hash, now, ttl/2) {
 		if cached, ok := t.cache.Get(ctx, key); ok && cached != nil {
-			return
+			if ch, chOK := hashJWKS(cached); chOK && ch == hash {
+				return
+			}
 		}
 	}
 	t.cache.Set(ctx, key, jwks, ttl)
