@@ -196,7 +196,7 @@ func TestIndexDifferentialFuzz(t *testing.T) {
 				Roles:   roleEntries(fmt.Sprintf("arn:aws:iam::111111111111:role/r%d", rng.Intn(3))),
 			}
 			if rng.Intn(2) == 0 {
-				m.SessionPolicy = fmt.Sprintf("policy-%d", i)
+				m.SessionPolicy = fmt.Sprintf(`{"id":%d}`, i)
 			}
 			if rng.Intn(4) == 0 {
 				m.Issuer = vIss2
@@ -590,8 +590,8 @@ func TestValidate_AcceptsSpecificSubjectPatterns(t *testing.T) {
 
 func TestIssuerBinding(t *testing.T) {
 	c := vcfg(t, []RoleMapping{
-		{Issuer: vIss, Subject: Patterns{"myorg/repo"}, Roles: roleEntries("arn:aws:iam::111111111111:role/a"), SessionPolicy: "pa"},
-		{Issuer: vIss2, Subject: Patterns{"myorg/repo"}, Roles: roleEntries("arn:aws:iam::111111111111:role/b"), SessionPolicy: "pb"},
+		{Issuer: vIss, Subject: Patterns{"myorg/repo"}, Roles: roleEntries("arn:aws:iam::111111111111:role/a"), SessionPolicy: `{"id":"pa"}`},
+		{Issuer: vIss2, Subject: Patterns{"myorg/repo"}, Roles: roleEntries("arn:aws:iam::111111111111:role/b"), SessionPolicy: `{"id":"pb"}`},
 	})
 	_, roles := c.AuthorizeRoles(vIss, "myorg/repo", map[string]any{})
 	if slices.Contains(roles, "arn:aws:iam::111111111111:role/b") {

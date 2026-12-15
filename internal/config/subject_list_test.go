@@ -154,8 +154,8 @@ func TestSubjectScalarAndListAreEquivalent(t *testing.T) {
 // orders are contiguous and a later entry can never outrank an earlier one.
 func TestSubjectListPreservesDeclarationOrder(t *testing.T) {
 	cfg := vcfg(t, []RoleMapping{
-		{Subject: Patterns{"acme/a", "acme/b", "acme/c"}, Roles: roleEntries(slRole), SessionPolicy: "first"},
-		{Subject: Patterns{"acme/b"}, Roles: roleEntries(slRole), SessionPolicy: "second"},
+		{Subject: Patterns{"acme/a", "acme/b", "acme/c"}, Roles: roleEntries(slRole), SessionPolicy: `{"id":"first"}`},
+		{Subject: Patterns{"acme/b"}, Roles: roleEntries(slRole), SessionPolicy: `{"id":"second"}`},
 	})
 
 	require.Len(t, cfg.effective, 4)
@@ -165,7 +165,7 @@ func TestSubjectListPreservesDeclarationOrder(t *testing.T) {
 
 	pol, _ := cfg.FindSessionPolicy(vIss, "acme/b", slRole, nil)
 	require.NotNil(t, pol)
-	assert.Equal(t, "first", *pol, "the earlier entry's element must outrank the later entry")
+	assert.Equal(t, `{"id":"first"}`, *pol, "the earlier entry's element must outrank the later entry")
 }
 
 // Each element is bucketed independently (exact vs byOwner vs any), so the
@@ -309,7 +309,7 @@ func TestSubjectListPolicyIsRoleAndConditionScoped(t *testing.T) {
 	cfg := vcfg(t, []RoleMapping{{
 		Subject:       Patterns{"acme/app", "acme/api"},
 		Roles:         roleEntries(slRole),
-		SessionPolicy: "scoped",
+		SessionPolicy: `{"id":"scoped"}`,
 		Conditions:    &Condition{Ref: Patterns{"refs/heads/main"}},
 	}})
 
@@ -332,7 +332,7 @@ func TestSubjectListSurvivesJSONClone(t *testing.T) {
 	orig := vcfg(t, []RoleMapping{{
 		Subject:       Patterns{"acme/app", "acme/api"},
 		Roles:         roleEntries(slRole),
-		SessionPolicy: "cloned",
+		SessionPolicy: `{"id":"cloned"}`,
 	}})
 
 	clone, err := cloneConfig(orig)
@@ -347,6 +347,6 @@ func TestSubjectListSurvivesJSONClone(t *testing.T) {
 		assert.Equal(t, []string{slRole}, roles)
 		pol, _ := clone.FindSessionPolicy(vIss, subject, slRole, nil)
 		require.NotNil(t, pol, "policy must survive the clone for %s", subject)
-		assert.Equal(t, "cloned", *pol)
+		assert.Equal(t, `{"id":"cloned"}`, *pol)
 	}
 }
