@@ -54,6 +54,8 @@ func TestIdPValidate(t *testing.T) {
 		{name: "fragment", mutate: func(c *IdPConfig) { c.Issuer = "https://idp.example.com#x" }, wantErr: "fragment"},
 		{name: "empty query", mutate: func(c *IdPConfig) { c.Issuer = "https://idp.example.com/idp?" }, wantErr: "query"},
 		{name: "empty fragment", mutate: func(c *IdPConfig) { c.Issuer = "https://idp.example.com/idp#" }, wantErr: "fragment"},
+		{name: "percent-escaped issuer path", mutate: func(c *IdPConfig) { c.Issuer = "https://idp.example.com/t%65nant" }, wantErr: "percent-escapes"},
+		{name: "default-encoded issuer path", mutate: func(c *IdPConfig) { c.Issuer = "https://idp.example.com/a%20b" }, wantErr: "percent-escapes"},
 		{name: "jwks_uri empty query", mutate: func(c *IdPConfig) { c.JWKSURI = "https://idp.example.com/.well-known/jwks.json?" }, wantErr: "idp.jwks_uri must not contain a query"},
 		{name: "userinfo", mutate: func(c *IdPConfig) { c.Issuer = "https://u:p@idp.example.com" }, wantErr: "userinfo"},
 		{name: "port without insecure", mutate: func(c *IdPConfig) { c.Issuer = "https://idp.example.com:8443" }, wantErr: "port"},

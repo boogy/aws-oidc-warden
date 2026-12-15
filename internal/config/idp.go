@@ -152,6 +152,9 @@ func (c *IdPConfig) validate(allowInsecure bool, inbound []IssuerConfig) error {
 	if err := validateIdPURL("idp.issuer", c.Issuer, allowInsecure); err != nil {
 		return err
 	}
+	if strings.Contains(c.Issuer, "%") {
+		return fmt.Errorf("idp.issuer must not contain percent-escapes: routes are matched on the raw request path")
+	}
 	if err := validateIdPURL("idp.jwks_uri", c.JWKSURI, allowInsecure); err != nil {
 		return err
 	}
