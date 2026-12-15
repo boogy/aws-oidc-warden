@@ -193,7 +193,7 @@ func (c *s3Cache) getFromS3(ctx context.Context, key string) (*types.JWKS, time.
 		return nil, time.Time{}, false
 	}
 
-	if time.Now().After(item.Expiration) {
+	if time.Now().After(item.Expiration) || c.local.beyondTTL(item.Expiration) {
 		logevent.Debug(ctx, nil, logevent.CacheExpired, "cache entry expired", cacheAttrs(backendS3, key)...)
 		if c.cleanup && resp.ETag != nil {
 			c.deleteObject(ctx, objectKey, resp.ETag)

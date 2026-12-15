@@ -158,7 +158,7 @@ func (c *dynamoDBCache) getFromDynamoDB(ctx context.Context, key string) (*gType
 			cacheAttrs(backendDynamoDB, key, slog.String("error", err.Error()))...)
 		return nil, time.Time{}, false
 	}
-	if time.Now().After(expiration) {
+	if time.Now().After(expiration) || c.local.beyondTTL(expiration) {
 		logevent.Debug(ctx, nil, logevent.CacheExpired, "cache entry expired", cacheAttrs(backendDynamoDB, key)...)
 		return nil, time.Time{}, false
 	}

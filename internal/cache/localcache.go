@@ -39,6 +39,14 @@ type localCache struct {
 	backend    string
 }
 
+// remoteExpirySkew absorbs clock drift between containers sharing a remote tier.
+const remoteExpirySkew = time.Minute
+
+// beyondTTL reports whether a remote item expires later than this cache's TTL allows.
+func (c *localCache) beyondTTL(expiration time.Time) bool {
+	return expiration.After(time.Now().Add(c.defaultTTL + remoteExpirySkew))
+}
+
 func newLocalCache(maxSize int, defaultTTL time.Duration, backend string) *localCache {
 	return &localCache{
 		entries:    make(map[string]*localEntry),
