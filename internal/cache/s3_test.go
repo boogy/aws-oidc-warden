@@ -126,6 +126,19 @@ func TestS3CacheHitRepopulatesLocalWithRealExpiration(t *testing.T) {
 	}
 }
 
+func TestS3CacheExpiryBeyondTTLIsMiss(t *testing.T) {
+	far := time.Now().Add(10 * time.Minute)
+	mock := &mockS3{}
+	mock.getFn = func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
+		return &s3.GetObjectOutput{Body: s3ObjectBody(t, testJWKS("kid1"), far)}, nil
+	}
+	c := newTestS3Cache(mock)
+
+	if _, found := c.Get(context.Background(), "key1"); found {
+		t.Fatal("stored expiry beyond cache.ttl must be a miss")
+	}
+}
+
 func TestS3CacheMissAndErrors(t *testing.T) {
 	tests := []struct {
 		name  string

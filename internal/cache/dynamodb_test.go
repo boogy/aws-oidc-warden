@@ -115,6 +115,19 @@ func TestDynamoDBCacheHitRepopulatesLocalWithRealExpiration(t *testing.T) {
 	}
 }
 
+func TestDynamoDBCacheExpiryBeyondTTLIsMiss(t *testing.T) {
+	far := time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)
+	mock := &mockDynamoDB{}
+	mock.getFn = func(*dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
+		return &dynamodb.GetItemOutput{Item: ddbItem(t, testJWKS("kid1"), far)}, nil
+	}
+	c := newTestDynamoDBCache(mock)
+
+	if _, found := c.Get(context.Background(), "key1"); found {
+		t.Fatal("stored expiry beyond cache.ttl must be a miss")
+	}
+}
+
 func TestDynamoDBCacheExpirationHandling(t *testing.T) {
 	tests := []struct {
 		name string
