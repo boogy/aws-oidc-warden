@@ -253,6 +253,29 @@ func TestFetchJWKS_ForcedRefetchSkipsUnchangedWrite(t *testing.T) {
 	assert.EqualValues(t, 3, cc.sets.Load())
 }
 
+func TestFetchJWKS_ForcedRefetchRewritesWhenCacheHoldsADifferentSet(t *testing.T) {
+	srv := newJWKSTestServer(t)
+	cc := &countingCache{Cache: cache.NewMemoryCache()}
+	v, _ := clockValidator(cc)
+	spec := newIssuerSpec(&config.IssuerConfig{Issuer: srv.URL})
+	ctx := context.Background()
+
+	_, err := v.fetchJWKS(ctx, spec, false)
+	require.NoError(t, err)
+	fresh, ok := cc.Get(ctx, srv.URL)
+	require.True(t, ok)
+	stale := &types.JWKS{Keys: append([]types.JSONWebKey(nil), fresh.Keys...)}
+	stale.Keys[0].KeyID = "stale"
+	cc.Cache.Set(ctx, srv.URL, stale, stateTestTTL)
+
+	_, err = v.fetchJWKS(ctx, spec, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, cc.sets.Load(), "a forced refetch overwrites a cached set that differs from the fetched one")
+	got, ok := cc.Get(ctx, srv.URL)
+	require.True(t, ok)
+	assert.Equal(t, fresh.Keys[0].KeyID, got.Keys[0].KeyID)
+}
+
 func TestFetchJWKS_UnchangedWriteStillRepopulatesAnEvictedCache(t *testing.T) {
 	srv := newJWKSTestServer(t)
 	mem := cache.NewMemoryCache(cache.WithMemoryMaxSize(1))
