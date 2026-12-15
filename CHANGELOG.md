@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An `idp.issuer` with percent-escapes in its path is a load error instead of loading with discovery and JWKS routes STS can never reach.
 - An invalid `cross_account.spoke_role_name` or `external_id`, or a `spoke_session_duration` outside 15m–1h, logs `cross_account_spoke_invalid` (Warn) at load instead of failing or clamping on every spoke assume.
 - The local JWKS cache tier holds at least one entry per configured issuer, so more issuers than `cache.max_local_size` no longer evict each other on every request.
 - A forced JWKS refetch rewrites the cache when it holds a different key set (another instance's older write), instead of keeping it and denying the new `kid`.
