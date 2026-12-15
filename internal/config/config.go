@@ -137,7 +137,7 @@ type RoleGroupDefaults struct {
 type RoleGroup struct {
 	Issuer   string            `mapstructure:"issuer"   json:"issuer,omitempty"`
 	Defaults RoleGroupDefaults `mapstructure:"defaults" json:"defaults"`
-	Subjects []string          `mapstructure:"subjects" json:"subjects"`
+	Subjects Patterns          `mapstructure:"subjects" json:"subjects"`
 }
 
 // IssuerConfig is one trusted OIDC issuer; only `provider: github` gets native claim unmarshal.
