@@ -374,20 +374,23 @@ func TestIdPFrontends(t *testing.T) {
 		wantStatus   int
 		wantCode     string
 		wantHeaders  map[string]string
+		noHeaders    []string
 		wantEmpty    bool
 		multi        bool
 		check        func(t *testing.T, r idpFrontResp, cons *fakeConsumer, logs string)
 	}{
 		{
 			name: "discovery", multi: true, method: "GET", path: idpDiscPath, wantStatus: 200,
-			wantHeaders: map[string]string{"Content-Type": "application/json", "Cache-Control": "public, max-age=300"},
+			wantHeaders: map[string]string{"Content-Type": "application/json", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"},
+			noHeaders:   []string{"Pragma"},
 			check: func(t *testing.T, r idpFrontResp, _ *fakeConsumer, _ string) {
 				assert.Contains(t, r.body, `"issuer"`)
 			},
 		},
 		{
 			name: "jwks", method: "GET", path: idpJWKSPath, wantStatus: 200,
-			wantHeaders: map[string]string{"Content-Type": "application/json", "Cache-Control": "public, max-age=300"},
+			wantHeaders: map[string]string{"Content-Type": "application/json", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"},
+			noHeaders:   []string{"Pragma"},
 			check: func(t *testing.T, r idpFrontResp, _ *fakeConsumer, _ string) {
 				var doc struct{ Keys []any }
 				require.NoError(t, json.Unmarshal([]byte(r.body), &doc))
@@ -396,11 +399,12 @@ func TestIdPFrontends(t *testing.T) {
 		},
 		{
 			name: "head jwks", multi: true, method: "HEAD", path: idpJWKSPath, wantStatus: 200, wantEmpty: true,
-			wantHeaders: map[string]string{"Content-Type": "application/json", "Cache-Control": "public, max-age=300"},
+			wantHeaders: map[string]string{"Content-Type": "application/json", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"},
+			noHeaders:   []string{"Pragma"},
 		},
 		{
 			name: "mint", method: "POST", path: idpTokenPath, body: mintBody(""), wantStatus: 200,
-			wantHeaders: map[string]string{"Cache-Control": "no-store"},
+			wantHeaders: map[string]string{"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
 			check: func(t *testing.T, r idpFrontResp, cons *fakeConsumer, _ string) {
 				var env struct {
 					Success bool
@@ -472,6 +476,9 @@ func TestIdPFrontends(t *testing.T) {
 				assert.Equal(t, tt.wantStatus, r.status, r.body)
 				if tt.wantCode != "" {
 					assert.Equal(t, tt.wantCode, r.code(t))
+				}
+				for _, k := range tt.noHeaders {
+					assert.NotContains(t, r.headers, k)
 				}
 				for k, v := range tt.wantHeaders {
 					assert.Equal(t, v, r.headers[k], k)
