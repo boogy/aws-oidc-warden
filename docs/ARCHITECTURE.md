@@ -247,7 +247,7 @@ role_mappings:
     session_policy: | # Inline session policy
       {
         "Version": "2012-10-17",
-        "Statement": [...]
+        "Statement": [{ "Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::my-bucket/*" }]
       }
 ```
 

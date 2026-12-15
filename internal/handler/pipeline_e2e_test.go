@@ -316,7 +316,7 @@ func TestPipeline_TagAuthIsFallbackOnly(t *testing.T) {
 		t.Error("role tags read even though the explicit mapping matched")
 	}
 
-	cfg2 := vE2ECfg(t, []config.RoleMapping{{Subject: config.Patterns{"myorg/other"}, Roles: handler.RoleEntries(role), SessionPolicy: "unrelated"}})
+	cfg2 := vE2ECfg(t, []config.RoleMapping{{Subject: config.Patterns{"myorg/other"}, Roles: handler.RoleEntries(role), SessionPolicy: `{"id":"unrelated"}`}})
 	cfg2.TagAuth = &config.TagAuth{Enabled: true, TagPrefix: "aow/"}
 	if err := cfg2.Validate(); err != nil {
 		t.Fatal(err)

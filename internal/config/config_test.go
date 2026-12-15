@@ -51,12 +51,12 @@ func TestLoadConfig(t *testing.T) {
 role_session_name: "test-session"
 role_mappings:
   - subject: "org/repo1"
-    session_policy: "policy1"
+    session_policy: '{"id":"policy1"}'
     roles:
       - "arn:aws:iam::123456789012:role/role1"
       - "arn:aws:iam::123456789012:role/role2"
   - subject: "org/repo2"
-    session_policy: "policy2"
+    session_policy: '{"id":"policy2"}'
     roles:
       - "arn:aws:iam::123456789012:role/role3"
 cache_type: "memory"
@@ -103,7 +103,7 @@ cache_type: "memory"
 	assert.Equal(t, "test-session", cfg.RoleSessionName)
 	assert.Equal(t, 2, len(cfg.RoleMappings))
 	assert.Equal(t, Patterns{"org/repo1"}, cfg.RoleMappings[0].Subject)
-	assert.Equal(t, "policy1", cfg.RoleMappings[0].SessionPolicy)
+	assert.Equal(t, `{"id":"policy1"}`, cfg.RoleMappings[0].SessionPolicy)
 	assert.Equal(t, roleEntries("arn:aws:iam::123456789012:role/role1", "arn:aws:iam::123456789012:role/role2"), cfg.RoleMappings[0].Roles)
 }
 
@@ -144,7 +144,7 @@ func TestValidate(t *testing.T) {
 				RoleMappings: []RoleMapping{
 					{
 						Subject:       Patterns{"org/repo"},
-						SessionPolicy: "policy",
+						SessionPolicy: `{"id":"policy"}`,
 						Roles:         roleEntries("arn:aws:iam::123456789012:role/role1"),
 					},
 				},
@@ -159,7 +159,7 @@ func TestValidate(t *testing.T) {
 				RoleMappings: []RoleMapping{
 					{
 						Subject:       Patterns{"org/repo"},
-						SessionPolicy: "policy",
+						SessionPolicy: `{"id":"policy"}`,
 						Roles:         roleEntries("arn:aws:iam::123456789012:role/role1"),
 					},
 				},
@@ -335,7 +335,7 @@ func TestValidate(t *testing.T) {
 				RoleSessionName: "session",
 				RoleMappings: []RoleMapping{
 					{
-						SessionPolicy: "policy",
+						SessionPolicy: `{"id":"policy"}`,
 						Roles:         roleEntries("arn:aws:iam::123456789012:role/role1"),
 					},
 				},
@@ -364,7 +364,7 @@ func TestValidate(t *testing.T) {
 				RoleMappings: []RoleMapping{
 					{
 						Subject:       Patterns{"org/repo"},
-						SessionPolicy: "policy",
+						SessionPolicy: `{"id":"policy"}`,
 						Roles:         []RoleEntry{},
 					},
 				},
@@ -502,12 +502,12 @@ func TestFindSessionPolicy(t *testing.T) {
 		RoleMappings: []RoleMapping{
 			{
 				Subject:       Patterns{"org/repo1"},
-				SessionPolicy: "policy1",
+				SessionPolicy: `{"id":"policy1"}`,
 				Roles:         roleEntries("arn:aws:iam::123456789012:role/role1"),
 			},
 			{
 				Subject:       Patterns{"org/repo2.*"},
-				SessionPolicy: "policy2",
+				SessionPolicy: `{"id":"policy2"}`,
 				Roles:         roleEntries("arn:aws:iam::123456789012:role/role2"),
 			},
 		},
@@ -524,13 +524,13 @@ func TestFindSessionPolicy(t *testing.T) {
 			name:       "exact match",
 			subject:    "org/repo1",
 			role:       "arn:aws:iam::123456789012:role/role1",
-			wantPolicy: new("policy1"),
+			wantPolicy: new(`{"id":"policy1"}`),
 		},
 		{
 			name:       "regex match",
 			subject:    "org/repo2-staging",
 			role:       "arn:aws:iam::123456789012:role/role2",
-			wantPolicy: new("policy2"),
+			wantPolicy: new(`{"id":"policy2"}`),
 		},
 		{
 			name:       "no match",

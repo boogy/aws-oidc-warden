@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1176,6 +1177,12 @@ func (c *Config) Validate() error {
 		}
 		if m.SessionPolicy != "" && m.SessionPolicyFile != "" {
 			return fmt.Errorf("%s: set session_policy or session_policy_file, not both", label)
+		}
+		if m.SessionPolicy != "" {
+			var obj map[string]any
+			if err := json.Unmarshal([]byte(m.SessionPolicy), &obj); err != nil {
+				return fmt.Errorf("%s: session_policy is not a valid JSON object: %w", label, err)
+			}
 		}
 		if m.SessionPolicyFile != "" && c.S3SessionPolicyBucket == "" {
 			policyFileNoBucket++

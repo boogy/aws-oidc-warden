@@ -44,7 +44,7 @@ role_mappings:
 | ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | Lives in               | the mapping                                                  | `s3://<session_policy_bucket>/<key>`                                                 |
 | Read                   | with the config                                              | on every request                                                                     |
-| Failure                | not checked at load; STS rejects invalid JSON on the request | missing object or invalid JSON fails the request (HTTP 500); no unscoped credentials |
+| Failure                | not a JSON object: fails to load; STS checks the grammar     | missing object or invalid JSON fails the request (HTTP 500); no unscoped credentials |
 | Who controls the scope | whoever edits the config                                     | whoever can write the key: restrict writes like the config itself                    |
 
 - Set one or the other on an entry; both fails to load.
