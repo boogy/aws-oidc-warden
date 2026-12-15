@@ -83,6 +83,9 @@ func mergeHeaders(extra map[string]string) map[string]string {
 	h := make(map[string]string, len(ResponseHeaders)+len(extra))
 	maps.Copy(h, ResponseHeaders)
 	maps.Copy(h, extra)
+	if _, ok := extra["Cache-Control"]; ok {
+		delete(h, "Pragma")
+	}
 	return h
 }
 

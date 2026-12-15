@@ -64,10 +64,12 @@ var (
 	// ValidPrefixes: IAM ARN prefixes of every AWS partition a role ARN may belong to.
 	ValidPrefixes = rolePrefixes()
 
-	// ResponseHeaders: no-store is explicit because a 200 carries live credentials.
+	// ResponseHeaders: no-store and Pragma are explicit because a 200 carries live credentials (RFC 6749 §5.1).
 	ResponseHeaders = map[string]string{
-		"Content-Type":  "application/json",
-		"Cache-Control": "no-store",
+		"Content-Type":           "application/json",
+		"Cache-Control":          "no-store",
+		"Pragma":                 "no-cache",
+		"X-Content-Type-Options": "nosniff",
 	}
 )
 
