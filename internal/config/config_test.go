@@ -1348,6 +1348,29 @@ func TestValidate_MaxConfigBytes(t *testing.T) {
 	}
 }
 
+func TestValidate_S3OverlayNeedsBucketAndPath(t *testing.T) {
+	tests := []struct {
+		name, bucket, path string
+		wantErr            bool
+	}{
+		{name: "neither"},
+		{name: "both", bucket: "cfg", path: "warden.yaml"},
+		{name: "bucket only", bucket: "cfg", wantErr: true},
+		{name: "path only", path: "warden.yaml", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &Config{Issuers: singleIssuer("https://token.actions.githubusercontent.com", "sts.amazonaws.com"), RoleSessionName: "warden", S3ConfigBucket: tt.bucket, S3ConfigPath: tt.path}
+			err := c.Validate()
+			if tt.wantErr {
+				require.ErrorContains(t, err, "s3_config_bucket and s3_config_path")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestValidate_MaxTokenBytes(t *testing.T) {
 	tests := []struct {
 		name    string

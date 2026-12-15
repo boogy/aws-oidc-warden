@@ -1528,6 +1528,9 @@ func (c *Config) effectiveMappingsMaxStale() time.Duration {
 }
 
 func (c *Config) validateS3ConfigOwner() error {
+	if (c.S3ConfigBucket == "") != (c.S3ConfigPath == "") {
+		return errors.New("s3_config_bucket and s3_config_path must be set together")
+	}
 	needsOwner := isS3URI(c.MappingsFile)
 	for _, uri := range c.ConfigFragments {
 		if isS3URI(uri) {
