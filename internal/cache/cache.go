@@ -75,12 +75,16 @@ func GetConfiguredTTL(cfg *config.Config) time.Duration {
 	return Defaults.TTL
 }
 
-// GetConfiguredMaxLocalSize returns the max local size from config or the default if not specified
+// GetConfiguredMaxLocalSize returns the configured (or default) local tier size, raised to fit one entry per issuer.
 func GetConfiguredMaxLocalSize(cfg *config.Config) int {
+	size := Defaults.MaxLocalSize
 	if cfg != nil && cfg.Cache != nil && cfg.Cache.MaxLocalSize > 0 {
-		return cfg.Cache.MaxLocalSize
+		size = cfg.Cache.MaxLocalSize
 	}
-	return Defaults.MaxLocalSize
+	if cfg != nil {
+		size = max(size, len(cfg.Issuers))
+	}
+	return size
 }
 
 // NewCache creates a new cache implementation based on the configuration

@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The local JWKS cache tier holds at least one entry per configured issuer, so more issuers than `cache.max_local_size` no longer evict each other on every request.
 - A forced JWKS refetch rewrites the cache when it holds a different key set (another instance's older write), instead of keeping it and denying the new `kid`.
 - A token `kid` over 256 bytes is denied without a JWKS refetch or a log line carrying it.
 - A scalar `role_groups[].subjects` is one pattern, as `role_mappings[].subject` is, instead of being split on commas inside regex quantifiers (`{2,8}`).
