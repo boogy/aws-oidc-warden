@@ -105,6 +105,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.118.1
   - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.56.1
   - `github.com/aws/smithy-go` 1.28.11 → 1.30.0
+- `pymdown-extensions` 13.1.2 → 14.0 (docs site build).
 
 ## [5.0.4] - 2026-11-30
 
