@@ -71,6 +71,39 @@ func TestSubjectListKeepsCommasInRegexes(t *testing.T) {
 	assert.True(t, ok, "a comma-bearing subject regex must match after decode")
 }
 
+func TestRoleGroupSubjectsKeepCommasInRegexes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		subjects string
+	}{
+		{"scalar", `'acme/app-v[0-9]{1,3}'`},
+		{"list", `['acme/app-v[0-9]{1,3}']`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := loadYAML(t, `
+issuers:
+  - issuer: "`+vIss+`"
+    provider: "generic"
+    audiences: ["aud"]
+    claim_mappings:
+      subject: "sub"
+default_issuer: "`+vIss+`"
+role_session_name: "test"
+role_groups:
+  - subjects: `+tc.subjects+`
+    defaults:
+      roles: ["`+slRole+`"]
+`)
+			require.Equal(t, Patterns{`acme/app-v[0-9]{1,3}`}, cfg.RoleGroups[0].Subjects)
+			require.NoError(t, cfg.Validate())
+			ok, _ := cfg.AuthorizeRoles(vIss, "acme/app-v12", nil)
+			assert.True(t, ok)
+			ok, _ = cfg.AuthorizeRoles(vIss, "3}", nil)
+			assert.False(t, ok)
+		})
+	}
+}
+
 // ---------- fan-out semantics ----------
 
 func TestSubjectListExpandsToOneMappingPerSubject(t *testing.T) {
