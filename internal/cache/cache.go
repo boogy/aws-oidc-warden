@@ -67,6 +67,15 @@ type Cache interface {
 	Set(ctx context.Context, key string, value *types.JWKS, ttl time.Duration)
 }
 
+// FollowConfig makes c's remote-tier TTL check read cache.ttl from src on every lookup; call before first use.
+func FollowConfig(c Cache, src func() *config.Config) {
+	if r, ok := c.(remoteBacked); ok {
+		r.localTier().setTTLSource(func() time.Duration { return GetConfiguredTTL(src()) })
+	}
+}
+
+type remoteBacked interface{ localTier() *localCache }
+
 // GetConfiguredTTL returns the TTL from config or the default if not specified
 func GetConfiguredTTL(cfg *config.Config) time.Duration {
 	if cfg != nil && cfg.Cache != nil && cfg.Cache.TTL > 0 {

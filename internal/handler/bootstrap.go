@@ -135,6 +135,7 @@ func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consu
 
 	// Hot-reloaded account, tag-auth and spoke-role changes reach the consumer too.
 	consumer.SetConfigSource(provider.Get)
+	cache.FollowConfig(jwksCache, provider.Get)
 
 	s3log := s3logger.NewS3Logger(provider.Get())
 	s3log.SetConfigSource(provider.Get) // rotated log_bucket takes effect on hot reload

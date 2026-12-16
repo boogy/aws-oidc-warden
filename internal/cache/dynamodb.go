@@ -257,3 +257,5 @@ func (c *dynamoDBCache) storeInDynamoDB(ctx context.Context, key string, value *
 	logevent.Debug(ctx, nil, logevent.CacheSet, "cache entry set",
 		cacheAttrs(backendDynamoDB, key, slog.Int64("ttlMs", ttl.Milliseconds()), slog.Int("size", len(valueJSON)))...)
 }
+
+func (c *dynamoDBCache) localTier() *localCache { return c.local }
