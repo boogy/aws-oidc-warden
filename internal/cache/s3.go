@@ -311,3 +311,5 @@ func (c *s3Cache) deleteObject(ctx context.Context, key string, etag *string) {
 		logevent.Debug(ctx, nil, logevent.CacheEvict, "deleted expired object from S3", cacheAttrs(backendS3, key)...)
 	}
 }
+
+func (c *s3Cache) localTier() *localCache { return c.local }

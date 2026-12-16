@@ -36,6 +36,7 @@ type localCache struct {
 	entries    map[string]*localEntry
 	maxSize    int
 	defaultTTL time.Duration
+	liveTTL    func() time.Duration
 	backend    string
 }
 
@@ -44,8 +45,14 @@ const remoteExpirySkew = time.Minute
 
 // beyondTTL reports whether a remote item expires later than this cache's TTL allows.
 func (c *localCache) beyondTTL(expiration time.Time) bool {
-	return expiration.After(time.Now().Add(c.defaultTTL + remoteExpirySkew))
+	ttl := c.defaultTTL
+	if c.liveTTL != nil {
+		ttl = c.liveTTL()
+	}
+	return expiration.After(time.Now().Add(ttl + remoteExpirySkew))
 }
+
+func (c *localCache) setTTLSource(src func() time.Duration) { c.liveTTL = src }
 
 func newLocalCache(maxSize int, defaultTTL time.Duration, backend string) *localCache {
 	return &localCache{

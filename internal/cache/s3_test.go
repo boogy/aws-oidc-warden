@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/boogy/aws-oidc-warden/internal/config"
 	gTypes "github.com/boogy/aws-oidc-warden/internal/types"
 )
 
@@ -126,16 +127,33 @@ func TestS3CacheHitRepopulatesLocalWithRealExpiration(t *testing.T) {
 	}
 }
 
-func TestS3CacheExpiryBeyondTTLIsMiss(t *testing.T) {
-	far := time.Now().Add(10 * time.Minute)
-	mock := &mockS3{}
-	mock.getFn = func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
-		return &s3.GetObjectOutput{Body: s3ObjectBody(t, testJWKS("kid1"), far)}, nil
+func TestS3CacheExpiryBeyondTTL(t *testing.T) {
+	tests := []struct {
+		name    string
+		liveTTL time.Duration
+		expiry  time.Duration
+		want    bool
+	}{
+		{"beyond cold-start ttl without live source", 0, 10 * time.Minute, false},
+		{"live ttl raised above cold-start ttl", 15 * time.Minute, 10 * time.Minute, true},
+		{"live ttl lowered below cold-start ttl", 10 * time.Second, 100 * time.Second, false},
 	}
-	c := newTestS3Cache(mock)
-
-	if _, found := c.Get(context.Background(), "key1"); found {
-		t.Fatal("stored expiry beyond cache.ttl must be a miss")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			exp := time.Now().Add(tt.expiry)
+			mock := &mockS3{}
+			mock.getFn = func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
+				return &s3.GetObjectOutput{Body: s3ObjectBody(t, testJWKS("kid1"), exp)}, nil
+			}
+			c := newTestS3Cache(mock)
+			if tt.liveTTL > 0 {
+				live := &config.Config{Cache: &config.Cache{TTL: tt.liveTTL}}
+				FollowConfig(c, func() *config.Config { return live })
+			}
+			if _, found := c.Get(context.Background(), "key1"); found != tt.want {
+				t.Fatalf("found = %v, want %v", found, tt.want)
+			}
+		})
 	}
 }
 

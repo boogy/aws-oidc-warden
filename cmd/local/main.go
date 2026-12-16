@@ -79,6 +79,7 @@ func main() {
 		os.Exit(1)
 	}
 	awsClient.SetConfigSource(provider.Get)
+	cache.FollowConfig(jwksCache, provider.Get)
 
 	extractor, err := newLocalExtractor(provider, validator.NewTokenValidator(provider, jwksCache))
 	if err != nil {
