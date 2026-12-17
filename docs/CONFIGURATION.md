@@ -194,7 +194,7 @@ conditions:
 
 - **Patterns within one claim are OR-ed; separate claims are AND-ed.** So the block above reads: this repository, AND one of those two actors, AND a release tag, AND …
 - **Any claim the token carries can be used**, whether or not this project models it — nothing about the key list is GitHub-specific. Use the claim name your provider mints (`project_path`, `groups`, `sub`, `oid`, …).
-- Values are auto-anchored (`^(?:pattern)$`), so a literal string behaves like `==`.
+- Values are auto-anchored (`^(?:pattern)$`), so a string with no regex metacharacters behaves like `==`. A `.` is a metacharacter that matches any character: `acme/billing.api` also matches `acme/billing-api`, so write `acme/billing\.api` for a literal dot. A `subject` or condition value that is literal apart from bare dots logs the `pattern_unescaped_dot` warning, which fails `validate -strict`.
 - A claim whose value is itself a list matches when any element matches (see "List-valued claims" below).
 
 Three keys that predated this were spelled differently from the claim they checked. **v3 removes them** — write the claim name instead:
@@ -481,6 +481,7 @@ Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`
 - The account is a 12-digit ID or a regex with no `:` or `/` (outside `(?:`).
 - The name is the text after the last `/`.
 - Name and path match case-insensitively. AWS documents role names as unique per account and not distinguished by case.
+- A `.` in the name or path matches any character, since IAM allows `.` in both: write `deploy\.prod` for a literal dot. A name or path that is literal apart from bare dots logs the `pattern_unescaped_dot` warning.
 - A pattern without a path matches only a request without one. With a path, the request path must match too. To match any path, the root path included, use a class that can match nothing, such as `role/[^ ]*/deploy-.+`; `.*` and `.+` fail to load, and `[^ ]+` skips roles without a path.
 
 A request is checked in this order: the global [`cross_account`](#cross-account-settings) deny- and allow-lists, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
@@ -509,7 +510,7 @@ A role name any pattern covers in an account is never tag-authorized there, unde
 
 #### Multi-subject entries share one policy
 
-This is the question a multi-subject entry usually raises: the entry's session policy, inline `session_policy` or S3 `session_policy_file`, applies to **every** subject the entry lists. An entry sets one or the other; setting both fails to load. The S3 key is a literal string with no subject interpolation, so one entry cannot vary the policy per subject. If you need per-subject policies, declare separate entries.
+This is the question a multi-subject entry usually raises: the entry's session policy, inline `session_policy` or S3 `session_policy_file`, applies to **every** subject the entry lists. An entry sets one or the other; setting both fails to load, and so does an empty or whitespace-only `session_policy` or `session_policy_file` (`""`, `" "`) on an entry or on `role_groups[].defaults`; `null` or omitting the key still means no policy. The S3 key is a literal string with no subject interpolation, so one entry cannot vary the policy per subject. If you need per-subject policies, declare separate entries.
 
 A session policy only narrows: it must contain an `Allow`, and a Deny-only policy leaves the session with no permissions. See [SESSION_POLICIES.md](SESSION_POLICIES.md).
 
@@ -573,7 +574,7 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 | `AOW_CONFIG_RELOAD_INTERVAL`      | `config_reload_interval`      | Hot-reload the S3 config at most this often (e.g. `5m`, at least `1s`); `0` disables                                           | `0` (disabled)                    |
 | `AOW_CONFIG_FRAGMENTS`            | `config_fragments`            | Comma-separated fragment sources merged onto base config (local paths or `s3://` — see [Config fragments](#config-fragments))  | (empty)                           |
 | `AOW_MAPPINGS_FILE`               | `mappings_file`               | Local path or `s3://` URI of the role-mappings file (see [Split configuration](#split-configuration))                          | (empty)                           |
-| `AOW_MAPPINGS_MAX_STALE`          | `mappings_max_stale`          | Refuse requests with `503 config_stale` once mappings are older than this; `0` disables                                        | 3x reload interval (`s3://` only) |
+| `AOW_MAPPINGS_MAX_STALE`          | `mappings_max_stale`          | Refuse requests with `503 config_stale` once mappings are older than this; `0` disables                                        | 3x reload interval (S3 only)      |
 | `AOW_S3_CONFIG_BUCKET_OWNER`      | `s3_config_bucket_owner`      | 12-digit account ID sent as `ExpectedBucketOwner` on S3 config reads; required for `s3://` mappings or fragments               | (empty)                           |
 | `AOW_SESSION_POLICY_BUCKET`       | `session_policy_bucket`       | S3 bucket for `session_policy_file` lookups; unset with any `session_policy_file` logs `session_policy_bucket_unset` (Warn) | (empty)                           |
 | `AOW_SESSION_POLICY_BUCKET_OWNER` | `session_policy_bucket_owner` | 12-digit account ID sent as `ExpectedBucketOwner` on `session_policy_file` reads; unset logs `policy.s3_owner_unpinned` (Warn) | (empty)                           |
@@ -585,7 +586,7 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 | Environment Variable        | Config File Key         | Description                                                                                                           | Default  |
 | --------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- | -------- |
 | `AOW_CACHE_TYPE`            | `cache.type`            | Cache type (memory, dynamodb, s3)                                                                                     | `memory` |
-| `AOW_CACHE_TTL`             | `cache.ttl`             | Cache TTL                                                                                                             | `1h`     |
+| `AOW_CACHE_TTL`             | `cache.ttl`             | JWKS cache lifetime, and so the key-revocation window; at most `24h`, larger fails `Validate()`                       | `1h`     |
 | `AOW_CACHE_MAX_LOCAL_SIZE`  | `cache.max_local_size`  | Max entries in the local cache tier; raised to the issuer count when lower                                            | `10`     |
 | `AOW_CACHE_DYNAMODB_TABLE`  | `cache.dynamodb_table`  | DynamoDB table name                                                                                                   |          |
 | `AOW_CACHE_S3_BUCKET`       | `cache.s3_bucket`       | S3 bucket name                                                                                                        |          |
@@ -593,7 +594,11 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 | `AOW_CACHE_S3_CLEANUP`      | `cache.s3_cleanup`      | Clean up old cache objects                                                                                            | `false`  |
 | `AOW_CACHE_S3_BUCKET_OWNER` | `cache.s3_bucket_owner` | 12-digit account ID sent as `ExpectedBucketOwner` on every S3 cache call; unset logs `cache.s3_owner_unpinned` (Warn) | (empty)  |
 
+`cache.ttl` bounds how long a signing key the issuer has withdrawn keeps verifying tokens: a JWKS is refetched only on a `kid` miss, so a cached key stays trusted until its entry expires, in the local tier and in the shared DynamoDB/S3 store. Keep it short; it cannot exceed `24h`.
+
 Set `cache.s3_bucket_owner` with `cache.type: s3`: the cached JWKS verifies token signatures, so a deleted cache bucket re-created by another account could serve forged keys. A malformed value fails `Validate()`.
+
+Write access to the cache table or bucket is equivalent to impersonating every configured issuer; restrict it as described in [ARCHITECTURE.md § Required IAM Permissions](ARCHITECTURE.md#required-iam-permissions).
 
 ### Hardening Knobs
 
@@ -740,10 +745,10 @@ With `config_reload_interval` > 0, the mappings are re-read lazily at most once 
 
 `mappings_max_stale` bounds how old the last successful refresh may be.
 
-- Unset with an `s3://` `mappings_file` and `config_reload_interval` > 0: 3x the interval.
+- Unset with any S3 reload source (the S3 overlay, an `s3://` `mappings_file` or an `s3://` fragment) and `config_reload_interval` > 0: 3x the interval. A failure of any source keeps the clock running; only a fully successful refresh resets it.
 - Explicit `0` disables the check.
 - An explicit value must be at least 2x `config_reload_interval`.
-- A local-path `mappings_file` rejects any value > 0.
+- With only local sources, any value > 0 is rejected: local files never go stale.
 
 Past the limit every request gets `503 config_stale`, audited with `stage: config` and logged as `config.mappings_stale`. This covers `/verify` and the IdP mint path; the IdP discovery and JWKS documents keep serving. Static providers are never stale. The status is transient: retry with backoff or fail over ([GITHUB_ACTIONS.md](GITHUB_ACTIONS.md#request--response-contract)).
 
@@ -767,7 +772,7 @@ Whoever writes the mappings can grant roles and route them through the IdP (`idp
 
 `config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`. Worked example with a base and three team fragments, each caller's outcome, rejected fragments, CI validation and a per-team bucket policy: [`docs/examples/fragments/README.md`](examples/fragments/README.md).
 
-Use fragments when several teams each own their grants; use [`mappings_file`](#split-configuration) when one file holds all of them. Unlike `mappings_file`, fragments allow inline `role_mappings`/`role_sets` in the base, and they have no `mappings_max_stale` bound.
+Use fragments when several teams each own their grants; use [`mappings_file`](#split-configuration) when one file holds all of them. Unlike `mappings_file`, fragments allow inline `role_mappings`/`role_sets` in the base; `s3://` fragments get the same `mappings_max_stale` bound.
 
 `s3://` fragments are fetched with the same conditional, owner-pinned read as the mappings file (`max_config_bytes` cap, `s3_config_bucket_owner` required; see [Split configuration](#split-configuration)).
 
@@ -924,7 +929,9 @@ This fetches the other fragments, so it needs S3 read access. When all fragments
 
 ## Hot-reloading
 
-When `s3_config_bucket`/`s3_config_path` are set (setting only one is a load error), the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept. `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). `cache` and the AWS clients are built once from the base config; an overlay does not change them.
+When `s3_config_bucket`/`s3_config_path` are set (setting only one is a load error), the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept. `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). The cache backend and the AWS clients are built once from the base config, so an overlay does not change any other `cache` key; `cache.ttl` is read live and applies to the next JWKS write and every cache lookup.
+
+A reload that keeps failing leaves the previous config in place only until `mappings_max_stale` (see [Freshness](#freshness)); after that, requests fail with `503 config_stale`.
 
 ### Overlay merge semantics
 

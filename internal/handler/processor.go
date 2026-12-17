@@ -395,7 +395,12 @@ func (r *RequestProcessor) grantScope(ctx context.Context, o *authzOutcome) (pol
 		o.rec.setErrorReason("session_policy", err)
 		return nil, "", nil, r.deny(ctx, o, "Failed to read session policy", err, o.rec.reasonAttr(o.cfg.LogClaimValues))
 	}
-	return policy, policyRef, aws.BuildSessionTags(ctx, o.claims.Raw, o.cfg.EffectiveSessionTags(o.claims.Issuer, o.decision)), nil
+	tags, err = aws.BuildSessionTags(ctx, o.claims.Raw, o.cfg.EffectiveSessionTags(o.claims.Issuer, o.decision), issuerProvider(o.cfg, o.claims.Issuer) == "github")
+	if err != nil {
+		// The error names only the configured tag key and claim, never the value.
+		return nil, "", nil, r.refuse(ctx, o, "session_tags", err.Error(), "Session tag refused", fmt.Errorf("%w: %w", ErrSessionTagInvalid, err))
+	}
+	return policy, policyRef, tags, nil
 }
 
 // getSessionPolicy returns the session policy and its audit label ("inline", the S3 key, or "").

@@ -105,6 +105,10 @@ func classifyError(err error, statusCode *int) (errCode, errMsg string) {
 		errCode = "idp_subject_invalid"
 		errMsg = "IdP subject could not be derived for this request"
 		*statusCode = http.StatusForbidden
+	case errors.Is(err, ErrSessionTagInvalid):
+		errCode = "session_tag_invalid"
+		errMsg = "A token claim mapped to a session tag holds a value STS cannot accept"
+		*statusCode = http.StatusForbidden
 	case errors.Is(err, ErrIdPExchangeDenied):
 		errCode = "idp_exchange_denied"
 		errMsg = "AWS refused the web identity exchange; check the role trust policy"

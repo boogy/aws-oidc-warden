@@ -55,6 +55,7 @@ func TestClassifyError(t *testing.T) {
 		{ErrInvalidSessionName, "invalid_session_name", http.StatusBadRequest},
 		{ErrIdPSourceIdentityInvalid, "idp_source_identity_invalid", http.StatusForbidden},
 		{ErrIdPExchangeDenied, "idp_exchange_denied", http.StatusForbidden},
+		{fmt.Errorf("%w: %w", ErrSessionTagInvalid, aws.ErrSessionTagUnrepresentable), "session_tag_invalid", http.StatusForbidden},
 		{ErrIdPExchangeUnavailable, "idp_exchange_unavailable", http.StatusServiceUnavailable},
 		{errors.New("unmapped"), "internal_error", http.StatusInternalServerError},
 	}
@@ -199,6 +200,54 @@ func TestCredentialPathSessionFields(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantName, consumer.sessionName)
 			assert.Equal(t, tc.wantDuration, consumer.duration)
+		})
+	}
+}
+
+// The deny ProcessRequest returns for an unrepresentable tag value reaches the client as 403 session_tag_invalid, with no AssumeRole.
+func TestUnrepresentableSessionTagHTTPStatus(t *testing.T) {
+	const issuer = "https://token.actions.githubusercontent.com"
+	const role = "arn:aws:iam::123456789012:role/MyRole"
+	tests := []struct {
+		name       string
+		ref        any
+		wantCode   string
+		wantStatus int
+		wantAssume int
+	}{
+		{"hash in branch", "refs/heads/dev#1", "session_tag_invalid", http.StatusForbidden, 0},
+		{"inexact number", float64(1 << 53), "session_tag_invalid", http.StatusForbidden, 0},
+		{"absent claim", nil, "", 0, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{
+				Issuers: []config.IssuerConfig{{
+					Issuer: issuer, Provider: "github", Audiences: []string{"sts.amazonaws.com"},
+					SessionTags: map[string]string{"ref": "ref"},
+				}},
+				RoleSessionName: "test",
+				Cache:           &config.Cache{TTL: 0},
+				RoleMappings:    []config.RoleMapping{{Subject: config.Patterns{"org/repo"}, Roles: roleEntries(role)}},
+			}
+			require.NoError(t, cfg.Validate())
+			raw := map[string]any{"repository": "org/repo"}
+			if tc.ref != nil {
+				raw["ref"] = tc.ref
+			}
+			consumer := &stubConsumer{}
+			ex := &stubExtractor{claims: &gtypes.Claims{Issuer: issuer, Subject: "org/repo", Repository: "org/repo", Raw: raw}}
+			proc := NewRequestProcessor(config.NewStaticProvider(cfg), consumer, ex, nil, "test")
+			_, err := proc.ProcessRequest(context.Background(), &RequestData{Role: role}, validator.ExtractionInput{}, "req-1", slog.Default())
+			assert.Equal(t, tc.wantAssume, consumer.assumeCalls)
+			if tc.wantCode == "" {
+				require.NoError(t, err)
+				return
+			}
+			status := http.StatusInternalServerError
+			code, _ := classifyError(err, &status)
+			assert.Equal(t, tc.wantCode, code)
+			assert.Equal(t, tc.wantStatus, status)
 		})
 	}
 }

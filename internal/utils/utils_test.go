@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 	"github.com/stretchr/testify/assert"
@@ -377,4 +378,62 @@ func TestValidSTSSessionSecs(t *testing.T) {
 	for secs, want := range map[int32]bool{899: false, 900: true, 43200: true, 43201: false, 0: false} {
 		assert.Equal(t, want, utils.ValidSTSSessionSecs(secs), secs)
 	}
+}
+
+// TruncateUntrusted bounds unverified values quoted into errors and logs without splitting a rune.
+func TestTruncateUntrusted(t *testing.T) {
+	const limit = utils.MaxUntrustedValueBytes
+	a := func(n int) string { return strings.Repeat("a", n) }
+	tests := []struct {
+		name       string
+		in         string
+		wantPrefix string
+		truncated  bool
+	}{
+		{"empty", "", "", false},
+		{"short", "https://issuer.example", "https://issuer.example", false},
+		{"exact limit", a(limit), a(limit), false},
+		{"one over", a(limit + 1), a(limit), true},
+		{"2-byte rune straddles limit", a(limit-1) + "é" + a(10), a(limit - 1), true},
+		{"4-byte rune straddles limit", a(limit-2) + "😀" + a(10), a(limit - 2), true},
+		{"rune ends at limit", a(limit-2) + "é" + a(10), a(limit-2) + "é", true},
+		{"oversize", a(8192), a(limit), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := utils.TruncateUntrusted(tc.in)
+			if !tc.truncated {
+				assert.Equal(t, tc.in, got)
+				return
+			}
+			assert.True(t, strings.HasPrefix(got, tc.wantPrefix))
+			assert.Equal(t, "...[truncated "+strconv.Itoa(len(tc.in))+" bytes]", got[len(tc.wantPrefix):])
+			assert.True(t, utf8.ValidString(got))
+		})
+	}
+}
+
+func FuzzTruncateUntrusted(f *testing.F) {
+	for _, s := range []string{"", "a", strings.Repeat("é", 200), strings.Repeat("\xff", 300)} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got := utils.TruncateUntrusted(s)
+		if len(s) <= utils.MaxUntrustedValueBytes {
+			if got != s {
+				t.Fatalf("value under the limit changed: %q -> %q", s, got)
+			}
+			return
+		}
+		if len(got) > utils.MaxUntrustedValueBytes+64 {
+			t.Fatalf("output is %d bytes", len(got))
+		}
+		cut := strings.LastIndex(got, "...[truncated ")
+		if cut < 0 || !strings.HasPrefix(s, got[:cut]) || cut < utils.MaxUntrustedValueBytes-utf8.UTFMax+1 {
+			t.Fatalf("output %q is not a near-limit prefix of the input", got)
+		}
+		if utf8.ValidString(s) && !utf8.ValidString(got) {
+			t.Fatalf("valid UTF-8 input produced invalid output %q", got)
+		}
+	})
 }

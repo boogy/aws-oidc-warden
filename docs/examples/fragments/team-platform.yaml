@@ -27,7 +27,7 @@ role_mappings:
     conditions:
       ref: "refs/heads/main"
       environment: "production"
-      workflow_ref: "octo-org/platform-api/.github/workflows/deploy.yml@refs/heads/main"
+      workflow_ref: 'octo-org/platform-api/\.github/workflows/deploy\.yml@refs/heads/main'
       none_of:
         event_name: ["pull_request", "pull_request_target"]
 

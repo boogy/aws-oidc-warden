@@ -273,6 +273,30 @@ func TestRoleSettingLoadErrors(t *testing.T) {
       - role: "` + rsApply + `"
         session_policy_file: ""
 `, false, "session_policy_file must not be empty"},
+		{"space session_policy", `    roles:
+      - role: "` + rsApply + `"
+        session_policy: " "
+`, false, "session_policy must not be empty"},
+		{"tab session_policy", `    roles:
+      - role: "` + rsApply + `"
+        session_policy: "\t"
+`, false, "session_policy must not be empty"},
+		{"newline session_policy", `    roles:
+      - role: "` + rsApply + `"
+        session_policy: "\n"
+`, false, "session_policy must not be empty"},
+		{"space session_policy_file", `    roles:
+      - role: "` + rsApply + `"
+        session_policy_file: " "
+`, false, "session_policy_file must not be empty"},
+		{"tab session_policy_file", `    roles:
+      - role: "` + rsApply + `"
+        session_policy_file: "\t"
+`, false, "session_policy_file must not be empty"},
+		{"newline session_policy_file", `    roles:
+      - role: "` + rsApply + `"
+        session_policy_file: "\n"
+`, false, "session_policy_file must not be empty"},
 		{"empty role_session_name", `    roles:
       - role: "` + rsApply + `"
         role_session_name: ""

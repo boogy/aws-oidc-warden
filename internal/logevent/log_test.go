@@ -85,11 +85,11 @@ func TestLogEvent_NoDuplicateKeys(t *testing.T) {
 	var buf bytes.Buffer
 	l := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	Warn(context.Background(), l, STSSessionTagDropped, "tag dropped",
-		slog.String("dropReason", "invalid_key"), slog.String("role", "deploy"))
+	Warn(context.Background(), l, STSSessionTagRejected, "tag dropped",
+		slog.String("rejectReason", "invalid_key"), slog.String("role", "deploy"))
 
 	line := strings.TrimSpace(buf.String())
-	for _, key := range []string{keyEventType, keyEventCategory, "dropReason", "role", "msg", "level", "time"} {
+	for _, key := range []string{keyEventType, keyEventCategory, "rejectReason", "role", "msg", "level", "time"} {
 		if count := strings.Count(line, "\""+key+"\":"); count > 1 {
 			t.Errorf("key %q appears %d times, want at most 1: %s", key, count, line)
 		}
@@ -100,7 +100,7 @@ func TestLogEvent_DisabledLevelEmitsNothing(t *testing.T) {
 	var buf bytes.Buffer
 	l := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError}))
 
-	Warn(context.Background(), l, STSSessionTagDropped, "should be filtered")
+	Warn(context.Background(), l, STSSessionTagRejected, "should be filtered")
 
 	if buf.Len() != 0 {
 		t.Fatalf("output emitted for a level disabled on the handler: %s", buf.String())
@@ -136,7 +136,7 @@ func TestLevelHelpers_UseTheRequestedLevel(t *testing.T) {
 		t.Fatalf("Debug line emitted despite Warn-level handler: %s", buf.String())
 	}
 
-	Warn(context.Background(), l, STSSessionTagDropped, "should pass")
+	Warn(context.Background(), l, STSSessionTagRejected, "should pass")
 	if buf.Len() == 0 {
 		t.Fatal("Warn line was filtered by a Warn-level handler, want it emitted")
 	}

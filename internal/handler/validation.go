@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
 // MaxBodyBytes is twice the largest token and role plus slack for the other fields and JSON escaping.
@@ -22,11 +23,11 @@ func validateRole(role string) (config.RoleRef, error) {
 		return config.RoleRef{}, ErrRoleTooLarge
 	}
 	if !slices.ContainsFunc(ValidPrefixes, func(p string) bool { return strings.HasPrefix(role, p) }) {
-		return config.RoleRef{}, fmt.Errorf("role %q does not have a recognized AWS partition prefix: %w", role, ErrInvalidRoleFormat)
+		return config.RoleRef{}, fmt.Errorf("role %q does not have a recognized AWS partition prefix: %w", utils.TruncateUntrusted(role), ErrInvalidRoleFormat)
 	}
 	ref, ok := config.ParseRoleARN(role)
 	if !ok {
-		return config.RoleRef{}, fmt.Errorf("role %q is not an ARN IAM can hold: %w", role, ErrInvalidRoleFormat)
+		return config.RoleRef{}, fmt.Errorf("role %q is not an ARN IAM can hold: %w", utils.TruncateUntrusted(role), ErrInvalidRoleFormat)
 	}
 	return ref, nil
 }

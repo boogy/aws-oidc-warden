@@ -179,7 +179,7 @@ The AWS consumer abstracts all AWS service interactions behind `AwsConsumerInter
 
 Tags are not hardcoded — each issuer declares its own `session_tags` map (STS tag key ← raw claim name), and `BuildSessionTags(ctx, rawClaims, tagSpec)` resolves that spec against the verified claims of the token that authorized this request. The handler builds the tags once per request; the same slice is handed to `AssumeRole` (or the IdP mint) and feeds the audit record's `sessionTagKeys`/`sessionTags`.
 
-A typical GitHub `session_tags` spec (`repo: repository`, `actor: actor`, `ref: ref`, ...) produces the same shape of tags v1 hardcoded, but any issuer can define its own key set from its own raw claims (see [SESSION_TAGGING.md](SESSION_TAGGING.md)). Invalid keys/values are skipped and logged, never sanitized — a tag an ABAC policy sees always carries the exact verified claim value. The list is deterministic (sorted by key) and capped at 50 tags.
+A typical GitHub `session_tags` spec (`repo: repository`, `actor: actor`, `ref: ref`, ...) produces the same shape of tags v1 hardcoded, but any issuer can define its own key set from its own raw claims (see [SESSION_TAGGING.md](SESSION_TAGGING.md)). Invalid keys fail config load; a present claim value STS cannot hold denies the request (`403 session_tag_invalid`), never sanitized, truncated or dropped — a tag an ABAC policy sees always carries the exact verified claim value. An absent or empty claim skips its tag. The list is deterministic (sorted by key) and at most 50 tags.
 
 ### Caching System (`internal/cache/`)
 
@@ -227,7 +227,7 @@ Each `IssuerConfig` carries `issuer`, `provider` (`github`/`generic`), `audience
 
 - `NewProvider(base, interval, format, fetch)` — reloadable provider; initial config is `base` until the first successful `Refresh`.
 - `NewStaticProvider(cfg)` — no-op provider for local/test use (no S3 source configured).
-- `RefreshIfDue(ctx)` / `MaybeRefresh(ctx)` — `RefreshIfDue` runs at the start of every request and never waits on an in-flight refresh; `MaybeRefresh` runs only for an authenticated request past `mappings_max_stale`. Both are no-ops unless `config_reload_interval` has elapsed since the last attempt, or 10s once stale. Uses double-checked locking so at most one S3 fetch runs per window under concurrent load. Each refresh clones the pristine base config (env/file/defaults), overlays the fetched bytes via `MergeBytes`, re-validates (recompiling all regex patterns), then atomically swaps the result in. Errors are logged and the previous config is retained.
+- `RefreshIfDue(ctx)` / `MaybeRefresh(ctx)` — `RefreshIfDue` runs at the start of every request and never waits on an in-flight refresh; `MaybeRefresh` runs only for an authenticated request past `mappings_max_stale`. Both are no-ops unless `config_reload_interval` has elapsed since the last attempt, or 10s once stale. Uses double-checked locking so at most one S3 fetch runs per window under concurrent load. Each refresh clones the pristine base config (env/file/defaults), overlays the fetched bytes via `MergeBytes`, re-validates (recompiling all regex patterns), then atomically swaps the result in. Errors are logged and the previous config is retained, up to `mappings_max_stale` when any source is in S3.
 - `Get()` — atomic load of the current active config; zero-copy, safe for concurrent reads.
 
 The token validator is constructed via `NewTokenValidator(provider, cache)`; it reads the live config from `provider.Get()` and rebuilds its issuer registry on hot-reload (identity-checked snapshot swap) so issuer/audience/mapping changes take effect immediately without a Lambda restart. Beyond the primary S3 overlay, `config_fragments` are merged on refresh with fail-safe reload (a bad fragment retains the last-good config); fragments may only contribute `role_mappings`/`role_groups`/`role_sets`/`default_issuer`. Local-path fragments are content-hashed (sha256) for change detection; `s3://` fragments are fetched by the bootstrap-installed S3 fetcher, keyed on the object ETag, and require `s3_config_bucket_owner`. Worked example: [examples/fragments/](examples/fragments/README.md).
@@ -282,7 +282,8 @@ One backend is selected at startup by `cache.type`: `memory` (LRU), or `dynamodb
 
 **Cache TTL Strategy:**
 
-- One `cache.ttl` applies to the selected backend (default `1h`).
+- One `cache.ttl` applies to the selected backend (default `1h`, maximum `24h`).
+- `cache.ttl` is the key-revocation window: a key the issuer withdraws keeps verifying tokens until its cached entry expires, because a refetch happens only on `kid` miss.
 - Entries expire by TTL (DynamoDB native TTL; S3 metadata + optional `s3_cleanup`).
 - A signing-key rotation is recovered by a forced, rate-limited JWKS refetch on `kid` miss (`jwks_refetch_cooldown`) — there is no claim-based invalidation.
 
@@ -535,6 +536,8 @@ The Lambda execution role requires the following IAM permissions:
 ```
 
 > Drop the statements for features you don't enable. The audit bucket (`log_bucket`) needs **both** `s3:PutObject` and `s3:PutObjectTagging` — every record is written with object tags, and with `audit_required` on a missing grant fails every allowed request with `500 audit_write_failed`. Set `log_bucket_owner` so audit records are never written to a re-registered bucket in another account. `s3:DeleteObject` on the cache bucket is only used with `cache.s3_cleanup`. Add `kms:GenerateDataKey`/`kms:Decrypt` if a bucket uses SSE-KMS.
+
+> The JWKS cache table and bucket are a trust boundary. In `self` mode the warden verifies signatures with the keys it reads there, checking only size, expiry, `cache.ttl` and key count, with no integrity check. Write access to the store (`dynamodb:PutItem`/`UpdateItem`/`BatchWriteItem` on the table, `s3:PutObject` on the cache prefix) therefore lets a principal forge tokens for every configured issuer. Grant those writes only to the warden's execution role and its operators, and never share the table or bucket with other workloads.
 
 > `iam:GetRole` is only needed when `tag_auth` is enabled (role-tag reads via `GetRoleTags`; performed with spoke credentials only when the role is cross-account — the target `AssumeRole` itself is always direct with the hub's own credentials).
 

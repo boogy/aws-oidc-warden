@@ -53,12 +53,12 @@ type CacheDefaults struct {
 
 // Defaults provides the default configuration values for all cache implementations
 var Defaults = CacheDefaults{
-	MaxRetries:          3,                // Default number of retries for cache operations
-	Timeout:             2 * time.Second,  // Per remote call; below the request budget so a hung backend falls back to the issuer
-	TTL:                 10 * time.Minute, // Default TTL for cache entries
-	MaxLocalSize:        100,              // Default max local size for in-memory caches
-	MaxItemSize:         512 * 1024,       // Maximum size of a cache item (512KB), enforced on both read and write paths
-	DynamoDBMaxItemSize: 400 * 1024,       // Maximum item size for DynamoDB writes (DynamoDB hard limit is 400KB)
+	MaxRetries:          3,                      // Default number of retries for cache operations
+	Timeout:             2 * time.Second,        // Per remote call; below the request budget so a hung backend falls back to the issuer
+	TTL:                 config.DefaultCacheTTL, // Default TTL for cache entries
+	MaxLocalSize:        100,                    // Default max local size for in-memory caches
+	MaxItemSize:         512 * 1024,             // Maximum size of a cache item (512KB), enforced on both read and write paths
+	DynamoDBMaxItemSize: 400 * 1024,             // Maximum item size for DynamoDB writes (DynamoDB hard limit is 400KB)
 }
 
 // Cache interface defines the methods that all cache implementations must provide

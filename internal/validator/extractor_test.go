@@ -102,9 +102,19 @@ func makeALBJWT(t *testing.T, key *ecdsa.PrivateKey, kid, signer string, claims 
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims(claims))
 	tok.Header["kid"] = kid
 	tok.Header["signer"] = signer
+	setALBHeaderFields(tok.Header, claims)
 	signed, err := tok.SignedString(key)
 	require.NoError(t, err)
 	return signed
+}
+
+// setALBHeaderFields mirrors payload iss/aud/exp into the iss/client/exp header fields a real ALB always signs.
+func setALBHeaderFields(h map[string]any, claims map[string]any) {
+	for from, to := range map[string]string{"iss": "iss", "aud": "client", "exp": "exp"} {
+		if v, ok := claims[from]; ok {
+			h[to] = v
+		}
+	}
 }
 
 func TestALBExtractor_Extract(t *testing.T) {
@@ -178,14 +188,20 @@ func TestALBExtractor_SignedHeaderIsAuthoritativeOverUserinfo(t *testing.T) {
 		{"header client not an audience", userinfo, with(header, "client", "other"), "audience"},
 		{"header client beats a matching payload aud", with(userinfo, "aud", "client-123"), with(header, "client", "other"), "audience"},
 		{"header client beats a wrong payload aud", with(userinfo, "aud", "other"), header, ""},
-		{"no client and no aud", userinfo, with(header, "client", nil), "audience"},
+		{"no header client, payload aud matches", with(userinfo, "aud", "client-123"), with(header, "client", nil), "ALB header client"},
+		{"header client not a string", with(userinfo, "aud", "client-123"), with(header, "client", 123), "ALB header client"},
+		{"header client empty", with(userinfo, "aud", "client-123"), with(header, "client", ""), "ALB header client"},
 		{"header exp past, payload exp future", with(userinfo, "exp", far), with(header, "exp", past), "expired"},
 		{"payload exp past, header exp future", with(userinfo, "exp", past), header, "expired"},
-		{"no exp anywhere", userinfo, with(header, "exp", nil), "exp"},
+		{"no exp anywhere", userinfo, with(header, "exp", nil), "ALB header exp"},
+		{"no header exp, payload exp future", with(userinfo, "exp", soon), with(header, "exp", nil), "ALB header exp"},
+		{"header exp not a number", with(userinfo, "exp", soon), with(header, "exp", "soon"), "ALB header exp"},
 		{"header exp beyond max_token_lifetime without iat", userinfo, with(header, "exp", far), "lifetime"},
 		{"payload iss disagrees with header iss", with(userinfo, "iss", "https://other.example.com"), header, "iss mismatch"},
 		{"header iss not the configured issuer", with(userinfo, "iss", "https://other.example.com"), with(header, "iss", "https://other.example.com"), "iss mismatch"},
-		{"no iss anywhere", userinfo, with(header, "iss", nil), "iss mismatch"},
+		{"no iss anywhere", userinfo, with(header, "iss", nil), "ALB header iss"},
+		{"no header iss, payload iss configured", with(userinfo, "iss", iss), with(header, "iss", nil), "ALB header iss"},
+		{"header iss not a string", with(userinfo, "iss", iss), with(header, "iss", 42), "ALB header iss"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -225,6 +241,7 @@ func makePaddedALBJWT(t *testing.T, key *ecdsa.PrivateKey, kid, signer string, c
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims(claims))
 	tok.Header["kid"] = kid
 	tok.Header["signer"] = signer
+	setALBHeaderFields(tok.Header, claims)
 	h, err := json.Marshal(tok.Header)
 	require.NoError(t, err)
 	c, err := json.Marshal(claims)

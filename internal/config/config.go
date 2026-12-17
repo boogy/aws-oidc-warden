@@ -28,6 +28,9 @@ import (
 // MaxTokenBytesCeiling is the hard ceiling for max_token_bytes and the handler's token cap.
 const MaxTokenBytesCeiling = 16384
 
+// DefaultCacheTTL is the cache.ttl used when it is unset or zero.
+const DefaultCacheTTL = time.Hour
+
 var (
 	once              sync.Once
 	instance          *Config
@@ -35,8 +38,8 @@ var (
 	audience          = "sts.amazonaws.com"                           // Default audience for AWS STS
 	role_session_name = "aws-oidc-warden"                             // Default role session name
 	cacheType         = "memory"                                      // Default cache type
-	cacheTTL          = "1h"                                          // Default cache TTL
 	cacheMaxLocalSize = 10                                            // Default max local size for memory cache
+	maxCacheTTL       = 24 * time.Hour                                // Hard ceiling for cache.ttl, the key-revocation window
 
 	defaultJWTLeeway           = 30 * time.Second  // Default clock-skew leeway for exp/iat/nbf checks
 	maxJWTLeeway               = 120 * time.Second // Hard ceiling for jwt_leeway
@@ -188,7 +191,7 @@ func defaultGitHubIssuer() IssuerConfig {
 
 type Cache struct {
 	Type          string        `mapstructure:"type"           json:"type"`                       // Cache type (e.g., "memory", "dynamodb")
-	TTL           time.Duration `mapstructure:"ttl"            json:"ttl"`                        // Cache TTL duration (ex: "5m", "1h", "2h30", "24h", "1d", "1w")
+	TTL           time.Duration `mapstructure:"ttl"            json:"ttl"`                        // Cache TTL duration (ex: "5m", "1h", "2h30m", "24h"); at most 24h
 	MaxLocalSize  int           `mapstructure:"max_local_size" json:"max_local_size,omitempty"`   // Maximum size of local cache (if using memory cache)
 	DynamoDBTable string        `mapstructure:"dynamodb_table" json:"dynamodb_table,omitempty"`   // DynamoDB table name (if using DynamoDB cache)
 	S3Bucket      string        `mapstructure:"s3_bucket"      json:"s3_bucket,omitempty"`        // S3 bucket name (if using S3 cache)
@@ -637,7 +640,7 @@ func (c *Config) LoadConfig() error {
 	// Set default values
 	viper.SetDefault("role_session_name", role_session_name)
 	viper.SetDefault("cache.type", cacheType)
-	viper.SetDefault("cache.ttl", cacheTTL)
+	viper.SetDefault("cache.ttl", DefaultCacheTTL)
 	viper.SetDefault("cache.max_local_size", cacheMaxLocalSize)
 	viper.SetDefault("tag_auth.enabled", false)
 	viper.SetDefault("tag_auth.tag_prefix", "aow/")
@@ -908,6 +911,12 @@ func (k *Cache) Validate() error {
 	}
 	if k.S3BucketOwner != "" && !accountIDPattern.MatchString(k.S3BucketOwner) {
 		return errors.New("cache.s3_bucket_owner must be exactly 12 digits")
+	}
+	if k.TTL < 0 {
+		return fmt.Errorf("cache.ttl must not be negative (got %s)", k.TTL)
+	}
+	if k.TTL > maxCacheTTL {
+		return fmt.Errorf("cache.ttl must not exceed 24h (got %s)", k.TTL)
 	}
 	switch k.Type {
 	case "", "memory":
@@ -1528,8 +1537,8 @@ func (c *Config) validateMaxStale() error {
 		return errors.New("mappings_max_stale must not be negative")
 	case d == 0:
 		return nil
-	case !isS3URI(c.MappingsFile):
-		return errors.New("mappings_max_stale requires an s3:// mappings_file")
+	case !c.hasRemoteReloadSource():
+		return errors.New("mappings_max_stale requires an S3 config overlay or an s3:// mappings_file or config_fragments entry")
 	case c.ConfigReloadInterval <= 0:
 		return errors.New("mappings_max_stale requires config_reload_interval > 0")
 	case d < 2*c.ConfigReloadInterval:
@@ -1546,12 +1555,17 @@ func (c *Config) EffectiveMaxConfigBytes() int {
 	return c.MaxConfigBytes
 }
 
-// effectiveMappingsMaxStale resolves the unset default: 3x the reload interval for an s3:// mappings_file.
+// hasRemoteReloadSource reports whether any reload source is read from S3.
+func (c *Config) hasRemoteReloadSource() bool {
+	return c.HasS3Overlay() || slices.ContainsFunc(c.fragmentSources(), isS3URI)
+}
+
+// effectiveMappingsMaxStale resolves the unset default: 3x the reload interval when any reload source is remote.
 func (c *Config) effectiveMappingsMaxStale() time.Duration {
 	if c.MappingsMaxStale != nil {
 		return *c.MappingsMaxStale
 	}
-	if !isS3URI(c.MappingsFile) || c.ConfigReloadInterval <= 0 {
+	if !c.hasRemoteReloadSource() || c.ConfigReloadInterval <= 0 {
 		return 0
 	}
 	return 3 * c.ConfigReloadInterval
@@ -1653,7 +1667,7 @@ func compileAnchoredSubject(pattern string, rc regexCache) (*matcher, error) {
 	if pattern == "" {
 		return nil, errors.New("subject pattern must not be empty")
 	}
-	m, err := rc.anchor(pattern)
+	m, err := rc.anchorWarn(pattern)
 	if errors.Is(err, errUniversalPattern) {
 		return nil, fmt.Errorf("subject pattern %q is too permissive; it matches every subject for this issuer — use a specific pattern", pattern)
 	}

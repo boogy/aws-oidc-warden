@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1086,10 +1087,8 @@ func TestSessionTagParity(t *testing.T) {
 		transitive bool
 		wantTags   int
 	}{
-		{"mixed_types", map[string]string{"s": "str", "n": "num", "b": "flag", "l": "list"},
-			nil, map[string]any{"repository": "org/repo", "str": "v", "num": float64(42), "flag": true, "list": []any{"a", "b"}}, false, 3},
-		{"invalid_value_skipped", map[string]string{"ok": "good", "bad": "bad"},
-			nil, map[string]any{"repository": "org/repo", "good": "fine", "bad": "<>"}, false, 1},
+		{"mixed_types", map[string]string{"s": "str", "n": "num", "b": "flag"},
+			nil, map[string]any{"repository": "org/repo", "str": "v", "num": float64(42), "flag": true}, false, 3},
 		{"missing_claim_skipped", map[string]string{"ok": "repository", "gone": "absent"},
 			nil, nil, false, 1},
 		{"capped_at_50", many, nil, manyRaw, false, 50},
@@ -1149,41 +1148,129 @@ func asStrings(v any) []string {
 	return out
 }
 
-func TestSessionTagsBuiltOncePerRequest(t *testing.T) {
+func TestGitHubBotActorSessionTag(t *testing.T) {
 	tests := []struct {
-		name           string
-		idpToken       bool
-		logClaimValues bool
+		name     string
+		provider string
+		wantTag  any
 	}{
-		{"assume_role", false, false},
-		{"assume_role_audited_values", false, true},
-		{"mint", true, false},
-		{"mint_audited_values", true, true},
+		{"github_rewrites", "github", "dependabot:bot"},
+		{"generic_denies", "generic", nil},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := idpConfig(t, tt.idpToken, "", func(c *config.Config) {
-				c.LogClaimValues = tt.logClaimValues
-				c.Issuers[0].SessionTags = map[string]string{"ok": "good", "bad": "bad"}
+	for _, path := range []string{"assume_role", "mint"} {
+		for _, tt := range tests {
+			t.Run(path+"/"+tt.name, func(t *testing.T) {
+				cfg := idpConfig(t, path == "mint", "", func(c *config.Config) {
+					c.LogClaimValues = true
+					c.Issuers[0].Provider = tt.provider
+					c.Issuers[0].ClaimMappings = map[string]string{"subject": "repository"}
+					c.Issuers[0].SessionTags = map[string]string{"actor": "actor"}
+				})
+				cons := mockWI(t)
+				proc, sink, signer := idpProcessorFor(t, cfg, cons, idpClaims(map[string]any{"repository": "org/repo", "actor": "dependabot[bot]"}))
+				var buf bytes.Buffer
+				res, err := mint(t, proc, handler.RequestData{}, &buf)
+				rec := sink.last(t)
+				if tt.wantTag == nil {
+					require.ErrorIs(t, err, handler.ErrSessionTagInvalid)
+					assert.Nil(t, res)
+					assert.Zero(t, cons.assumeCalls+cons.wiCalls+signer.calls)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, map[string]any{"actor": tt.wantTag}, rec["sessionTags"])
+				if path == "assume_role" {
+					assert.Equal(t, map[string]string{"actor": "dependabot:bot"}, cons.gotSessionTags)
+				}
 			})
-			raw := map[string]any{"repository": "org/repo", "good": "fine", "bad": "<>"}
-			var buf bytes.Buffer
-			prev := slog.Default()
-			slog.SetDefault(idpLogger(&buf))
-			t.Cleanup(func() { slog.SetDefault(prev) })
+		}
+	}
+}
 
-			proc, sink, _ := idpProcessorFor(t, cfg, mockWI(t), idpClaims(raw))
+// formatCounter is a claim value that counts how often it is formatted into a session tag.
+type formatCounter struct{ n *atomic.Int32 }
+
+func (c formatCounter) String() string { c.n.Add(1); return "probe" }
+
+func TestSessionTagsBuiltOncePerRequest(t *testing.T) {
+	for _, path := range []string{"assume_role", "mint"} {
+		t.Run(path, func(t *testing.T) {
+			cfg := idpConfig(t, path == "mint", "", func(c *config.Config) {
+				c.LogClaimValues = false
+				c.Issuers[0].SessionTags = map[string]string{"probe": "probe"}
+			})
+			var n atomic.Int32
+			raw := map[string]any{"repository": "org/repo", "probe": formatCounter{&n}}
+			cons := mockWI(t)
+			proc, _, _ := idpProcessorFor(t, cfg, cons, idpClaims(raw))
+			var buf bytes.Buffer
 			_, err := mint(t, proc, handler.RequestData{}, &buf)
 			require.NoError(t, err)
-
-			assert.Equal(t, 1, strings.Count(buf.String(), `"eventType":"sts.session_tag.dropped"`))
-			rec := sink.last(t)
-			assert.Equal(t, []any{"ok"}, rec["sessionTagKeys"])
-			if tt.logClaimValues {
-				assert.Equal(t, map[string]any{"ok": "fine"}, rec["sessionTags"])
-			} else {
-				assert.Nil(t, rec["sessionTags"])
-			}
+			assert.Equal(t, int32(1), n.Load(), "session tags must be built exactly once per request")
 		})
+	}
+}
+
+func TestUnrepresentableSessionTagDenies(t *testing.T) {
+	tests := []struct {
+		name           string
+		ref            any
+		wantDeny       bool
+		wantTags       map[string]any
+		logClaimValues bool
+	}{
+		{"hash_in_branch", "refs/heads/dev#1", true, nil, false},
+		{"hash_in_branch_audited_values", "refs/heads/dev#1", true, nil, true},
+		{"over_length", "refs/heads/" + strings.Repeat("a", 250), true, nil, true},
+		{"inexact_number", float64(1 << 53), true, nil, true},
+		{"absent_claim_skipped", nil, false, map[string]any{"ok": "fine"}, true},
+		{"valid", "refs/heads/main", false, map[string]any{"ok": "fine", "ref": "refs/heads/main"}, true},
+	}
+	for _, path := range []string{"assume_role", "mint"} {
+		for _, tt := range tests {
+			t.Run(path+"/"+tt.name, func(t *testing.T) {
+				cfg := idpConfig(t, path == "mint", "", func(c *config.Config) {
+					c.LogClaimValues = tt.logClaimValues
+					c.Issuers[0].SessionTags = map[string]string{"ok": "good", "ref": "ref"}
+				})
+				raw := map[string]any{"repository": "org/repo", "good": "fine"}
+				if tt.ref != nil {
+					raw["ref"] = tt.ref
+				}
+				var buf bytes.Buffer
+				prev := slog.Default()
+				slog.SetDefault(idpLogger(&buf))
+				t.Cleanup(func() { slog.SetDefault(prev) })
+
+				cons := mockWI(t)
+				proc, sink, signer := idpProcessorFor(t, cfg, cons, idpClaims(raw))
+				res, err := mint(t, proc, handler.RequestData{}, &buf)
+				rec := sink.last(t)
+
+				if !tt.wantDeny {
+					require.NoError(t, err)
+					require.NotNil(t, res)
+					assert.Equal(t, tt.wantTags, rec["sessionTags"])
+					return
+				}
+				require.ErrorIs(t, err, handler.ErrSessionTagInvalid)
+				assert.Nil(t, res)
+				assert.Zero(t, cons.assumeCalls, "no credentials may be issued")
+				assert.Zero(t, cons.wiCalls)
+				assert.Zero(t, signer.calls, "no token may be minted")
+				assert.Equal(t, "deny", rec["decision"])
+				assert.Equal(t, "session_tags", rec["stage"])
+				assert.Contains(t, rec["reason"], `"ref"`)
+				assert.Nil(t, rec["sessionTagKeys"])
+				assert.Equal(t, 1, strings.Count(buf.String(), `"eventType":"sts.session_tag.rejected"`))
+				if s, ok := tt.ref.(string); ok {
+					assert.NotContains(t, rec["reason"], s)
+					if !tt.logClaimValues {
+						assert.NotContains(t, sink.dump(t), s)
+						assert.NotContains(t, buf.String(), s)
+					}
+				}
+			})
+		}
 	}
 }

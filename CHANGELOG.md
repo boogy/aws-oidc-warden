@@ -9,14 +9,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Security
 
 - `log_bucket_owner` pins the audit bucket owner: audit writes fail rather than land in a bucket re-created by another account.
+- **An empty or whitespace-only `session_policy` or `session_policy_file` (`""`, `" "`) on a mapping or in `role_groups[].defaults` loaded as no policy, so the role was issued unscoped.** Such a key now fails to load, as it already did on a role object; `null` or an omitted key still means no policy. Migration: remove the empty key or give it a policy.
 - **The S3 JWKS cache sent no `ExpectedBucketOwner`, so a deleted cache bucket re-created by another account could plant signing keys.** Optional `cache.s3_bucket_owner` pins every cache call; unset logs `cache.s3_owner_unpinned` (Warn).
 - **Tag-auth role lookups were cached per raw ARN with no cap, so path or case variants of one role grew memory and IAM `GetRole` calls without bound.** The caches key by partition, account and lowercase name, are capped without mass eviction, and concurrent lookups share one IAM call.
+- **A `.` in a subject, condition value or `role_pattern` name or path matches any character, so `acme/billing.api` also authorized `acme/billing-api`, with no load-time hint.** `Validate()` now logs the `pattern_unescaped_dot` warning for a pattern that is literal apart from bare dots, which fails `validate -strict`; write `\.` for a literal dot.
 - The universal-pattern gate rejects patterns that match everything through an optional prefix or suffix (`x?.*`, `a*.*`) or spell `.+` as `..*` or `.*.`, in subjects, conditions and role paths; a config using one now fails to load. Migration: make the prefix required (`x.*`, `a.*`) or list the values, and run `validate` against the config before upgrading.
 - Tag-auth denies a role carrying a key under the tag prefix that names no dimension or `claim.<name>` (`aow/Branch`, `aow/brnach`, even beside an issuer prefix `aow/b`) or under the prefix in another case (`AOW/branch`, or `aow/GL/branch` beside a nested prefix `aow/gl/`), instead of skipping that narrowing tag, and logs it as `authz.tag_auth.unknown_key`. Migration: rename or remove such tags before upgrading.
+- `alb` mode requires the ALB-signed header fields `iss`, `client` and `exp` and rejects a token missing any of them, so IdP userinfo values can no longer stand in for the issuer, audience or expiry the ALB attests.
 - **Tag-auth read IAM `GetRole` for every new role name a caller sent, so a flood of names could spend the account's IAM quota.** Uncached reads share a per-instance budget (burst 20, then 5/s); over it, the request fails 503 `role_tags_unavailable`.
 - JWKS RSA keys over 16384 bits are rejected, bounding the cost of each signature check.
+- An unverified `iss`, ALB `kid` or `signer`, a rejected role ARN, and the request path, user agent and other front-end metadata bound to request log lines are cut to 256 bytes, so a caller can no longer write kilobytes of its own text into every log line and audit `reason`.
 - **`aow/branch` matched a branch named `refs/heads/main` against the tag value `refs/heads/main`, granting a main-only role to an unprotected branch.** A short branch name starting with `refs/` now matches only through its full ref.
 - Tag-auth values OR on `+` as well as spaces (`main+release`). Migration: a tag value relying on a literal `+` (e.g. an email claim) now matches each `+`-separated piece instead of itself.
+- **A session tag whose claim value STS cannot hold (a branch `dev#1`, over 256 characters, a list, a 2^53+ number) was silently left off, so a tag-keyed `Deny` without a `Null` check stopped matching.** The request is now denied with 403 `session_tag_invalid` and logged as `sts.session_tag.rejected` (replaces `sts.session_tag.dropped`); an absent or empty claim still skips its tag. Migration: workflows on such branches or with such claim values now get a denial instead of credentials without the tag; GitHub bot actors (`dependabot[bot]`) are tagged as `dependabot:bot` instead of being denied.
 
 ### Added
 
@@ -33,8 +38,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `cross_account` is enabled by default; an empty `allowed_accounts` admits any account, and load no longer warns about it. Set `cross_account.enabled: false` to keep cross-account blocked.
 - `config_fragments` and `mappings_file` entries naming one file under different spellings (`./m.yaml`, `m.yaml` and its absolute path, `%20` and a space in an S3 key) fail to load as duplicates.
+- `mappings_max_stale` also bounds the S3 config overlay and `s3://` `config_fragments`, with the same 3x-interval default, so a revoked mapping no longer stays grantable while those reloads keep failing. Migration: deployments on an S3 overlay or S3 fragments now return `503 config_stale` once reloads have failed for longer than the bound; set `mappings_max_stale: 0` to opt out.
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
 - `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
+- `cache.ttl` is capped at `24h`, bounding how long a signing key the issuer has withdrawn keeps verifying tokens from cache, and an explicit `0` now means the documented `1h` default instead of `10m`. Migration: a config with a larger or negative `cache.ttl` now fails to load; fix it and run `validate` before upgrading.
 - Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 - A requested role ARN IAM cannot hold is refused with 400 `invalid_request` at entry, not 403 or an STS error; a config granting one warns `role_unrequestable`.
@@ -96,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Security pages: pull requests vs `main` (which trigger gets which role) and session policies (intersection semantics, inline vs S3).
 - The Deny-only session policies in `example-config.yaml` and the cross-account example allowed nothing; they now `Allow *` before the `Deny`.
 - `docs/PERFORMANCE.md` re-measured under Lambda CPU shares (1,769/512/128 MB) with full YAML load time and per-tier sizing.
+- Write access to the JWKS cache table or bucket is documented as equivalent to impersonating every issuer, with writes restricted to the warden's role and operators.
 
 ### Dependencies
 

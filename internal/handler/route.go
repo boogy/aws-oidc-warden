@@ -9,6 +9,7 @@ import (
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
 type routeKind int
@@ -103,7 +104,7 @@ func serveIdP[T any](ctx context.Context, r *RequestProcessor, kind routeKind, m
 		status, body = errorBody(ctx, ErrMethodNotAllowed, http.StatusMethodNotAllowed)
 		headers = map[string]string{"Allow": "GET, HEAD"}
 	case routeNotFound:
-		logevent.Debug(ctx, log, logevent.IdPPathNotFound, "idp path not found", slog.String("path", path))
+		logevent.Debug(ctx, log, logevent.IdPPathNotFound, "idp path not found", slog.String("path", utils.TruncateUntrusted(path)))
 		status, body = errorBody(ctx, ErrIdPPathNotFound, http.StatusNotFound)
 	case routeIdPDisabled:
 		logevent.Debug(ctx, log, logevent.IdPPathDisabled, "idp path requested while idp is disabled", slog.String("path", path))

@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -276,6 +277,86 @@ func TestMaxStaleStale(t *testing.T) {
 func TestMaxStaleStaticProviderNeverStale(t *testing.T) {
 	_, _, stale := NewStaticProvider(&Config{MappingsMaxStale: new(10 * time.Minute)}).Stale()
 	require.False(t, stale)
+}
+
+func TestMaxStaleRemoteSources(t *testing.T) {
+	tests := []struct {
+		name      string
+		overlay   bool
+		fragment  string
+		wantLimit time.Duration
+		explicit  string
+	}{
+		{name: "s3 overlay", overlay: true, wantLimit: 3 * time.Minute},
+		{name: "s3 fragment", fragment: "s3://b/f.yaml", wantLimit: 3 * time.Minute},
+		{name: "local fragment", fragment: "local", wantLimit: 0, explicit: "s3://"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := baseConfig(t)
+			c.ConfigReloadInterval = time.Minute
+			st := newFakeFragmentStore()
+			broken := false
+			var fetch FetchFunc
+			if tt.overlay {
+				c.S3ConfigBucket, c.S3ConfigPath = "b", "k.yaml"
+				fetch = func(context.Context) ([]byte, error) {
+					if broken {
+						return nil, errors.New("s3 unavailable")
+					}
+					return []byte("role_session_name: overlay\n"), nil
+				}
+			}
+			frag := tt.fragment
+			if frag == "local" {
+				frag = filepath.Join(t.TempDir(), "f.yaml")
+			}
+			setFragment := func(ok bool) {
+				switch {
+				case frag == "":
+				case !isS3URI(frag) && ok:
+					require.NoError(t, os.WriteFile(frag, []byte(okMappings), 0o600))
+				case !isS3URI(frag):
+					require.NoError(t, os.Remove(frag))
+				case ok:
+					st.set(frag, []byte(okMappings))
+				default:
+					st.delete(frag)
+				}
+			}
+			if frag != "" {
+				setFragment(true)
+				c.ConfigFragments = []string{frag}
+			}
+			require.NoError(t, c.Validate())
+
+			explicit := *c
+			explicit.MappingsMaxStale = new(10 * time.Minute)
+			if tt.explicit != "" {
+				require.ErrorContains(t, explicit.Validate(), tt.explicit)
+			} else {
+				require.NoError(t, explicit.Validate())
+			}
+
+			now := time.Now()
+			p := NewProvider(c, time.Minute, "yaml", fetch, WithFragmentFetcher(st.fetch), WithClock(func() time.Time { return now }))
+			require.NoError(t, p.Refresh(context.Background()))
+			require.Equal(t, tt.wantLimit, p.Get().effectiveMappingsMaxStale())
+
+			broken = true
+			setFragment(false)
+			now = now.Add(4 * time.Minute)
+			require.Error(t, p.Refresh(context.Background()))
+			_, _, stale := p.Stale()
+			require.Equal(t, tt.wantLimit > 0, stale)
+
+			broken = false
+			setFragment(true)
+			require.NoError(t, p.Refresh(context.Background()))
+			_, _, stale = p.Stale()
+			require.False(t, stale)
+		})
+	}
 }
 
 func TestS3BucketOwnerRequired(t *testing.T) {

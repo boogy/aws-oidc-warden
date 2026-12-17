@@ -225,7 +225,7 @@ func TestAwsConsumer_AssumeRole_WithSessionTags(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec), false)
+	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, mustBuildTags(t, testClaims.Raw, testSpec), false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 	assert.Equal(t, "AKIATEST", *creds.AccessKeyId)
@@ -291,7 +291,7 @@ func TestAwsConsumer_AssumeRole_TransitiveSessionTags(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec), true)
+	creds, err := consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, mustBuildTags(t, testClaims.Raw, testSpec), true)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 
@@ -306,7 +306,7 @@ func TestAwsConsumer_AssumeRole_TransitiveSessionTags(t *testing.T) {
 		},
 	}, nil).Once()
 
-	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, BuildSessionTags(context.Background(), testClaims.Raw, testSpec), false)
+	creds, err = consumer.AssumeRole(context.Background(), testRoleArn, testSessionName, nil, &testDuration, mustBuildTags(t, testClaims.Raw, testSpec), false)
 	assert.NoError(t, err)
 	assert.NotNil(t, creds)
 
@@ -352,138 +352,115 @@ func TestTransitiveKeys(t *testing.T) {
 	}
 }
 
+func mustBuildTags(t *testing.T, raw map[string]any, spec map[string]string) []ststypes.Tag {
+	t.Helper()
+	tags, err := BuildSessionTags(context.Background(), raw, spec, true)
+	require.NoError(t, err)
+	return tags
+}
+
+// A present claim STS cannot hold denies with no tags, never a missing, truncated or sanitized tag an ABAC policy could misread.
 func TestBuildSessionTags(t *testing.T) {
-	t.Run("valid spec produces correct tags", func(t *testing.T) {
-		raw := map[string]any{
-			"repository": "owner/repo",
-			"actor":      "testuser",
-			"ref":        "refs/heads/main",
-			"run_number": 7, // non-string claim, must be stringified
-		}
-		spec := map[string]string{
-			"repo":  "repository",
-			"actor": "actor",
-			"ref":   "ref",
-			"run":   "run_number",
-		}
-
-		tags := BuildSessionTags(context.Background(), raw, spec)
-		tagMap := make(map[string]string)
-		for _, tag := range tags {
-			tagMap[*tag.Key] = *tag.Value
-		}
-
-		assert.Equal(t, map[string]string{
-			"repo":  "owner/repo",
-			"actor": "testuser",
-			"ref":   "refs/heads/main",
-			"run":   "7",
-		}, tagMap)
-	})
-
-	t.Run("numeric claim at or above 2^53 is skipped, never rounded", func(t *testing.T) {
-		raw := map[string]any{"id": float64(9007199254740993), "neg": float64(-(1 << 53)), "ok": float64(9007199254740991)}
-		tags := BuildSessionTags(context.Background(), raw, map[string]string{"id": "id", "neg": "neg", "ok": "ok"})
-		require.Len(t, tags, 1)
-		assert.Equal(t, "ok", *tags[0].Key)
-		assert.Equal(t, "9007199254740991", *tags[0].Value)
-	})
-
-	t.Run("nil/empty rawClaims or tagSpec produces no tags", func(t *testing.T) {
-		assert.Nil(t, BuildSessionTags(context.Background(), nil, map[string]string{"repo": "repository"}))
-		assert.Nil(t, BuildSessionTags(context.Background(), map[string]any{"repository": "owner/repo"}, nil))
-	})
-
-	t.Run("missing or empty claim value is skipped, never mangled", func(t *testing.T) {
-		raw := map[string]any{
-			"repository": "owner/repo",
-			"actor":      "", // empty
-			// "ref" absent entirely
-		}
-		spec := map[string]string{
-			"repo":  "repository",
-			"actor": "actor",
-			"ref":   "ref",
-		}
-
-		tags := BuildSessionTags(context.Background(), raw, spec)
-		require.Len(t, tags, 1)
-		assert.Equal(t, "repo", *tags[0].Key)
-		assert.Equal(t, "owner/repo", *tags[0].Value)
-	})
-
-	t.Run("illegal charset value is skipped, never sanitized or truncated", func(t *testing.T) {
-		raw := map[string]any{
-			"repository": "owner/repo",
-			"actor":      "bad;actor$value", // ';' and '$' are outside the STS charset
-		}
-		spec := map[string]string{
-			"repo":  "repository",
-			"actor": "actor",
-		}
-
-		tags := BuildSessionTags(context.Background(), raw, spec)
-		tagMap := make(map[string]string)
-		for _, tag := range tags {
-			tagMap[*tag.Key] = *tag.Value
-		}
-
-		// The invalid tag must be entirely absent, not sanitized/truncated.
-		_, present := tagMap["actor"]
-		assert.False(t, present, "tag with illegal-charset value must be skipped, not mangled")
-		assert.Equal(t, "owner/repo", tagMap["repo"])
-	})
-
-	t.Run("illegal charset key is skipped", func(t *testing.T) {
-		raw := map[string]any{"claim": "value"}
-		spec := map[string]string{"bad key!": "claim"}
-
-		tags := BuildSessionTags(context.Background(), raw, spec)
-		assert.Empty(t, tags)
-	})
-
-	t.Run("key length boundary", func(t *testing.T) {
-		for _, tc := range []struct {
-			name    string
-			keyLen  int
-			wantTag bool
-		}{
-			{"at the 128 limit", 128, true},
-			{"one past the 128 limit", 129, false},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				key := strings.Repeat("k", tc.keyLen)
-				tags := BuildSessionTags(context.Background(), map[string]any{"claim": "v"}, map[string]string{key: "claim"})
-				if !tc.wantTag {
-					assert.Empty(t, tags)
-					return
-				}
-				require.Len(t, tags, 1)
-				assert.Equal(t, key, *tags[0].Key)
-			})
-		}
-	})
-
-	t.Run("over-length value is skipped", func(t *testing.T) {
-		raw := map[string]any{"claim": strings.Repeat("a", maxSessionTagValLen+1)}
-		spec := map[string]string{"tag": "claim"}
-
-		tags := BuildSessionTags(context.Background(), raw, spec)
-		assert.Empty(t, tags)
-	})
-
-	t.Run("more than 50 tags is bounded to 50", func(t *testing.T) {
-		raw := make(map[string]any, 60)
-		spec := make(map[string]string, 60)
+	sixty := func() (map[string]any, map[string]string) {
+		raw, spec := map[string]any{}, map[string]string{}
 		for i := range 60 {
 			claim := fmt.Sprintf("claim%02d", i)
 			raw[claim] = fmt.Sprintf("value%02d", i)
 			spec[fmt.Sprintf("tag%02d", i)] = claim
 		}
+		return raw, spec
+	}
+	bigRaw, bigSpec := sixty()
+	tests := []struct {
+		name    string
+		raw     map[string]any
+		spec    map[string]string
+		want    map[string]string
+		wantErr string
+	}{
+		{"valid values and an integral number", map[string]any{"repository": "owner/repo", "actor": "testuser", "ref": "refs/heads/main", "run_number": 7},
+			map[string]string{"repo": "repository", "actor": "actor", "ref": "ref", "run": "run_number"},
+			map[string]string{"repo": "owner/repo", "actor": "testuser", "ref": "refs/heads/main", "run": "7"}, ""},
+		{"largest exact number", map[string]any{"ok": float64(9007199254740991)}, map[string]string{"ok": "ok"}, map[string]string{"ok": "9007199254740991"}, ""},
+		{"absent, nil or empty claim is skipped", map[string]any{"repository": "owner/repo", "actor": "", "nilclaim": nil},
+			map[string]string{"repo": "repository", "actor": "actor", "ref": "ref", "nil": "nilclaim"}, map[string]string{"repo": "owner/repo"}, ""},
+		{"nil claims", nil, map[string]string{"repo": "repository"}, nil, ""},
+		{"nil spec", map[string]any{"repository": "owner/repo"}, nil, nil, ""},
+		{"value at the 256 limit", map[string]any{"c": strings.Repeat("a", maxSessionTagValLen)}, map[string]string{"t": "c"}, map[string]string{"t": strings.Repeat("a", maxSessionTagValLen)}, ""},
+		{"key at the 128 limit", map[string]any{"c": "v"}, map[string]string{strings.Repeat("k", 128): "c"}, map[string]string{strings.Repeat("k", 128): "v"}, ""},
+		{"hash in branch denies", map[string]any{"repository": "owner/repo", "ref": "refs/heads/dev#1"}, map[string]string{"repo": "repository", "ref": "ref"}, nil, `tag "ref" from claim "ref": invalid_value`},
+		{"bot actor denies for a generic issuer", map[string]any{"actor": "dependabot[bot]"}, map[string]string{"actor": "actor"}, nil, `tag "actor" from claim "actor": invalid_value`},
+		{"charset outside STS denies", map[string]any{"actor": "bad;actor$value"}, map[string]string{"actor": "actor"}, nil, "invalid_value"},
+		{"newline denies", map[string]any{"c": "a\n"}, map[string]string{"t": "c"}, nil, "invalid_value"},
+		{"over-length value denies", map[string]any{"c": strings.Repeat("a", maxSessionTagValLen+1)}, map[string]string{"t": "c"}, nil, "invalid_value"},
+		{"list claim denies", map[string]any{"c": []any{"a", "b"}}, map[string]string{"t": "c"}, nil, "invalid_value"},
+		{"number at 2^53 denies", map[string]any{"id": float64(9007199254740993)}, map[string]string{"id": "id"}, nil, "inexact_number"},
+		{"negative number at 2^53 denies", map[string]any{"neg": float64(-(1 << 53))}, map[string]string{"neg": "neg"}, nil, "inexact_number"},
+		{"invalid key denies", map[string]any{"c": "v"}, map[string]string{"bad key!": "c"}, nil, "invalid_key"},
+		{"key over 128 denies", map[string]any{"c": "v"}, map[string]string{strings.Repeat("k", 129): "c"}, nil, "invalid_key"},
+		{"more than 50 tags denies", bigRaw, bigSpec, nil, "limit_reached"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tags, err := BuildSessionTags(context.Background(), tt.raw, tt.spec, false)
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, ErrSessionTagUnrepresentable)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				assert.Nil(t, tags, "a denied build must not return a partial tag set")
+				return
+			}
+			require.NoError(t, err)
+			if tt.want == nil {
+				assert.Nil(t, tags)
+				return
+			}
+			got := map[string]string{}
+			for _, tag := range tags {
+				got[*tag.Key] = *tag.Value
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
 
-		tags := BuildSessionTags(context.Background(), raw, spec)
-		assert.Len(t, tags, maxSessionTags)
-	})
+// Only a GitHub actor-family claim of the exact shape X[Y] becomes X:Y; ":" is not in a GitHub login, so no real actor shares the tag.
+func TestBuildSessionTagsGitHubBotActor(t *testing.T) {
+	tests := []struct {
+		name    string
+		claim   string
+		value   string
+		want    string
+		wantErr bool
+	}{
+		{"dependabot", "actor", "dependabot[bot]", "dependabot:bot", false},
+		{"github-actions", "actor", "github-actions[bot]", "github-actions:bot", false},
+		{"triggering_actor", "triggering_actor", "renovate[bot]", "renovate:bot", false},
+		{"plain login unchanged", "actor", "octocat", "octocat", false},
+		{"rewrite at the 256 limit", "actor", strings.Repeat("a", 252) + "[bot]", strings.Repeat("a", 252) + ":bot", false},
+		{"rewrite over the 256 limit", "actor", strings.Repeat("a", 253) + "[bot]", "", true},
+		{"rewrite still fails the charset", "actor", "a#b[bot]", "", true},
+		{"non-actor claim not rewritten", "ref", "x[bot]", "", true},
+		{"text after the group", "actor", "a[b]c", "", true},
+		{"empty name", "actor", "[bot]", "", true},
+		{"empty group", "actor", "a[]", "", true},
+		{"nested", "actor", "a[[b]]", "", true},
+		{"two groups", "actor", "a[b][c]", "", true},
+		{"unbalanced open", "actor", "a[b", "", true},
+		{"unbalanced close", "actor", "a]b[c]", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tags, err := BuildSessionTags(context.Background(), map[string]any{tt.claim: tt.value}, map[string]string{"actor": tt.claim}, true)
+			if tt.wantErr {
+				require.ErrorIs(t, err, ErrSessionTagUnrepresentable)
+				assert.Nil(t, tags)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, tags, 1)
+			assert.Equal(t, tt.want, *tags[0].Value)
+		})
+	}
 }
 
 func TestAwsConsumer_GetS3Object(t *testing.T) {
@@ -1061,7 +1038,7 @@ func TestAssumeRole_TransitiveTags_SameAccount(t *testing.T) {
 		Raw: map[string]any{"repository": "acme/api", "actor": "deploy-bot", "ref": "refs/heads/main", "event_name": "push"},
 	}
 
-	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, BuildSessionTags(context.Background(), claims.Raw, defaultGitHubSessionTagsForTest), true)
+	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, mustBuildTags(t, claims.Raw, defaultGitHubSessionTagsForTest), true)
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	// All configured session tags are marked transitive, not just repo/ref/actor:
@@ -1101,7 +1078,7 @@ func TestAssumeRole_TransitiveTags_DisabledByDefault(t *testing.T) {
 		Raw: map[string]any{"repository": "acme/api", "actor": "deploy-bot", "ref": "refs/heads/main"},
 	}
 
-	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, BuildSessionTags(context.Background(), claims.Raw, defaultGitHubSessionTagsForTest), false)
+	_, err := c.AssumeRole(context.Background(), "arn:aws:iam::111111111111:role/app", "sess", nil, nil, mustBuildTags(t, claims.Raw, defaultGitHubSessionTagsForTest), false)
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	assert.Empty(t, captured.TransitiveTagKeys)
