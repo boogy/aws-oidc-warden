@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `alb` mode requires the ALB-signed header fields `iss`, `client` and `exp` and rejects a token missing any of them, so IdP userinfo values can no longer stand in for the issuer, audience or expiry the ALB attests.
 - **Tag-auth read IAM `GetRole` for every new role name a caller sent, so a flood of names could spend the account's IAM quota.** Uncached reads share a per-instance budget (burst 20, then 5/s); over it, the request fails 503 `role_tags_unavailable`.
 - JWKS RSA keys over 16384 bits are rejected, bounding the cost of each signature check.
+- An unverified `iss`, ALB `kid` or `signer`, a rejected role ARN, and the request path, user agent and other front-end metadata bound to request log lines are cut to 256 bytes, so a caller can no longer write kilobytes of its own text into every log line and audit `reason`.
 - **`aow/branch` matched a branch named `refs/heads/main` against the tag value `refs/heads/main`, granting a main-only role to an unprotected branch.** A short branch name starting with `refs/` now matches only through its full ref.
 - Tag-auth values OR on `+` as well as spaces (`main+release`). Migration: a tag value relying on a literal `+` (e.g. an email claim) now matches each `+`-separated piece instead of itself.
 

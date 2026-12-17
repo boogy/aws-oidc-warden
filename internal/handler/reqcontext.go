@@ -9,6 +9,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambdacontext"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 	"github.com/google/uuid"
 )
 
@@ -81,7 +82,14 @@ func newRequestContext(ctx context.Context, frontendID, directIP string, xffHead
 	return context.WithTimeout(ctx, DefaultTimeout)
 }
 
-// requestLogger binds adapter attrs; request identity comes from logevent's ctx handler.
-func requestLogger(attrs ...any) *slog.Logger {
-	return slog.With(attrs...)
+// requestLogger binds adapter attrs, string values bounded; request identity comes from logevent's ctx handler.
+func requestLogger(attrs ...slog.Attr) *slog.Logger {
+	args := make([]any, len(attrs))
+	for i, a := range attrs {
+		if a.Value.Kind() == slog.KindString {
+			a.Value = slog.StringValue(utils.TruncateUntrusted(a.Value.String()))
+		}
+		args[i] = a
+	}
+	return slog.With(args...)
 }

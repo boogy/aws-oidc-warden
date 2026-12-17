@@ -226,7 +226,7 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 	// Step 2: registry lookup by exact issuer match; denies before any JWKS fetch.
 	spec, ok := t.snapshotFor(cfg).registry[unverifiedIssuer]
 	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrUnknownIssuer, unverifiedIssuer)
+		return nil, fmt.Errorf("%w: %q", ErrUnknownIssuer, utils.TruncateUntrusted(unverifiedIssuer))
 	}
 
 	leeway := cfg.LeewayOrDefault()

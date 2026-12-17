@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // FormatClaimValue renders a verified claim value as the string used in audit records,
@@ -26,6 +27,21 @@ func FormatClaimValue(raw any) string {
 		return strconv.FormatFloat(f, 'f', -1, 64)
 	}
 	return fmt.Sprintf("%v", raw)
+}
+
+// MaxUntrustedValueBytes caps an unverified value quoted into an error or log attribute.
+const MaxUntrustedValueBytes = 256
+
+// TruncateUntrusted caps an unverified, caller-controlled value for error and log text; never use it on values that drive decisions.
+func TruncateUntrusted(s string) string {
+	if len(s) <= MaxUntrustedValueBytes {
+		return s
+	}
+	n := MaxUntrustedValueBytes
+	for i := 0; i < utf8.UTFMax-1 && !utf8.RuneStart(s[n]); i++ {
+		n--
+	}
+	return s[:n] + "...[truncated " + strconv.Itoa(len(s)) + " bytes]"
 }
 
 // IsInexactNumber reports whether raw is a float64 of magnitude at least 2^53.
