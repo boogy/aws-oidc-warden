@@ -595,6 +595,8 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 
 Set `cache.s3_bucket_owner` with `cache.type: s3`: the cached JWKS verifies token signatures, so a deleted cache bucket re-created by another account could serve forged keys. A malformed value fails `Validate()`.
 
+Write access to the cache table or bucket is equivalent to impersonating every configured issuer; restrict it as described in [ARCHITECTURE.md § Required IAM Permissions](ARCHITECTURE.md#required-iam-permissions).
+
 ### Hardening Knobs
 
 Top-level, apply across every configured issuer and every `jwt_validation.mode`.

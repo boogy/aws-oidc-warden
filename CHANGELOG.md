@@ -95,6 +95,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Security pages: pull requests vs `main` (which trigger gets which role) and session policies (intersection semantics, inline vs S3).
 - The Deny-only session policies in `example-config.yaml` and the cross-account example allowed nothing; they now `Allow *` before the `Deny`.
 - `docs/PERFORMANCE.md` re-measured under Lambda CPU shares (1,769/512/128 MB) with full YAML load time and per-tier sizing.
+- Write access to the JWKS cache table or bucket is documented as equivalent to impersonating every issuer, with writes restricted to the warden's role and operators.
 
 ### Dependencies
 
