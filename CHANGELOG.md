@@ -113,11 +113,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `github.com/aws/aws-sdk-go-v2/config` 1.33.23 → 1.34.1
   - `github.com/aws/aws-sdk-go-v2/credentials` 1.21.5 → 1.22.1
   - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.74.3 → 1.76.1
-  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.72.0
-  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.65.0
+  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.68.2 → 1.72.1
+  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.63.2 → 1.65.1
   - `github.com/aws/aws-sdk-go-v2/service/s3` 1.117.0 → 1.119.1
   - `github.com/aws/aws-sdk-go-v2/service/sts` 1.53.2 → 1.57.1
-  - `github.com/aws/smithy-go` 1.28.11 → 1.31.0
+  - `github.com/aws/smithy-go` 1.28.11 → 1.31.2
 - `pymdown-extensions` 13.1.2 → 14.0 (docs site build).
 
 ## [5.0.4] - 2026-11-30
