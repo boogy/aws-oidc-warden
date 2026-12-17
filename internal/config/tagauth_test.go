@@ -17,6 +17,29 @@ import (
 
 // ---------- Authorize ----------
 
+func TestTagAuthBranchShortNameNeverPassesAsFullRef(t *testing.T) {
+	ta := &TagAuth{Enabled: true, TagPrefix: "aow/"}
+	cases := []struct {
+		name, ref, tag string
+		want           bool
+	}{
+		{"short name", "refs/heads/main", "main", true},
+		{"full ref", "refs/heads/main", "refs/heads/main", true},
+		{"nested short name", "refs/heads/feature/x", "feature/x", true},
+		{"branch named refs/heads/main is not main", "refs/heads/refs/heads/main", "refs/heads/main", false},
+		{"branch named refs/tags/v1 is not the tag", "refs/heads/refs/tags/v1", "refs/tags/v1", false},
+		{"branch named refs/heads/main matches its own full ref", "refs/heads/refs/heads/main", "refs/heads/refs/heads/main", true},
+		{"tag ref never passes as a branch short name", "refs/tags/main", "main", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			claims := map[string]any{"repository": "acme/api", "ref": tc.ref}
+			tags := map[string]string{"aow/repo": "acme/api", "aow/branch": tc.tag}
+			assert.Equal(t, tc.want, ta.Authorize(tags, claims, "", ""))
+		})
+	}
+}
+
 func TestTagAuth_Authorize(t *testing.T) {
 	ta := &TagAuth{Enabled: true, TagPrefix: "aow/"}
 	claims := map[string]any{
