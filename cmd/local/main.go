@@ -78,6 +78,12 @@ func main() {
 			slog.String("component", "remote_config"), slog.String("error", err.Error()))
 		os.Exit(1)
 	}
+	replay, err := handler.ReplayGuardFor(provider.Get(), jwksCache)
+	if err != nil {
+		logevent.Error(ctx, logger, logevent.AppInitFailure, "startup failed",
+			slog.String("component", "cache"), slog.String("error", err.Error()))
+		os.Exit(1)
+	}
 	awsClient.SetConfigSource(provider.Get)
 	cache.FollowConfig(jwksCache, provider.Get)
 
@@ -91,7 +97,7 @@ func main() {
 	svc := handler.NewIdPService(provider, handler.DefaultIdPKMS, logger)
 
 	// No audit sink for the local dev server.
-	h := handler.NewAwsApiGateway(provider, awsClient, extractor, nil).WithIdP(svc).WithReplayGuard(cache.NewReplayGuard(jwksCache))
+	h := handler.NewAwsApiGateway(provider, awsClient, extractor, nil).WithIdP(svc).WithReplayGuard(replay)
 
 	var idpPaths []string
 	if svc != nil {

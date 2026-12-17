@@ -31,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `validate -sources DIR` reads every `s3://` source from `DIR/KEY`, so a config repo validates without S3 access.
 - `role_pattern` grants roles by regex on account, path and name, with an optional `allowed_accounts` list; a pattern no valid role name can match fails to load.
 - `validate -mappings PATH` validates a local copy of the split config's `mappings_file`.
-- `jti_replay_protection` (`AOW_JTI_REPLAY_PROTECTION`, off by default) spends each token's `jti` once with a conditional write to the DynamoDB cache table: a reused token answers `401 token_replayed`, a store failure `503 replay_check_unavailable`. It requires `cache.type: dynamodb`, is refused in `alb` mode, and needs no new IAM action; a client must request a fresh token per call.
+- `jti_replay_protection` (`AOW_JTI_REPLAY_PROTECTION`, off by default) spends each token's `jti` once with a conditional write to the DynamoDB cache table: a reused token answers `401 token_replayed`, a store failure `503 replay_check_unavailable`. It requires `cache.type: dynamodb` in the base config (an S3 overlay cannot change the cache backend, so cold start fails), is refused in `alb` mode, and needs no new IAM action; a client must request a fresh token per call.
 - `cross_account.denied_accounts` (`AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS`) refuses the listed accounts, even with an empty allow-list; an account in both lists fails to load.
 
 ### Changed
