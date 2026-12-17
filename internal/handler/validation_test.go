@@ -114,3 +114,19 @@ func TestEventBody(t *testing.T) {
 		})
 	}
 }
+
+// A rejected role is caller input quoted into request.rejected; it must not carry a caller-sized payload.
+func TestValidateRoleErrorBounded(t *testing.T) {
+	for _, role := range []string{
+		strings.Repeat("\x01", MaxRoleLength),
+		"arn:aws:iam::123456789012:role/" + strings.Repeat("\x01", MaxRoleLength-40),
+	} {
+		_, err := validateRole(role)
+		if !errors.Is(err, ErrInvalidRoleFormat) {
+			t.Fatalf("got %v, want ErrInvalidRoleFormat", err)
+		}
+		if n := len(err.Error()); n > 4*256+256 {
+			t.Errorf("error carries %d bytes", n)
+		}
+	}
+}

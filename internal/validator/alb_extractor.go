@@ -20,6 +20,7 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/types"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/sync/singleflight"
 )
@@ -242,7 +243,7 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 	kid, _ := unverified.Header["kid"].(string)
 	// Must precede building the key URL from kid.
 	if !isValidALBKid(kid) {
-		return nil, fmt.Errorf("ALB JWT kid contains invalid characters: %q", kid)
+		return nil, fmt.Errorf("ALB JWT kid contains invalid characters: %q", utils.TruncateUntrusted(kid))
 	}
 
 	cfg := input.configOr(a.provider)
@@ -257,7 +258,7 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 	}
 	signer, _ := unverified.Header["signer"].(string)
 	if signer != expectedSigner {
-		return nil, fmt.Errorf("ALB JWT signer mismatch: got %q, want %q", signer, expectedSigner)
+		return nil, fmt.Errorf("ALB JWT signer mismatch: got %q, want %q", utils.TruncateUntrusted(signer), expectedSigner)
 	}
 
 	ecKey, err := a.fetchPublicKey(ctx, input.AWSRegion, kid)
