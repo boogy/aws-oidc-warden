@@ -297,29 +297,31 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 }
 
 // bindALBHeader makes the ALB-signed header authoritative over the IdP userinfo payload:
-// header iss must agree with any payload iss, header client is the audience, and the earlier exp wins.
+// header iss, client and exp are required, iss must agree with any payload iss, client is the audience, and the earlier exp wins.
 func bindALBHeader(mc jwt.MapClaims, header map[string]any) error {
-	if hIss, ok := header["iss"]; ok {
-		if pIss, ok := mc["iss"]; ok && pIss != hIss {
-			return fmt.Errorf("iss mismatch: payload %v, ALB header %v", pIss, hIss)
-		}
-		mc["iss"] = hIss
+	hIss, _ := header["iss"].(string)
+	if hIss == "" {
+		return fmt.Errorf("ALB header iss is missing or not a string")
 	}
-	if client, ok := header["client"]; ok {
-		mc["aud"] = client
+	client, _ := header["client"].(string)
+	if client == "" {
+		return fmt.Errorf("ALB header client is missing or not a string")
 	}
-	if hExp, ok := header["exp"]; ok {
-		he, err := jwt.MapClaims{"exp": hExp}.GetExpirationTime()
-		if err != nil || he == nil {
-			return fmt.Errorf("invalid ALB header exp: %v", hExp)
-		}
-		pe, err := mc.GetExpirationTime()
-		if err != nil {
-			return fmt.Errorf("invalid exp claim: %w", err)
-		}
-		if pe == nil || he.Before(pe.Time) {
-			mc["exp"] = hExp
-		}
+	he, err := jwt.MapClaims{"exp": header["exp"]}.GetExpirationTime()
+	if err != nil || he == nil {
+		return fmt.Errorf("ALB header exp is missing or invalid: %v", header["exp"])
+	}
+	if pIss, ok := mc["iss"]; ok && pIss != hIss {
+		return fmt.Errorf("iss mismatch: payload %v, ALB header %v", pIss, hIss)
+	}
+	mc["iss"] = hIss
+	mc["aud"] = client
+	pe, err := mc.GetExpirationTime()
+	if err != nil {
+		return fmt.Errorf("invalid exp claim: %w", err)
+	}
+	if pe == nil || he.Before(pe.Time) {
+		mc["exp"] = header["exp"]
 	}
 	return nil
 }

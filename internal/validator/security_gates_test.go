@@ -59,6 +59,8 @@ func albGateToken(t *testing.T, method jwt.SigningMethod, key any, kid string) s
 		tok.Header["kid"] = kid
 	}
 	tok.Header["signer"] = gateALBSigner
+	mc := tok.Claims.(jwt.MapClaims)
+	tok.Header["iss"], tok.Header["client"], tok.Header["exp"] = mc["iss"], mc["aud"], mc["exp"]
 	signed, err := tok.SignedString(key)
 	if err != nil {
 		t.Fatal(err)
