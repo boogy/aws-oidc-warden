@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"regexp/syntax"
 	"slices"
@@ -559,9 +560,13 @@ func compileFolded(field, re, resource string, rc regexCache) (*matcher, error) 
 	if !foldsCase(tree) {
 		return nil, fmt.Errorf("role_pattern %s %q must not turn off case folding", field, re)
 	}
+	_, seen := rc[folded]
 	m, err := rc.anchor(folded)
 	if err != nil {
 		return nil, fmt.Errorf("role_pattern %s %q: %w", field, re, err)
+	}
+	if !seen {
+		warnUnescapedDot(re, slog.String("field", "role_pattern "+field))
 	}
 	return m, nil
 }

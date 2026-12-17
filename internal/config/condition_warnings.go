@@ -172,15 +172,14 @@ func warnConditionGroup(nodes []*Condition, path, name, where string, known map[
 }
 
 // warnUnescapedDot flags a pattern that reads as a literal but whose bare `.` matches any character.
-func warnUnescapedDot(pattern string) {
+func warnUnescapedDot(pattern string, attrs ...slog.Attr) {
 	tree, err := parsePattern(pattern)
 	if err != nil || !literalWithBareDot(tree) {
 		return
 	}
 	logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 		"pattern has an unescaped dot, which matches any character; write \\. for a literal dot",
-		slog.String("warning", "pattern_unescaped_dot"),
-		slog.String("pattern", pattern))
+		append([]slog.Attr{slog.String("warning", "pattern_unescaped_dot"), slog.String("pattern", pattern)}, attrs...)...)
 }
 
 // literalWithBareDot reports whether tree is only literal runs and at least one unquantified any-character node.

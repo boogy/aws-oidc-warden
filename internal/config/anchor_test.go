@@ -162,3 +162,37 @@ func TestUnescapedDotPatternWarnsOncePerPattern(t *testing.T) {
 	})
 	assert.Equal(t, 1, countWarningCode(t, logs, "pattern_unescaped_dot"))
 }
+
+func TestUnescapedDotRolePatternWarning(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		want    bool
+	}{
+		{`arn:aws:iam::111122223333:role/deploy.prod`, true},
+		{`arn:aws:iam::111122223333:role/ci.prod/deploy-.+`, true},
+		{`arn:aws:iam::\d{12}:role/deploy.prod`, true},
+		{`arn:aws:iam::111122223333:role/deploy\.prod-.+`, false},
+		{`arn:aws:iam::111122223333:role/ci\.prod/deploy-.+`, false},
+		{`arn:aws:iam::111122223333:role/deploy-.*`, false},
+		{`arn:aws:iam::1111222233.3:role/deploy-.+`, false},
+	} {
+		t.Run(tc.pattern, func(t *testing.T) {
+			logs := captureWarnings(t, func() {
+				_, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: '"+tc.pattern+"'\n"), false)
+				require.NoError(t, err)
+			})
+			assert.Equal(t, tc.want, hasWarningCode(t, logs, "pattern_unescaped_dot"))
+		})
+	}
+}
+
+func TestUnescapedDotRolePatternWarnsOncePerPattern(t *testing.T) {
+	doc := rsMapping("    roles:\n" +
+		"      - role_pattern: 'arn:aws:iam::111122223333:role/deploy.prod'\n" +
+		"      - role_pattern: 'arn:aws:iam::444455556666:role/deploy.prod'\n")
+	logs := captureWarnings(t, func() {
+		_, err := rsLoad(t, doc, false)
+		require.NoError(t, err)
+	})
+	assert.Equal(t, 1, countWarningCode(t, logs, "pattern_unescaped_dot"))
+}
