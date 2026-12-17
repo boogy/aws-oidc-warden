@@ -36,7 +36,7 @@ Every log line carries a base set of keys (from `internal/logevent.Setup` and th
 **Level policy:**
 
 - **Error** — server-side fault needing operator action: STS/S3/IAM failures, JWKS fetch/discovery failure, invalid cache item, audit write/marshal/buffer failure, config reload failure, startup failure.
-- **Warn** — security-relevant or degraded-but-serving: `authz.decision` deny, `request.rejected`, JWKS refetch rate-limited/prefetch failure, config warnings, STS name/duration clamps and dropped session tags, oversized S3/cache objects.
+- **Warn** — security-relevant or degraded-but-serving: `authz.decision` deny, `request.rejected`, JWKS refetch rate-limited/prefetch failure, config warnings, STS name/duration clamps, rejected session tags (request denied), oversized S3/cache objects.
 - **Info** — lifecycle and successful state changes: `authz.decision` allow, `app.start`, successful config reload/AssumeRole/client refresh.
 - **Debug** — per-step pipeline detail, cache traffic, `request.response`.
 
