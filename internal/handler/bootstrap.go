@@ -141,6 +141,7 @@ func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consu
 			slog.String("component", "cache"), slog.String("error", err.Error()))
 		return nil, err
 	}
+	provider.FreezeReplayStore(replay != nil)
 
 	// Hot-reloaded account, tag-auth and spoke-role changes reach the consumer too.
 	consumer.SetConfigSource(provider.Get)

@@ -84,6 +84,7 @@ func main() {
 			slog.String("component", "cache"), slog.String("error", err.Error()))
 		os.Exit(1)
 	}
+	provider.FreezeReplayStore(replay != nil)
 	awsClient.SetConfigSource(provider.Get)
 	cache.FollowConfig(jwksCache, provider.Get)
 
