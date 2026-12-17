@@ -29,6 +29,14 @@ func classifyError(err error, statusCode *int) (errCode, errMsg string) {
 		errCode = "issuer_keys_unavailable"
 		errMsg = "Issuer signing keys could not be fetched; try again later"
 		*statusCode = http.StatusServiceUnavailable
+	case errors.Is(err, ErrTokenReplayed):
+		errCode = "token_replayed"
+		errMsg = "Token was already used; request a fresh token"
+		*statusCode = http.StatusUnauthorized
+	case errors.Is(err, ErrReplayCheckUnavailable):
+		errCode = "replay_check_unavailable"
+		errMsg = "Token replay check unavailable; request a fresh token and try again later"
+		*statusCode = http.StatusServiceUnavailable
 	case errors.Is(err, ErrTokenValidationFailed):
 		errCode = "token_invalid"
 		errMsg = "Token validation failed"

@@ -91,7 +91,7 @@ func main() {
 	svc := handler.NewIdPService(provider, handler.DefaultIdPKMS, logger)
 
 	// No audit sink for the local dev server.
-	h := handler.NewAwsApiGateway(provider, awsClient, extractor, nil).WithIdP(svc)
+	h := handler.NewAwsApiGateway(provider, awsClient, extractor, nil).WithIdP(svc).WithReplayGuard(cache.NewReplayGuard(jwksCache))
 
 	var idpPaths []string
 	if svc != nil {

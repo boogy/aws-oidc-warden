@@ -67,6 +67,7 @@ type Bootstrap struct {
 	Logger    *slog.Logger
 	Adapter   string
 	IdP       *idp.Service
+	Replay    cache.ReplayGuard // nil unless cache.type is dynamodb
 }
 
 // NewBootstrap builds the shared handler components; adapter names the binary on every log line.
@@ -172,6 +173,7 @@ func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consu
 		Logger:    logger,
 		Adapter:   adapter,
 		IdP:       idpSvc,
+		Replay:    cache.NewReplayGuard(jwksCache),
 	}, nil
 }
 
@@ -345,23 +347,23 @@ func validateAdapterMode(bootstrap *Bootstrap, allowed ...string) {
 // NewAwsApiGatewayFromBootstrap creates a new API Gateway handler using bootstrap
 func NewAwsApiGatewayFromBootstrap(bootstrap *Bootstrap) *AwsApiGateway {
 	validateAdapterMode(bootstrap, "self")
-	return NewAwsApiGateway(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP)
+	return NewAwsApiGateway(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP).WithReplayGuard(bootstrap.Replay)
 }
 
 // NewAwsLambdaUrlFromBootstrap creates a new Lambda URL handler using bootstrap
 func NewAwsLambdaUrlFromBootstrap(bootstrap *Bootstrap) *AwsLambdaUrl {
 	validateAdapterMode(bootstrap, "self")
-	return NewAwsLambdaUrl(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP)
+	return NewAwsLambdaUrl(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP).WithReplayGuard(bootstrap.Replay)
 }
 
 // NewAwsApplicationLoadBalancerFromBootstrap creates a new ALB handler using bootstrap
 func NewAwsApplicationLoadBalancerFromBootstrap(bootstrap *Bootstrap) *AwsApplicationLoadBalancer {
 	validateAdapterMode(bootstrap, "alb", "self")
-	return NewAwsApplicationLoadBalancer(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP)
+	return NewAwsApplicationLoadBalancer(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP).WithReplayGuard(bootstrap.Replay)
 }
 
 // NewAwsApiGatewayV2FromBootstrap creates a new HTTP API v2 handler using bootstrap
 func NewAwsApiGatewayV2FromBootstrap(bootstrap *Bootstrap) *AwsApiGatewayV2 {
 	validateAdapterMode(bootstrap, "apigw")
-	return NewAwsApiGatewayV2(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP)
+	return NewAwsApiGatewayV2(bootstrap.Provider, bootstrap.Consumer, bootstrap.Extractor, bootstrap.S3Logger).WithIdP(bootstrap.IdP).WithReplayGuard(bootstrap.Replay)
 }

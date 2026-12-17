@@ -45,6 +45,9 @@ var (
 	ErrRoleTagsUnavailable   = errors.New("role tags could not be read for tag-auth")
 	ErrIssuerKeysUnavailable = errors.New("issuer signing keys could not be fetched")
 
+	ErrTokenReplayed          = errors.New("token was already used to obtain credentials")
+	ErrReplayCheckUnavailable = errors.New("token replay check could not be performed")
+
 	ErrIdPNotPermitted          = errors.New("IdP token not permitted for this role")
 	ErrIdPUnavailable           = errors.New("IdP token signing temporarily unavailable")
 	ErrMethodNotAllowed         = errors.New("method not allowed")

@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/boogy/aws-oidc-warden/internal/aws"
+	"github.com/boogy/aws-oidc-warden/internal/cache"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/idp"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
@@ -136,6 +137,12 @@ func (h *AwsApplicationLoadBalancer) newResponseWithHeaders(statusCode int, body
 // WithIdP enables the IdP routes and returns the handler.
 func (h *AwsApplicationLoadBalancer) WithIdP(s *idp.Service) *AwsApplicationLoadBalancer {
 	h.processor.WithIdP(s)
+	return h
+}
+
+// WithReplayGuard sets the jti replay store and returns the handler.
+func (h *AwsApplicationLoadBalancer) WithReplayGuard(g cache.ReplayGuard) *AwsApplicationLoadBalancer {
+	h.processor.WithReplayGuard(g)
 	return h
 }
 

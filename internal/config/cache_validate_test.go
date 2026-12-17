@@ -46,3 +46,35 @@ func TestCacheBlockValidation(t *testing.T) {
 		})
 	}
 }
+
+// jti_replay_protection loads only where a jti can be consumed atomically and the mode carries one.
+func TestJTIReplayProtectionValidation(t *testing.T) {
+	const ddb = "cache:\n  type: dynamodb\n  dynamodb_table: jwks\n"
+	const alb = "jwt_validation:\n  mode: alb\n  alb_expected_signer: arn:aws:elasticloadbalancing:us-east-1:111122223333:loadbalancer/app/a/b\n"
+	tests := []struct {
+		name, body, env, wantErr string
+	}{
+		{"off with memory", "cache:\n  type: memory\n", "", ""},
+		{"on with dynamodb", "jti_replay_protection: true\n" + ddb, "", ""},
+		{"on with dynamodb in apigw mode", "jti_replay_protection: true\n" + ddb + "jwt_validation:\n  mode: apigw\n", "", ""},
+		{"on with memory", "jti_replay_protection: true\ncache:\n  type: memory\n", "", "requires cache.type dynamodb"},
+		{"on with default cache", "jti_replay_protection: true\n", "", "requires cache.type dynamodb"},
+		{"on with s3", "jti_replay_protection: true\ncache:\n  type: s3\n  s3_bucket: b\n  s3_prefix: jwks/\n", "", "requires cache.type dynamodb"},
+		{"on via env with memory", "cache:\n  type: memory\n", "true", "requires cache.type dynamodb"},
+		{"on with dynamodb in alb mode", "jti_replay_protection: true\n" + ddb + alb, "", "not supported in jwt_validation.mode alb"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.env != "" {
+				t.Setenv("AOW_JTI_REPLAY_PROTECTION", tt.env)
+			}
+			err := loadFile(t, unknownKeyIssuers+tt.body)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
