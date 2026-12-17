@@ -40,7 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A DynamoDB or S3 JWKS cache item expiring later than the live `cache.ttl` (overlay and hot reload included) allows is a miss, so lowering the TTL takes effect at once instead of serving keys until the old expiry.
+- A JWKS cache item, in memory or in DynamoDB/S3, expiring later than the live `cache.ttl` (overlay and hot reload included) allows is a miss, so lowering the TTL takes effect at once instead of serving keys until the old expiry.
 - An inline `session_policy` that is not a JSON object is a load error, so a bad reload keeps the previous config instead of failing every request through that mapping.
 - A request deadline spent waiting on a slow issuer's JWKS returns 503 `issuer_keys_unavailable` instead of 401 `token_invalid`.
 - Setting only one of `s3_config_bucket` / `s3_config_path` is a load error instead of silently skipping the S3 overlay.

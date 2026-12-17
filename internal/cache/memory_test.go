@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/types"
 )
 
@@ -204,5 +205,36 @@ func TestMemoryCacheDebugEventsOnlyWhenDebugEnabled(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLocalTierHonorsLiveTTL(t *testing.T) {
+	tests := []struct {
+		name    string
+		liveTTL time.Duration
+		want    bool
+	}{
+		{"no live source keeps write-time expiry", 0, true},
+		{"live ttl raised", 20 * time.Minute, true},
+		{"live ttl lowered", time.Minute, false},
+	}
+	backends := map[string]func() Cache{
+		"memory":   func() Cache { return NewMemoryCache() },
+		"dynamodb": func() Cache { return newTestDynamoDBCache(&mockDynamoDB{}) },
+	}
+	for backend, newCache := range backends {
+		for _, tt := range tests {
+			t.Run(backend+"/"+tt.name, func(t *testing.T) {
+				c := newCache()
+				c.Set(context.Background(), "key1", testJWKS("kid1"), 10*time.Minute)
+				if tt.liveTTL > 0 {
+					live := &config.Config{Cache: &config.Cache{TTL: tt.liveTTL}}
+					FollowConfig(c, func() *config.Config { return live })
+				}
+				if _, found := c.Get(context.Background(), "key1"); found != tt.want {
+					t.Fatalf("found = %v, want %v", found, tt.want)
+				}
+			})
+		}
 	}
 }
