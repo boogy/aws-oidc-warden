@@ -17,7 +17,7 @@ type Cache interface {
 - `dynamodb` (`NewDynamoDBCache`) — persistent, shared, TTL-based cleanup. Production.
 - `s3` (`NewS3Cache`) — large/cold objects; `s3_cleanup: true` deletes expired objects discovered on read; `s3_bucket_owner` is sent as `ExpectedBucketOwner` on every call (unset warns at startup).
 
-All backends honor `cache.ttl` and `cache.max_local_size`; a remote item expiring past now+TTL+skew is a miss (`beyondTTL`), with TTL read live from the config provider (`FollowConfig`), never the cold-start value. The DynamoDB and S3 backends layer a local LRU tier over the persistent store; persistent writes are synchronous (Lambda freezes the environment on handler return, so background writes would be lost).
+All backends honor `cache.ttl` and `cache.max_local_size`; a local or remote item expiring past now+TTL+skew is a miss (`beyondTTL`), with TTL read live from the config provider (`FollowConfig`), never the cold-start value. The DynamoDB and S3 backends layer a local LRU tier over the persistent store; persistent writes are synchronous (Lambda freezes the environment on handler return, so background writes would be lost).
 
 ## Gotchas
 

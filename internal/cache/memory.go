@@ -73,3 +73,5 @@ func (c *memoryCache) Set(ctx context.Context, key string, value *types.JWKS, tt
 			cacheAttrs(backendMemory, key, slog.Int64("ttlMs", ttl.Milliseconds()))...)
 	}
 }
+
+func (c *memoryCache) localTier() *localCache { return c.local }

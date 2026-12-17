@@ -43,7 +43,7 @@ type localCache struct {
 // remoteExpirySkew absorbs clock drift between containers sharing a remote tier.
 const remoteExpirySkew = time.Minute
 
-// beyondTTL reports whether a remote item expires later than this cache's TTL allows.
+// beyondTTL reports whether an item expires later than the current TTL allows.
 func (c *localCache) beyondTTL(expiration time.Time) bool {
 	ttl := c.defaultTTL
 	if c.liveTTL != nil {
@@ -63,7 +63,7 @@ func newLocalCache(maxSize int, defaultTTL time.Duration, backend string) *local
 	}
 }
 
-// get returns the live value for key, dropping it first if it has expired.
+// get returns the live value for key, dropping it first if it has expired or outlives a lowered TTL.
 func (c *localCache) get(key string) (*types.JWKS, localLookup) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -74,7 +74,7 @@ func (c *localCache) get(key string) (*types.JWKS, localLookup) {
 	}
 
 	now := time.Now()
-	if now.After(entry.expiration) {
+	if now.After(entry.expiration) || (c.liveTTL != nil && c.beyondTTL(entry.expiration)) {
 		delete(c.entries, key)
 		return nil, localExpired
 	}
