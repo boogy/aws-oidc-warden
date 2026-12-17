@@ -251,6 +251,7 @@ Validation failures propagate as sentinel errors mapped to HTTP status by the fr
 | Role not permitted / account not allowed                                                                                 | `ErrRoleNotPermitted`         | 403  | `permission_denied`           |
 | Session policy read error                                                                                                | `ErrSessionPolicyAccess`      | 500  | `policy_error`                |
 | AssumeRole refused by AWS (`AccessDenied`)                                                                               | `ErrAssumeRoleDenied`         | 403  | `assume_role_denied`          |
+| A present claim mapped to a session tag holds a value STS cannot accept (charset, length, list, 2^53+ number)            | `ErrSessionTagInvalid`        | 403  | `session_tag_invalid`         |
 | AssumeRole failed for any other reason                                                                                   | `ErrAssumeRoleFailed`         | 500  | `assume_role_failed`          |
 | Required audit write failed (`audit_required=true`)                                                                      | `ErrAuditWriteFailed`         | 500  | `audit_write_failed`          |
 | Role mappings older than `mappings_max_stale` (retryable)                                                                | `ErrConfigStale`              | 503  | `config_stale`                |

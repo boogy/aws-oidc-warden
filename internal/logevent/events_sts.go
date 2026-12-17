@@ -17,9 +17,10 @@ var STSSessionNameTruncated = newEvent("sts.session_name.truncated")
 // clamped; attr clampReason explains why (Warn).
 var STSDurationClamped = newEvent("sts.duration.clamped")
 
-// STSSessionTagDropped is emitted when a session tag is dropped; attr
-// dropReason: invalid_key, invalid_value, inexact_number, limit_reached (Warn).
-var STSSessionTagDropped = newEvent("sts.session_tag.dropped")
+// STSSessionTagRejected is emitted when a present claim cannot become its
+// session tag and the request is denied; attr rejectReason: invalid_key,
+// invalid_value, inexact_number, limit_reached (Warn).
+var STSSessionTagRejected = newEvent("sts.session_tag.rejected")
 
 // STSExternalIDSuspicious is emitted when a supplied external ID looks
 // suspicious (Warn).

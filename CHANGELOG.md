@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An unverified `iss`, ALB `kid` or `signer`, a rejected role ARN, and the request path, user agent and other front-end metadata bound to request log lines are cut to 256 bytes, so a caller can no longer write kilobytes of its own text into every log line and audit `reason`.
 - **`aow/branch` matched a branch named `refs/heads/main` against the tag value `refs/heads/main`, granting a main-only role to an unprotected branch.** A short branch name starting with `refs/` now matches only through its full ref.
 - Tag-auth values OR on `+` as well as spaces (`main+release`). Migration: a tag value relying on a literal `+` (e.g. an email claim) now matches each `+`-separated piece instead of itself.
+- **A session tag whose claim value STS cannot hold (a branch `dev#1`, over 256 characters, a list, a 2^53+ number) was silently left off, so a tag-keyed `Deny` without a `Null` check stopped matching.** The request is now denied with 403 `session_tag_invalid` and logged as `sts.session_tag.rejected` (replaces `sts.session_tag.dropped`); an absent or empty claim still skips its tag. Migration: workflows on such branches or with such claim values now get a denial instead of credentials without the tag; GitHub bot actors (`dependabot[bot]`) are tagged as `dependabot:bot` instead of being denied.
 
 ### Added
 

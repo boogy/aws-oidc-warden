@@ -58,6 +58,7 @@ var (
 	ErrIdPSubjectInvalid        = errors.New("IdP subject could not be derived for this request")
 	ErrIdPExchangeDenied        = errors.New("aws refused the web identity exchange")
 	ErrIdPExchangeUnavailable   = errors.New("aws could not reach the idp or the minted token expired")
+	ErrSessionTagInvalid        = errors.New("a session tag claim value cannot be represented in STS")
 )
 
 var (

@@ -198,7 +198,7 @@ func TestSessionTagsOnlyFromIssuerSpec(t *testing.T) {
 	}}
 	spec := map[string]string{"repo": "repository"}
 
-	if _, err := c.AssumeRole(context.Background(), "arn:aws:iam::"+hubAcct+":role/T", "aow", nil, nil, BuildSessionTags(context.Background(), claims.Raw, spec), false); err != nil {
+	if _, err := c.AssumeRole(context.Background(), "arn:aws:iam::"+hubAcct+":role/T", "aow", nil, nil, mustBuildTags(t, claims.Raw, spec), false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.lastAssume.Tags) != 1 {
@@ -207,57 +207,11 @@ func TestSessionTagsOnlyFromIssuerSpec(t *testing.T) {
 	if *f.lastAssume.Tags[0].Key != "repo" || *f.lastAssume.Tags[0].Value != "myorg/repo" {
 		t.Fatalf("wrong tag: %s=%s", *f.lastAssume.Tags[0].Key, *f.lastAssume.Tags[0].Value)
 	}
-	if _, err := c.AssumeRole(context.Background(), "arn:aws:iam::"+hubAcct+":role/T", "aow", nil, nil, BuildSessionTags(context.Background(), claims.Raw, nil), false); err != nil {
+	if _, err := c.AssumeRole(context.Background(), "arn:aws:iam::"+hubAcct+":role/T", "aow", nil, nil, mustBuildTags(t, claims.Raw, nil), false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.lastAssume.Tags) != 0 {
 		t.Errorf("TAG INJECTION: tags attached with no issuer spec: %v", f.lastAssume.Tags)
-	}
-}
-
-// Bad tag values must be dropped, never truncated/rewritten, or ABAC could trust a mutated value.
-func TestBadSessionTagValuesSkipped(t *testing.T) {
-	long := strings.Repeat("a", 257)
-	raw := map[string]any{
-		"good":     "myorg/repo",
-		"badchar":  "value\nwith*bad#chars",
-		"toolong":  long,
-		"empty":    "",
-		"nilclaim": nil,
-		"numeric":  42,
-	}
-	spec := map[string]string{
-		"Good": "good", "BadChar": "badchar", "TooLong": "toolong",
-		"Empty": "empty", "NilClaim": "nilclaim", "Numeric": "numeric",
-	}
-	tags := BuildSessionTags(context.Background(), raw, spec)
-	got := map[string]string{}
-	for _, tg := range tags {
-		got[*tg.Key] = *tg.Value
-	}
-	if got["Good"] != "myorg/repo" {
-		t.Errorf("valid tag dropped: %v", got)
-	}
-	if got["Numeric"] != "42" {
-		t.Errorf("numeric claim should stringify: %v", got)
-	}
-	for _, k := range []string{"BadChar", "TooLong", "Empty", "NilClaim"} {
-		if v, ok := got[k]; ok {
-			t.Errorf("SANITIZATION BUG: tag %q should have been skipped, got %q (len %d)", k, v, len(v))
-		}
-	}
-	if tt := BuildSessionTags(context.Background(), map[string]any{"c": "v"}, map[string]string{"bad\nkey": "c"}); len(tt) != 0 {
-		t.Errorf("invalid tag key not skipped: %v", tt)
-	}
-	bigRaw := map[string]any{}
-	bigSpec := map[string]string{}
-	for i := range 60 {
-		k := string(rune('a'+i%26)) + string(rune('a'+i/26))
-		bigRaw[k] = "v"
-		bigSpec["T"+k] = k
-	}
-	if n := len(BuildSessionTags(context.Background(), bigRaw, bigSpec)); n > 50 {
-		t.Errorf("STS 50-tag cap exceeded: %d", n)
 	}
 }
 
@@ -267,7 +221,7 @@ func TestTransitiveTagsOptIn(t *testing.T) {
 	role := "arn:aws:iam::" + hubAcct + ":role/T"
 
 	c, f := vconsumer(t, vbaseCfg())
-	if _, err := c.AssumeRole(context.Background(), role, "aow", nil, nil, BuildSessionTags(context.Background(), claims.Raw, spec), false); err != nil {
+	if _, err := c.AssumeRole(context.Background(), role, "aow", nil, nil, mustBuildTags(t, claims.Raw, spec), false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.lastAssume.TransitiveTagKeys) != 0 {
@@ -275,7 +229,7 @@ func TestTransitiveTagsOptIn(t *testing.T) {
 	}
 
 	c2, f2 := vconsumer(t, vbaseCfg())
-	if _, err := c2.AssumeRole(context.Background(), role, "aow", nil, nil, BuildSessionTags(context.Background(), claims.Raw, spec), true); err != nil {
+	if _, err := c2.AssumeRole(context.Background(), role, "aow", nil, nil, mustBuildTags(t, claims.Raw, spec), true); err != nil {
 		t.Fatal(err)
 	}
 	if len(f2.lastAssume.TransitiveTagKeys) != 1 || f2.lastAssume.TransitiveTagKeys[0] != "repo" {

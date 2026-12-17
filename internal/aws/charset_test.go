@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -65,6 +66,86 @@ func BenchmarkBuildSessionTags(b *testing.B) {
 	ctx := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {
-		BuildSessionTags(ctx, raw, spec)
+		_, _ = BuildSessionTags(ctx, raw, spec, true)
 	}
+}
+
+// A present, non-empty claim yields its exact value as a valid tag or an error; never a silently missing or altered tag.
+func FuzzBuildSessionTags(f *testing.F) {
+	for _, s := range []string{"refs/heads/main", "refs/heads/dev#1", "", "a\n", "é", strings.Repeat("a", 257)} {
+		f.Add(s, "ref", 0.0, false)
+	}
+	f.Add("x", "bad key!", 9007199254740992.0, true)
+	f.Fuzz(func(t *testing.T, value, key string, num float64, useNum bool) {
+		if key == "repo" {
+			t.Skip()
+		}
+		var raw any = value
+		if useNum {
+			raw = num
+		}
+		spec := map[string]string{key: "c", "repo": "repository"}
+		tags, err := BuildSessionTags(context.Background(), map[string]any{"c": raw, "repository": "org/repo"}, spec, false)
+		if err != nil {
+			if !errors.Is(err, ErrSessionTagUnrepresentable) || tags != nil {
+				t.Fatalf("error %v must wrap the sentinel with no tags, got %v", err, tags)
+			}
+			return
+		}
+		got := map[string]string{}
+		for _, tag := range tags {
+			got[*tag.Key] = *tag.Value
+			if len(*tag.Value) > maxSessionTagValLen || !refTagCharset.MatchString(*tag.Value) {
+				t.Fatalf("invalid tag value %q", *tag.Value)
+			}
+		}
+		if want := utils.FormatClaimValue(raw); want != "" {
+			if v, ok := got[key]; !ok || v != want {
+				t.Fatalf("tag %q = %q, %v; want exact %q", key, v, ok, want)
+			}
+		} else if _, ok := got[key]; ok {
+			t.Fatalf("empty claim produced tag %q", key)
+		}
+	})
+}
+
+var (
+	botActorShape = regexp.MustCompile(`^([^\[\]]+)\[([^\[\]]+)\]$`)
+	githubActor   = regexp.MustCompile(`^[A-Za-z0-9-]+(\[[A-Za-z0-9-]+\])?$`)
+)
+
+// A GitHub actor tag is the exact value, the X[Y] -> X:Y rewrite, or an error; two distinct GitHub-legal actors never share a tag.
+func FuzzGitHubActorSessionTag(f *testing.F) {
+	f.Add("dependabot[bot]", "dependabot")
+	f.Add("github-actions[bot]", "octocat")
+	f.Add("a[b]c", "[bot]")
+	f.Add("a[[b]]", "a:b")
+	f.Fuzz(func(t *testing.T, v1, v2 string) {
+		tag := func(v string) (string, bool) {
+			tags, err := BuildSessionTags(context.Background(), map[string]any{"actor": v}, map[string]string{"actor": "actor"}, true)
+			if err != nil {
+				if !errors.Is(err, ErrSessionTagUnrepresentable) || tags != nil {
+					t.Fatalf("error %v must wrap the sentinel with no tags, got %v", err, tags)
+				}
+				return "", false
+			}
+			if v == "" {
+				return "", false
+			}
+			if len(tags) != 1 {
+				t.Fatalf("value %q: want one tag, got %v", v, tags)
+			}
+			got := *tags[0].Value
+			m := botActorShape.FindStringSubmatch(v)
+			if got != v && (m == nil || got != m[1]+":"+m[2]) {
+				t.Fatalf("value %q tagged %q: neither exact nor the X[Y] rewrite", v, got)
+			}
+			return got, true
+		}
+		t1, ok1 := tag(v1)
+		t2, ok2 := tag(v2)
+		if ok1 && ok2 && v1 != v2 && t1 == t2 && githubActor.MatchString(v1) && githubActor.MatchString(v2) {
+			t.Fatalf("GitHub actors %q and %q share tag %q", v1, v2, t1)
+		}
+	})
 }
