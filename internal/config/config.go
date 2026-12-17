@@ -905,6 +905,9 @@ func (k *Cache) Validate() error {
 	if k.S3BucketOwner != "" && !accountIDPattern.MatchString(k.S3BucketOwner) {
 		return errors.New("cache.s3_bucket_owner must be exactly 12 digits")
 	}
+	if k.TTL < 0 {
+		return fmt.Errorf("cache.ttl must not be negative (got %s)", k.TTL)
+	}
 	if k.TTL > maxCacheTTL {
 		return fmt.Errorf("cache.ttl must not exceed 24h (got %s)", k.TTL)
 	}
