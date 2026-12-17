@@ -8,11 +8,11 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.34.1
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.1
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.1
-	github.com/aws/aws-sdk-go-v2/service/iam v1.72.0
-	github.com/aws/aws-sdk-go-v2/service/kms v1.65.0
+	github.com/aws/aws-sdk-go-v2/service/iam v1.72.1
+	github.com/aws/aws-sdk-go-v2/service/kms v1.65.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.1
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1
-	github.com/aws/smithy-go v1.31.0
+	github.com/aws/smithy-go v1.31.2
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
