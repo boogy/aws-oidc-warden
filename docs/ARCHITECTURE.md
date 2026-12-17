@@ -528,6 +528,8 @@ The Lambda execution role requires the following IAM permissions:
 
 > Drop the statements for features you don't enable. The audit bucket (`log_bucket`) needs **both** `s3:PutObject` and `s3:PutObjectTagging` — every record is written with object tags, and with `audit_required` on a missing grant fails every allowed request with `500 audit_write_failed`. Set `log_bucket_owner` so audit records are never written to a re-registered bucket in another account. `s3:DeleteObject` on the cache bucket is only used with `cache.s3_cleanup`. Add `kms:GenerateDataKey`/`kms:Decrypt` if a bucket uses SSE-KMS.
 
+> The JWKS cache table and bucket are a trust boundary. In `self` mode the warden verifies signatures with the keys it reads there, checking only size, expiry, `cache.ttl` and key count, with no integrity check. Write access to the store (`dynamodb:PutItem`/`UpdateItem`/`BatchWriteItem` on the table, `s3:PutObject` on the cache prefix) therefore lets a principal forge tokens for every configured issuer. Grant those writes only to the warden's execution role and its operators, and never share the table or bucket with other workloads.
+
 > `iam:GetRole` is only needed when `tag_auth` is enabled (role-tag reads via `GetRoleTags`; performed with spoke credentials only when the role is cross-account — the target `AssumeRole` itself is always direct with the hub's own credentials).
 
 ## References
