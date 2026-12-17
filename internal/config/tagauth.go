@@ -70,10 +70,12 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 		return false
 	}
 
-	// branch: match against the full ref or the short branch name.
 	if v, ok := get("branch"); ok {
 		ref := claim("ref")
-		if !valueInList(ref, v) && !valueInList(utils.ExtractBranchFromRef(ref), v) {
+		short := utils.ExtractBranchFromRef(ref)
+		// A short name shaped like a full ref (branch "refs/heads/main") must not pass a full-ref tag value.
+		shortOK := short != ref && !strings.HasPrefix(short, "refs/") && valueInList(short, v)
+		if !valueInList(ref, v) && !shortOK {
 			return false
 		}
 	}
