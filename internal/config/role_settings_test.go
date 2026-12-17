@@ -265,6 +265,10 @@ func TestRoleSettingLoadErrors(t *testing.T) {
       - role: "` + rsApply + `"
         session_policy: '[]'
 `, false, "session_policy is not a valid JSON object"},
+		{"null session_policy", `    roles:
+      - role: "` + rsApply + `"
+        session_policy: 'null'
+`, false, "session_policy is not a valid JSON object"},
 		{"malformed entry session_policy", `    session_policy: 'not json'
     roles:
       - "` + rsApply + `"
