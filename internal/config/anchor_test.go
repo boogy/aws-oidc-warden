@@ -118,3 +118,81 @@ func TestSpecificPatternsStillAccepted(t *testing.T) {
 		})
 	}
 }
+
+func TestUnescapedDotPatternWarning(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		want    bool
+	}{
+		{`acme/billing.api`, true},
+		{`refs/heads/release/1.2`, true},
+		{`(?i)acme/billing.api`, true},
+		{`acme/billing\.api`, false},
+		{`acme/.*`, false},
+		{`acme/api-.+`, false},
+		{`v1\.[0-9]+`, false},
+		{`acme/billing-api`, false},
+		{`acme/(billing|ledger).api`, false},
+		{`acme/billing.?api`, false},
+		{`.`, false},
+	} {
+		t.Run(tc.pattern, func(t *testing.T) {
+			for name, doc := range map[string]string{
+				"subject":   "role_mappings:\n  - subject: '" + tc.pattern + "'\n    roles: [\"" + rsAudit + "\"]\n",
+				"condition": rsMapping("    conditions:\n      ref: '" + tc.pattern + "'\n    roles: [\"" + rsAudit + "\"]\n"),
+			} {
+				logs := captureWarnings(t, func() {
+					_, err := rsLoad(t, doc, false)
+					require.NoError(t, err)
+				})
+				assert.Equal(t, tc.want, hasWarningCode(t, logs, "pattern_unescaped_dot"), name)
+			}
+		})
+	}
+}
+
+func TestUnescapedDotPatternWarnsOncePerPattern(t *testing.T) {
+	const p = `acme/billing.api`
+	doc := "role_mappings:\n" +
+		"  - subject: ['" + p + "', 'acme/other']\n    conditions:\n      ref: '" + p + "'\n    roles: [\"" + rsAudit + "\"]\n" +
+		"  - subject: '" + p + "'\n    roles: [\"" + rsPlan + "\"]\n"
+	logs := captureWarnings(t, func() {
+		_, err := rsLoad(t, doc, false)
+		require.NoError(t, err)
+	})
+	assert.Equal(t, 1, countWarningCode(t, logs, "pattern_unescaped_dot"))
+}
+
+func TestUnescapedDotRolePatternWarning(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		want    bool
+	}{
+		{`arn:aws:iam::111122223333:role/deploy.prod`, true},
+		{`arn:aws:iam::111122223333:role/ci.prod/deploy-.+`, true},
+		{`arn:aws:iam::\d{12}:role/deploy.prod`, true},
+		{`arn:aws:iam::111122223333:role/deploy\.prod-.+`, false},
+		{`arn:aws:iam::111122223333:role/ci\.prod/deploy-.+`, false},
+		{`arn:aws:iam::111122223333:role/deploy-.*`, false},
+		{`arn:aws:iam::1111222233.3:role/deploy-.+`, false},
+	} {
+		t.Run(tc.pattern, func(t *testing.T) {
+			logs := captureWarnings(t, func() {
+				_, err := rsLoad(t, rsMapping("    roles:\n      - role_pattern: '"+tc.pattern+"'\n"), false)
+				require.NoError(t, err)
+			})
+			assert.Equal(t, tc.want, hasWarningCode(t, logs, "pattern_unescaped_dot"))
+		})
+	}
+}
+
+func TestUnescapedDotRolePatternWarnsOncePerPattern(t *testing.T) {
+	doc := rsMapping("    roles:\n" +
+		"      - role_pattern: 'arn:aws:iam::111122223333:role/deploy.prod'\n" +
+		"      - role_pattern: 'arn:aws:iam::444455556666:role/deploy.prod'\n")
+	logs := captureWarnings(t, func() {
+		_, err := rsLoad(t, doc, false)
+		require.NoError(t, err)
+	})
+	assert.Equal(t, 1, countWarningCode(t, logs, "pattern_unescaped_dot"))
+}

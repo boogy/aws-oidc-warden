@@ -194,7 +194,7 @@ conditions:
 
 - **Patterns within one claim are OR-ed; separate claims are AND-ed.** So the block above reads: this repository, AND one of those two actors, AND a release tag, AND …
 - **Any claim the token carries can be used**, whether or not this project models it — nothing about the key list is GitHub-specific. Use the claim name your provider mints (`project_path`, `groups`, `sub`, `oid`, …).
-- Values are auto-anchored (`^(?:pattern)$`), so a literal string behaves like `==`.
+- Values are auto-anchored (`^(?:pattern)$`), so a string with no regex metacharacters behaves like `==`. A `.` is a metacharacter that matches any character: `acme/billing.api` also matches `acme/billing-api`, so write `acme/billing\.api` for a literal dot. A `subject` or condition value that is literal apart from bare dots logs the `pattern_unescaped_dot` warning, which fails `validate -strict`.
 - A claim whose value is itself a list matches when any element matches (see "List-valued claims" below).
 
 Three keys that predated this were spelled differently from the claim they checked. **v3 removes them** — write the claim name instead:
@@ -481,6 +481,7 @@ Grammar: `arn:<partition>:iam::<account-regex>:role/[<path-regex>/]<name-regex>`
 - The account is a 12-digit ID or a regex with no `:` or `/` (outside `(?:`).
 - The name is the text after the last `/`.
 - Name and path match case-insensitively. AWS documents role names as unique per account and not distinguished by case.
+- A `.` in the name or path matches any character, since IAM allows `.` in both: write `deploy\.prod` for a literal dot. A name or path that is literal apart from bare dots logs the `pattern_unescaped_dot` warning.
 - A pattern without a path matches only a request without one. With a path, the request path must match too. To match any path, the root path included, use a class that can match nothing, such as `role/[^ ]*/deploy-.+`; `.*` and `.+` fail to load, and `[^ ]+` skips roles without a path.
 
 A request is checked in this order: the global [`cross_account`](#cross-account-settings) deny- and allow-lists, then the pattern's `allowed_accounts` when set, then the account, path and name regexes. Without `allowed_accounts` the account regex alone decides.
