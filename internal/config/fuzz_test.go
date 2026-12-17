@@ -56,14 +56,24 @@ func FuzzLiteralEdgeComesFromLiterals(f *testing.F) {
 		}
 		lits := map[rune]bool{}
 		var walk func(*syntax.Regexp)
+		addFolds := func(c rune) {
+			for fc := unicode.SimpleFold(c); ; fc = unicode.SimpleFold(fc) {
+				lits[fc] = true
+				if fc == c {
+					break
+				}
+			}
+		}
 		walk = func(r *syntax.Regexp) {
-			if r.Op == syntax.OpLiteral {
+			switch r.Op {
+			case syntax.OpLiteral:
 				for _, c := range r.Rune {
-					for fc := unicode.SimpleFold(c); ; fc = unicode.SimpleFold(fc) {
-						lits[fc] = true
-						if fc == c {
-							break
-						}
+					addFolds(c)
+				}
+			case syntax.OpCharClass:
+				for i := 0; i+1 < len(r.Rune); i += 2 {
+					for c := r.Rune[i]; c <= r.Rune[i+1] && c <= 0xE001; c++ {
+						addFolds(c)
 					}
 				}
 			}
@@ -72,12 +82,15 @@ func FuzzLiteralEdgeComesFromLiterals(f *testing.F) {
 			}
 		}
 		walk(tree)
-		sentinel := rune(0x01)
+		sentinel := rune(-1)
 		for _, c := range []rune{0x01, 0x02, 0xE000, 0xE001} {
 			if !lits[c] {
 				sentinel = c
 				break
 			}
+		}
+		if sentinel < 0 {
+			return
 		}
 		rs := []rune(s)
 		for _, suffix := range []bool{false, true} {
