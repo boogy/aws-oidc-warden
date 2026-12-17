@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
@@ -31,6 +32,8 @@ type RequestProcessor struct {
 	idpIssuer      string
 	sourceIdentity *sourceIdentityTemplate // nil when the source_identity claim is off
 	replay         cache.ReplayGuard       // nil unless cache.type was dynamodb at cold start
+	denyMu         sync.Mutex
+	denyWriteTAT   time.Time // GCRA theoretical arrival time for synchronous deny audit writes
 }
 
 // WithReplayGuard sets the store jti_replay_protection consumes jtis in; nil makes enabled protection fail closed.
