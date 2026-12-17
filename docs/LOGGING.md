@@ -303,7 +303,7 @@ Two modes, and the switch between them is **not** `audit_required` alone:
 | On write failure | Logged; request proceeds                                                                                        | **Request is denied** (fail-closed)                                                 |
 | Durability       | **Best-effort** — flushed on SIGTERM within Lambda's ~500 ms shutdown window; a crash or slow S3 PUT loses them | Guaranteed before credentials are issued                                            |
 
-**Pre-auth denies are always batched.** A deny at the `extract` stage (token validation failed — before the caller is authenticated) goes to the batch buffer even when `audit_required` is enforced, so a flood of junk tokens cannot throttle the shared S3 prefix and make legitimate allows fail closed. Such denies still reach CloudWatch via `authz.decision`; every post-authentication deny and every allow stays synchronous.
+**Pre-auth denies are always batched.** A deny at the `extract` stage (token validation failed — before the caller is authenticated) goes to the batch buffer even when `audit_required` is enforced, so a flood of junk tokens cannot throttle the shared S3 prefix and make legitimate allows fail closed. Such denies still reach CloudWatch via `authz.decision`. Post-authentication denies are synchronous up to a per-instance budget (burst 20, then 10/s) and batched beyond it, for the same reason; every allow stays synchronous.
 
 Treat container-shutdown flushing as a best-effort backstop only.
 

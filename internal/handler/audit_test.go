@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -1411,6 +1412,37 @@ func TestAudit_Required_PreAuthDenyIsBatchedOthersSynchronous(t *testing.T) {
 			assert.Equal(t, tt.wantDecision, sink.last(t)["decision"])
 		})
 	}
+}
+
+func TestAudit_Required_DenyFloodIsBatchedAllowsStaySynchronous(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := auditTestCfg(t, true, true)
+		sink := &fakeAuditSink{}
+		ex := &fixedExtractor{claims: allowClaims("org/other")}
+		proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), mockConsumer(t), ex, sink, "test")
+		send := func() error {
+			_, err := proc.ProcessRequest(context.Background(), &handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"}, validator.ExtractionInput{Token: "t"}, "req", slog.Default())
+			return err
+		}
+
+		for range 25 {
+			require.ErrorIs(t, send(), handler.ErrRoleNotPermitted)
+		}
+		assert.Equal(t, 20, sink.writes, "burst of denies is synchronous")
+		assert.Equal(t, 5, sink.buffers, "denies over budget are batched")
+
+		ex.claims = allowClaims("org/repo")
+		for range 5 {
+			require.NoError(t, send())
+		}
+		assert.Equal(t, 25, sink.writes, "allows stay synchronous with the deny budget spent")
+		assert.Equal(t, 5, sink.buffers)
+
+		ex.claims = allowClaims("org/other")
+		time.Sleep(100 * time.Millisecond)
+		require.ErrorIs(t, send(), handler.ErrRoleNotPermitted)
+		assert.Equal(t, 26, sink.writes, "budget refills")
+	})
 }
 
 func TestAudit_Required_WriteFailureOnPostAuthDeny_WrapsBothErrors(t *testing.T) {

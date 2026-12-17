@@ -192,11 +192,33 @@ func subjectAttr(cfg *config.Config, subject string) slog.Attr {
 // auditWriteTimeout bounds the enforced write independently of the request deadline.
 const auditWriteTimeout = DefaultTimeout
 
+// denyWriteBurst and denyWriteInterval bound synchronous deny audit writes per instance.
+const (
+	denyWriteBurst    = 20
+	denyWriteInterval = 100 * time.Millisecond
+)
+
+// allowDenyWrite reports whether a deny may take the synchronous audit write now (GCRA token bucket).
+func (r *RequestProcessor) allowDenyWrite() bool {
+	r.denyMu.Lock()
+	defer r.denyMu.Unlock()
+	now := time.Now()
+	tat := r.denyWriteTAT
+	if tat.Before(now) {
+		tat = now
+	}
+	if tat.Sub(now) > (denyWriteBurst-1)*denyWriteInterval {
+		return false
+	}
+	r.denyWriteTAT = tat.Add(denyWriteInterval)
+	return true
+}
+
 // recordDecision logs the redacted rec and sends it to the sink; a synchronous-path failure wraps ErrAuditWriteFailed and must fail closed.
 func (r *RequestProcessor) recordDecision(ctx context.Context, log *slog.Logger, cfg *config.Config, rec *auditRecord) error {
 	rec.redact(cfg.LogClaimValues)
-	// Unauthenticated floods must not hammer the shared S3 prefix and fail real allows closed.
-	enforced := cfg.AuditEnforced() && !rec.preAuth
+	// Deny floods must not throttle the shared S3 prefix and fail real allows closed.
+	enforced := cfg.AuditEnforced() && !rec.preAuth && (rec.Decision == "allow" || r.allowDenyWrite())
 
 	attrs := auditLogAttrs(rec, cfg.LogClaimValues)
 	decisionEvent := logevent.AuthzDecision.WithOutcome(rec.Decision)
