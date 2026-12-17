@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -65,6 +66,45 @@ func BenchmarkBuildSessionTags(b *testing.B) {
 	ctx := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {
-		BuildSessionTags(ctx, raw, spec)
+		_, _ = BuildSessionTags(ctx, raw, spec)
 	}
+}
+
+// A present, non-empty claim yields its exact value as a valid tag or an error; never a silently missing or altered tag.
+func FuzzBuildSessionTags(f *testing.F) {
+	for _, s := range []string{"refs/heads/main", "refs/heads/dev#1", "", "a\n", "é", strings.Repeat("a", 257)} {
+		f.Add(s, "ref", 0.0, false)
+	}
+	f.Add("x", "bad key!", 9007199254740992.0, true)
+	f.Fuzz(func(t *testing.T, value, key string, num float64, useNum bool) {
+		if key == "repo" {
+			t.Skip()
+		}
+		var raw any = value
+		if useNum {
+			raw = num
+		}
+		spec := map[string]string{key: "c", "repo": "repository"}
+		tags, err := BuildSessionTags(context.Background(), map[string]any{"c": raw, "repository": "org/repo"}, spec)
+		if err != nil {
+			if !errors.Is(err, ErrSessionTagUnrepresentable) || tags != nil {
+				t.Fatalf("error %v must wrap the sentinel with no tags, got %v", err, tags)
+			}
+			return
+		}
+		got := map[string]string{}
+		for _, tag := range tags {
+			got[*tag.Key] = *tag.Value
+			if len(*tag.Value) > maxSessionTagValLen || !refTagCharset.MatchString(*tag.Value) {
+				t.Fatalf("invalid tag value %q", *tag.Value)
+			}
+		}
+		if want := utils.FormatClaimValue(raw); want != "" {
+			if v, ok := got[key]; !ok || v != want {
+				t.Fatalf("tag %q = %q, %v; want exact %q", key, v, ok, want)
+			}
+		} else if _, ok := got[key]; ok {
+			t.Fatalf("empty claim produced tag %q", key)
+		}
+	})
 }

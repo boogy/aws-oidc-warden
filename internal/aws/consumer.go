@@ -371,10 +371,13 @@ func validSessionTagString(s string) bool {
 	return true
 }
 
-// BuildSessionTags maps tagSpec (STS key -> claim name) over rawClaims; invalid entries are skipped and logged, never altered.
-func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map[string]string) []types.Tag {
+// ErrSessionTagUnrepresentable marks a configured session tag whose present claim value STS cannot hold.
+var ErrSessionTagUnrepresentable = errors.New("session tag cannot be represented in STS")
+
+// BuildSessionTags maps tagSpec (STS key -> claim name) over rawClaims; an absent or empty claim is skipped, any other entry STS cannot hold is an error, never altered.
+func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map[string]string) ([]types.Tag, error) {
 	if len(rawClaims) == 0 || len(tagSpec) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	tags := make([]types.Tag, 0, min(len(tagSpec), maxSessionTags))
@@ -384,35 +387,27 @@ func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map
 		if !ok || raw == nil {
 			continue
 		}
-		if utils.IsInexactNumber(raw) {
-			logevent.Warn(ctx, nil, logevent.STSSessionTagDropped, "skipping session tag: numeric claim is not exact",
-				slog.String("tagKey", tagKey), slog.String("claim", claimName),
-				slog.String("dropReason", "inexact_number"))
-			continue
-		}
 		value := utils.FormatClaimValue(raw)
 		if value == "" {
 			continue
 		}
 
-		if len(tagKey) > maxSessionTagKeyLen || !validSessionTagString(tagKey) {
-			logevent.Warn(ctx, nil, logevent.STSSessionTagDropped, "skipping session tag: key fails STS charset/length limits",
-				slog.String("tagKey", tagKey), slog.String("claim", claimName),
-				slog.String("dropReason", "invalid_key"))
-			continue
+		var reason string
+		switch {
+		case utils.IsInexactNumber(raw):
+			reason = "inexact_number"
+		case len(tagKey) > maxSessionTagKeyLen || !validSessionTagString(tagKey):
+			reason = "invalid_key"
+		case len(value) > maxSessionTagValLen || !validSessionTagString(value):
+			reason = "invalid_value"
+		case len(tags) >= maxSessionTags:
+			reason = "limit_reached"
 		}
-		if len(value) > maxSessionTagValLen || !validSessionTagString(value) {
-			logevent.Warn(ctx, nil, logevent.STSSessionTagDropped, "skipping session tag: value fails STS charset/length limits",
+		if reason != "" {
+			logevent.Warn(ctx, nil, logevent.STSSessionTagRejected, "rejecting request: session tag cannot be represented in STS",
 				slog.String("tagKey", tagKey), slog.String("claim", claimName),
-				slog.String("dropReason", "invalid_value"))
-			continue
-		}
-
-		if len(tags) >= maxSessionTags {
-			logevent.Warn(ctx, nil, logevent.STSSessionTagDropped, "session tag limit reached; dropping remaining tags",
-				slog.Int("limit", maxSessionTags), slog.String("tagKey", tagKey),
-				slog.String("dropReason", "limit_reached"))
-			break
+				slog.String("rejectReason", reason))
+			return nil, fmt.Errorf("%w: tag %q from claim %q: %s", ErrSessionTagUnrepresentable, tagKey, claimName, reason)
 		}
 		tags = append(tags, types.Tag{
 			Key:   aws.String(tagKey),
@@ -421,9 +416,9 @@ func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map
 	}
 
 	if len(tags) == 0 {
-		return nil
+		return nil, nil
 	}
-	return tags
+	return tags, nil
 }
 
 // accountAllowed reports whether account is the hub or admitted by accountListed.

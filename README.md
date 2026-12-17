@@ -232,6 +232,7 @@ The failure modes that actually bite, in rough order of likelihood:
 | `401 token_invalid`               | Workflow missing `id-token: write`; issuer or audience mismatch; clock skew beyond `jwt_leeway`                                                          |
 | `403 permission_denied`           | Subject doesn't match any mapping, a condition failed, or `cross_account` excludes the role's account. The audit record's `stage` and `reason` say which |
 | `403 assume_role_denied`          | STS refused: the target role's trust policy, or the execution role missing `sts:AssumeRole`/`sts:TagSession`. The log line carries `stsErrorCode`        |
+| `403 session_tag_invalid`         | A claim mapped to a session tag holds a value STS cannot accept (e.g. branch `dev#1`). The audit `reason` names the tag                                  |
 | `500 assume_role_failed`          | Not a permission problem — throttling, expired broker credentials, or a malformed session policy                                                         |
 | `500 policy_error`                | The mapping's S3 session policy could not be read (missing object, no `s3:GetObject`) or is not valid JSON                                               |
 | `503 config_stale`                | Role mappings are older than `mappings_max_stale`. Transient; retry with backoff or fail over                                                            |

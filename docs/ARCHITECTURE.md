@@ -179,7 +179,7 @@ The AWS consumer abstracts all AWS service interactions behind `AwsConsumerInter
 
 Tags are not hardcoded — each issuer declares its own `session_tags` map (STS tag key ← raw claim name), and `BuildSessionTags(ctx, rawClaims, tagSpec)` resolves that spec against the verified claims of the token that authorized this request. The handler builds the tags once per request; the same slice is handed to `AssumeRole` (or the IdP mint) and feeds the audit record's `sessionTagKeys`/`sessionTags`.
 
-A typical GitHub `session_tags` spec (`repo: repository`, `actor: actor`, `ref: ref`, ...) produces the same shape of tags v1 hardcoded, but any issuer can define its own key set from its own raw claims (see [SESSION_TAGGING.md](SESSION_TAGGING.md)). Invalid keys/values are skipped and logged, never sanitized — a tag an ABAC policy sees always carries the exact verified claim value. The list is deterministic (sorted by key) and capped at 50 tags.
+A typical GitHub `session_tags` spec (`repo: repository`, `actor: actor`, `ref: ref`, ...) produces the same shape of tags v1 hardcoded, but any issuer can define its own key set from its own raw claims (see [SESSION_TAGGING.md](SESSION_TAGGING.md)). Invalid keys fail config load; a present claim value STS cannot hold denies the request (`403 session_tag_invalid`), never sanitized, truncated or dropped — a tag an ABAC policy sees always carries the exact verified claim value. An absent or empty claim skips its tag. The list is deterministic (sorted by key) and at most 50 tags.
 
 ### Caching System (`internal/cache/`)
 
