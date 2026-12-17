@@ -78,6 +78,7 @@ type Provider struct {
 	frozenIdP     *IdPConfig                 // idp config the running service was built from; guarded by sem
 	idpFrozen     bool                       // FreezeIdP has run, even with no IdP; guarded by sem
 	frozenMode    string                     // jwt_validation.mode the extractor was built from; "" = not frozen; guarded by sem
+	noReplay      bool                       // the running service has no jti replay store; guarded by sem
 	built         bool                       // a refresh has fully applied overlaySum and fragments; guarded by sem
 	overlaySum    [sha256.Size]byte          // digest of base + overlay bytes behind current; guarded by sem
 }
@@ -116,6 +117,13 @@ func (p *Provider) FreezeJWTMode(mode string) {
 	p.lock()
 	defer p.unlock()
 	p.frozenMode = mode
+}
+
+// FreezeReplayStore records whether the running service built a jti replay store.
+func (p *Provider) FreezeReplayStore(available bool) {
+	p.lock()
+	defer p.unlock()
+	p.noReplay = !available
 }
 
 // Get returns the currently active configuration.
@@ -309,6 +317,10 @@ func (p *Provider) refreshLocked(ctx context.Context) error {
 				slog.String("issuer", p.frozenIdP.Issuer), slog.String("error", err.Error()))
 			return err
 		}
+	}
+
+	if p.noReplay && cfg.JTIReplayProtection {
+		return errors.New("reload enables jti_replay_protection but no replay store was built at startup: set cache.type dynamodb in the base config and restart")
 	}
 
 	if cfg.ConfigReloadInterval <= 0 {

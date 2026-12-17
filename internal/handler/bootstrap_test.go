@@ -351,6 +351,22 @@ func TestBootstrapRejectsReplayProtectionWithoutColdStartDynamoDB(t *testing.T) 
 	}
 }
 
+func TestReloadRejectsReplayProtectionWithoutReplayStore(t *testing.T) {
+	base := bootstrapBaseConfig(t, nil)
+	base.JWTValidation.Mode = "apigw"
+	base.Cache = &config.Cache{Type: "memory", TTL: time.Hour}
+	base.S3ConfigBucket, base.S3ConfigPath = "bucket", "config.yaml"
+	consumer := &overlayConsumer{overlay: []byte("{}")}
+
+	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
+	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, false)
+	require.NoError(t, err)
+
+	consumer.overlay = []byte("cache:\n  type: dynamodb\n  dynamodb_table: jwks\n  ttl: 1h\njti_replay_protection: true\n")
+	require.ErrorContains(t, b.Provider.Refresh(context.Background()), "jti_replay_protection")
+	require.False(t, b.Provider.Get().JTIReplayProtection)
+}
+
 func TestBootstrapWarmCallerIdentityNeverFailsBootstrap(t *testing.T) {
 	tests := []struct {
 		name     string
