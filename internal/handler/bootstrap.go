@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -134,6 +135,13 @@ func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consu
 		return nil, fmt.Errorf("failed to load remote configuration: %w", err)
 	}
 
+	replay, err := ReplayGuardFor(provider.Get(), jwksCache)
+	if err != nil {
+		logevent.Error(ctx, logger, logevent.AppInitFailure, "startup failed",
+			slog.String("component", "cache"), slog.String("error", err.Error()))
+		return nil, err
+	}
+
 	// Hot-reloaded account, tag-auth and spoke-role changes reach the consumer too.
 	consumer.SetConfigSource(provider.Get)
 	cache.FollowConfig(jwksCache, provider.Get)
@@ -173,8 +181,17 @@ func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consu
 		Logger:    logger,
 		Adapter:   adapter,
 		IdP:       idpSvc,
-		Replay:    cache.NewReplayGuard(jwksCache),
+		Replay:    replay,
 	}, nil
+}
+
+// ReplayGuardFor returns the jti replay guard on c, or an error when cfg enables replay protection but c is not the DynamoDB backend.
+func ReplayGuardFor(cfg *config.Config, c cache.Cache) (cache.ReplayGuard, error) {
+	g := cache.NewReplayGuard(c)
+	if cfg.JTIReplayProtection && g == nil {
+		return nil, errors.New("jti_replay_protection requires cache.type dynamodb in the base config: the S3 overlay cannot change the cache backend")
+	}
+	return g, nil
 }
 
 // DefaultIdPKMS returns the shared KMS client for the IdP's KMS signer.

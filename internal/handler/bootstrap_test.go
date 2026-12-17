@@ -320,6 +320,37 @@ func TestBootstrapFreezesJWTMode(t *testing.T) {
 	require.Equal(t, "apigw", b.Provider.Get().JWTValidation.Mode)
 }
 
+func TestBootstrapRejectsReplayProtectionWithoutColdStartDynamoDB(t *testing.T) {
+	const dynamo = "cache:\n  type: dynamodb\n  dynamodb_table: jwks\n  ttl: 1h\n"
+	tests := []struct {
+		name    string
+		overlay string
+		wantErr bool
+	}{
+		{name: "overlay enables replay on dynamodb over memory base", overlay: dynamo + "jti_replay_protection: true\n", wantErr: true},
+		{name: "overlay switches cache without replay", overlay: dynamo},
+		{name: "replay off", overlay: "{}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := bootstrapBaseConfig(t, nil)
+			base.JWTValidation.Mode = "apigw"
+			base.Cache = &config.Cache{Type: "memory", TTL: time.Hour}
+			base.S3ConfigBucket, base.S3ConfigPath = "bucket", "config.yaml"
+			consumer := &overlayConsumer{overlay: []byte(tt.overlay)}
+
+			logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
+			b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, false)
+			if tt.wantErr {
+				require.ErrorContains(t, err, "jti_replay_protection")
+				return
+			}
+			require.NoError(t, err)
+			require.Nil(t, b.Replay)
+		})
+	}
+}
+
 func TestBootstrapWarmCallerIdentityNeverFailsBootstrap(t *testing.T) {
 	tests := []struct {
 		name     string
