@@ -354,7 +354,7 @@ func TestTransitiveKeys(t *testing.T) {
 
 func mustBuildTags(t *testing.T, raw map[string]any, spec map[string]string) []ststypes.Tag {
 	t.Helper()
-	tags, err := BuildSessionTags(context.Background(), raw, spec)
+	tags, err := BuildSessionTags(context.Background(), raw, spec, true)
 	require.NoError(t, err)
 	return tags
 }
@@ -389,7 +389,7 @@ func TestBuildSessionTags(t *testing.T) {
 		{"value at the 256 limit", map[string]any{"c": strings.Repeat("a", maxSessionTagValLen)}, map[string]string{"t": "c"}, map[string]string{"t": strings.Repeat("a", maxSessionTagValLen)}, ""},
 		{"key at the 128 limit", map[string]any{"c": "v"}, map[string]string{strings.Repeat("k", 128): "c"}, map[string]string{strings.Repeat("k", 128): "v"}, ""},
 		{"hash in branch denies", map[string]any{"repository": "owner/repo", "ref": "refs/heads/dev#1"}, map[string]string{"repo": "repository", "ref": "ref"}, nil, `tag "ref" from claim "ref": invalid_value`},
-		{"bot actor denies", map[string]any{"actor": "dependabot[bot]"}, map[string]string{"actor": "actor"}, nil, `tag "actor" from claim "actor": invalid_value`},
+		{"bot actor denies for a generic issuer", map[string]any{"actor": "dependabot[bot]"}, map[string]string{"actor": "actor"}, nil, `tag "actor" from claim "actor": invalid_value`},
 		{"charset outside STS denies", map[string]any{"actor": "bad;actor$value"}, map[string]string{"actor": "actor"}, nil, "invalid_value"},
 		{"newline denies", map[string]any{"c": "a\n"}, map[string]string{"t": "c"}, nil, "invalid_value"},
 		{"over-length value denies", map[string]any{"c": strings.Repeat("a", maxSessionTagValLen+1)}, map[string]string{"t": "c"}, nil, "invalid_value"},
@@ -402,7 +402,7 @@ func TestBuildSessionTags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tags, err := BuildSessionTags(context.Background(), tt.raw, tt.spec)
+			tags, err := BuildSessionTags(context.Background(), tt.raw, tt.spec, false)
 			if tt.wantErr != "" {
 				require.ErrorIs(t, err, ErrSessionTagUnrepresentable)
 				assert.Contains(t, err.Error(), tt.wantErr)
@@ -419,6 +419,46 @@ func TestBuildSessionTags(t *testing.T) {
 				got[*tag.Key] = *tag.Value
 			}
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// Only a GitHub actor-family claim of the exact shape X[Y] becomes X:Y; ":" is not in a GitHub login, so no real actor shares the tag.
+func TestBuildSessionTagsGitHubBotActor(t *testing.T) {
+	tests := []struct {
+		name    string
+		claim   string
+		value   string
+		want    string
+		wantErr bool
+	}{
+		{"dependabot", "actor", "dependabot[bot]", "dependabot:bot", false},
+		{"github-actions", "actor", "github-actions[bot]", "github-actions:bot", false},
+		{"triggering_actor", "triggering_actor", "renovate[bot]", "renovate:bot", false},
+		{"plain login unchanged", "actor", "octocat", "octocat", false},
+		{"rewrite at the 256 limit", "actor", strings.Repeat("a", 252) + "[bot]", strings.Repeat("a", 252) + ":bot", false},
+		{"rewrite over the 256 limit", "actor", strings.Repeat("a", 253) + "[bot]", "", true},
+		{"rewrite still fails the charset", "actor", "a#b[bot]", "", true},
+		{"non-actor claim not rewritten", "ref", "x[bot]", "", true},
+		{"text after the group", "actor", "a[b]c", "", true},
+		{"empty name", "actor", "[bot]", "", true},
+		{"empty group", "actor", "a[]", "", true},
+		{"nested", "actor", "a[[b]]", "", true},
+		{"two groups", "actor", "a[b][c]", "", true},
+		{"unbalanced open", "actor", "a[b", "", true},
+		{"unbalanced close", "actor", "a]b[c]", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tags, err := BuildSessionTags(context.Background(), map[string]any{tt.claim: tt.value}, map[string]string{"actor": tt.claim}, true)
+			if tt.wantErr {
+				require.ErrorIs(t, err, ErrSessionTagUnrepresentable)
+				assert.Nil(t, tags)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, tags, 1)
+			assert.Equal(t, tt.want, *tags[0].Value)
 		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -374,8 +375,9 @@ func validSessionTagString(s string) bool {
 // ErrSessionTagUnrepresentable marks a configured session tag whose present claim value STS cannot hold.
 var ErrSessionTagUnrepresentable = errors.New("session tag cannot be represented in STS")
 
-// BuildSessionTags maps tagSpec (STS key -> claim name) over rawClaims; an absent or empty claim is skipped, any other entry STS cannot hold is an error, never altered.
-func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map[string]string) ([]types.Tag, error) {
+// BuildSessionTags maps tagSpec (STS key -> claim name) over rawClaims; an absent or empty claim is skipped, any other entry STS cannot hold is an error.
+// Values are never altered, except that githubActors rewrites a GitHub bot actor X[Y] to X:Y.
+func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map[string]string, githubActors bool) ([]types.Tag, error) {
 	if len(rawClaims) == 0 || len(tagSpec) == 0 {
 		return nil, nil
 	}
@@ -390,6 +392,11 @@ func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map
 		value := utils.FormatClaimValue(raw)
 		if value == "" {
 			continue
+		}
+		if s, isStr := raw.(string); isStr && githubActors && (claimName == "actor" || claimName == "triggering_actor") {
+			if bot, ok := githubBotActor(s); ok {
+				value = bot
+			}
 		}
 
 		var reason string
@@ -419,6 +426,16 @@ func BuildSessionTags(ctx context.Context, rawClaims map[string]any, tagSpec map
 		return nil, nil
 	}
 	return tags, nil
+}
+
+// githubBotActor rewrites X[Y] (one trailing group, X and Y non-empty and bracket-free) to X:Y; GitHub logins never contain ":".
+func githubBotActor(v string) (string, bool) {
+	x, rest, ok := strings.Cut(v, "[")
+	y, ok2 := strings.CutSuffix(rest, "]")
+	if !ok || !ok2 || x == "" || y == "" || strings.ContainsAny(x, "]") || strings.ContainsAny(y, "[]") {
+		return "", false
+	}
+	return x + ":" + y, true
 }
 
 // accountAllowed reports whether account is the hub or admitted by accountListed.

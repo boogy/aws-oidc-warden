@@ -137,9 +137,9 @@ func TestSelfDelegatedParity(t *testing.T) {
 
 	// Session-tag parity — same spec + same raw claims => byte-identical tags.
 	spec := issCfg.SessionTags
-	tagsSelf, err := awsconsumer.BuildSessionTags(context.Background(), fromSelf.Raw, spec)
+	tagsSelf, err := awsconsumer.BuildSessionTags(context.Background(), fromSelf.Raw, spec, true)
 	require.NoError(t, err)
-	tagsDelegated, err := awsconsumer.BuildSessionTags(context.Background(), fromDelegated.Raw, spec)
+	tagsDelegated, err := awsconsumer.BuildSessionTags(context.Background(), fromDelegated.Raw, spec, true)
 	require.NoError(t, err)
 	assert.Equal(t, tagMap(tagsSelf), tagMap(tagsDelegated), "session tags must match across modes")
 	assert.Equal(t, map[string]string{"repo": repository, "actor": "testuser", "ref": "refs/heads/main"}, tagMap(tagsSelf))
@@ -270,9 +270,9 @@ func TestSelfDelegatedParityMultiIssuer(t *testing.T) {
 	assert.Equal(t, fromSelf.Ref, fromDelegated.Ref)
 
 	// Session-tag parity, using the MATCHED issuer's spec (index 1, not 0).
-	tagsSelf, err := awsconsumer.BuildSessionTags(context.Background(), fromSelf.Raw, issCfg.SessionTags)
+	tagsSelf, err := awsconsumer.BuildSessionTags(context.Background(), fromSelf.Raw, issCfg.SessionTags, true)
 	require.NoError(t, err)
-	tagsDelegated, err := awsconsumer.BuildSessionTags(context.Background(), fromDelegated.Raw, issCfg.SessionTags)
+	tagsDelegated, err := awsconsumer.BuildSessionTags(context.Background(), fromDelegated.Raw, issCfg.SessionTags, true)
 	require.NoError(t, err)
 	assert.Equal(t, tagMap(tagsSelf), tagMap(tagsDelegated), "session tags must match across modes")
 	assert.Equal(t, map[string]string{"repo": repository, "actor": "testuser", "ref": "refs/heads/main"}, tagMap(tagsSelf))

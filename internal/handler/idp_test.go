@@ -1147,6 +1147,45 @@ func asStrings(v any) []string {
 	return out
 }
 
+func TestGitHubBotActorSessionTag(t *testing.T) {
+	tests := []struct {
+		name     string
+		provider string
+		wantTag  any
+	}{
+		{"github_rewrites", "github", "dependabot:bot"},
+		{"generic_denies", "generic", nil},
+	}
+	for _, path := range []string{"assume_role", "mint"} {
+		for _, tt := range tests {
+			t.Run(path+"/"+tt.name, func(t *testing.T) {
+				cfg := idpConfig(t, path == "mint", "", func(c *config.Config) {
+					c.LogClaimValues = true
+					c.Issuers[0].Provider = tt.provider
+					c.Issuers[0].ClaimMappings = map[string]string{"subject": "repository"}
+					c.Issuers[0].SessionTags = map[string]string{"actor": "actor"}
+				})
+				cons := mockWI(t)
+				proc, sink, signer := idpProcessorFor(t, cfg, cons, idpClaims(map[string]any{"repository": "org/repo", "actor": "dependabot[bot]"}))
+				var buf bytes.Buffer
+				res, err := mint(t, proc, handler.RequestData{}, &buf)
+				rec := sink.last(t)
+				if tt.wantTag == nil {
+					require.ErrorIs(t, err, handler.ErrSessionTagInvalid)
+					assert.Nil(t, res)
+					assert.Zero(t, cons.assumeCalls+cons.wiCalls+signer.calls)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, map[string]any{"actor": tt.wantTag}, rec["sessionTags"])
+				if path == "assume_role" {
+					assert.Equal(t, map[string]string{"actor": "dependabot:bot"}, cons.gotSessionTags)
+				}
+			})
+		}
+	}
+}
+
 func TestUnrepresentableSessionTagDenies(t *testing.T) {
 	tests := []struct {
 		name           string
