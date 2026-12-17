@@ -3,17 +3,21 @@ package handler_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-lambda-go/events"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/boogy/aws-oidc-warden/internal/cache"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/handler"
+	s3logger "github.com/boogy/aws-oidc-warden/internal/s3logger"
 	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/validator"
 	"github.com/golang-jwt/jwt/v5"
@@ -215,6 +219,93 @@ func TestReplayProtectionIdP(t *testing.T) {
 			assert.Zero(t, cons.assumeCalls)
 			assert.Equal(t, 2, g.calls)
 			assert.Equal(t, "replay", sink.last(t)["stage"])
+		})
+	}
+}
+
+// replayFrontend sends one credential request through an adapter built by its bootstrap constructor.
+type replayFrontend struct {
+	name string
+	mode string
+	send func(t *testing.T, b *handler.Bootstrap) func() (int, string)
+}
+
+func replayFrontends() []replayFrontend {
+	const body = `{"token":"t","role":"` + testRoleARN + `"}`
+	resp := func(t *testing.T, status int, raw string, err error) (int, string) {
+		t.Helper()
+		require.NoError(t, err)
+		var env struct {
+			ErrorCode string `json:"errorCode"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(raw), &env))
+		return status, env.ErrorCode
+	}
+	return []replayFrontend{
+		{"apigateway", "self", func(t *testing.T, b *handler.Bootstrap) func() (int, string) {
+			h := handler.NewAwsApiGatewayFromBootstrap(b)
+			return func() (int, string) {
+				r, err := h.Handler(context.Background(), events.APIGatewayProxyRequest{HTTPMethod: "POST", Path: "/verify", Body: body})
+				return resp(t, r.StatusCode, r.Body, err)
+			}
+		}},
+		{"lambdaurl", "self", func(t *testing.T, b *handler.Bootstrap) func() (int, string) {
+			h := handler.NewAwsLambdaUrlFromBootstrap(b)
+			return func() (int, string) {
+				ev := events.LambdaFunctionURLRequest{RawPath: "/verify", Body: body}
+				ev.RequestContext.HTTP.Method = "POST"
+				r, err := h.Handler(context.Background(), ev)
+				return resp(t, r.StatusCode, r.Body, err)
+			}
+		}},
+		{"alb", "self", func(t *testing.T, b *handler.Bootstrap) func() (int, string) {
+			h := handler.NewAwsApplicationLoadBalancerFromBootstrap(b)
+			return func() (int, string) {
+				r, err := h.Handler(context.Background(), albEvent(nil, body))
+				return resp(t, r.StatusCode, r.Body, err)
+			}
+		}},
+		{"apigatewayv2", "apigw", func(t *testing.T, b *handler.Bootstrap) func() (int, string) {
+			h := handler.NewAwsApiGatewayV2FromBootstrap(b)
+			return func() (int, string) {
+				ev := events.APIGatewayV2HTTPRequest{RawPath: "/verify", Body: `{"role":"` + testRoleARN + `"}`}
+				ev.RequestContext.HTTP.Method = "POST"
+				ev.RequestContext.Authorizer = &events.APIGatewayV2HTTPRequestContextAuthorizerDescription{
+					JWT: &events.APIGatewayV2HTTPRequestContextAuthorizerJWTDescription{Claims: map[string]string{"iss": testIssuer, "jti": "j1"}},
+				}
+				r, err := h.Handler(context.Background(), ev)
+				return resp(t, r.StatusCode, r.Body, err)
+			}
+		}},
+	}
+}
+
+// Every bootstrap-built adapter carries the replay guard: without it the first request is a 503, not a grant.
+func TestBootstrapAdaptersEnforceReplayProtection(t *testing.T) {
+	for _, fe := range replayFrontends() {
+		t.Run(fe.name, func(t *testing.T) {
+			cfg := replayCfg(t, true, func(c *config.Config) { c.JWTValidation.Mode = fe.mode })
+			s3log := s3logger.NewS3Logger(cfg)
+			t.Cleanup(func() { _ = s3log.Close() })
+			g := &fakeReplayGuard{}
+			b := &handler.Bootstrap{
+				Provider:  config.NewStaticProvider(cfg),
+				Consumer:  mockConsumer(t),
+				Extractor: &fixedExtractor{claims: replayClaims("j1")},
+				S3Logger:  s3log,
+				Logger:    slog.New(slog.DiscardHandler),
+				Adapter:   fe.name,
+				Replay:    g,
+			}
+			send := fe.send(t, b)
+
+			status, code := send()
+			require.Equal(t, http.StatusOK, status, "first use: %s", code)
+			status, code = send()
+			assert.Equal(t, http.StatusUnauthorized, status)
+			assert.Equal(t, "token_replayed", code)
+			assert.Equal(t, 2, g.calls)
+			assert.Len(t, g.seen, 1, "exactly one successful consume")
 		})
 	}
 }
