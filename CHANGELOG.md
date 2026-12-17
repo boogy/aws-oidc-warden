@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-18
+
+Opt-in jti replay protection, `role_pattern` grants, `cross_account.denied_accounts`, stricter `validate` (`-strict`, `-sources`, `-mappings`), and a broad security and fail-closed hardening pass.
+
+**Migration:** several configs that loaded on 5.0.x now fail to load or behave differently (empty session policies, optional-prefix universal patterns, unknown `aow/` tag keys, `+` in tag values, unrepresentable session tags); run `validate -strict` against your config before upgrading.
+
 ### Security
 
 - `log_bucket_owner` pins the audit bucket owner: audit writes fail rather than land in a bucket re-created by another account.
@@ -1111,7 +1117,8 @@ Multi-issuer, any-provider release with provider-neutral canonical **subject** a
 - Container image published to GHCR and Docker Hub
 - CodeQL, Trivy, and gosec security scanning in CI
 
-[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.4...HEAD
+[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.4...v5.1.0
 [5.0.4]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.3...v5.0.4
 [5.0.3]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.2...v5.0.3
 [5.0.2]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.1...v5.0.2

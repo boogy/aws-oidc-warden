@@ -854,7 +854,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: boogy/aws-oidc-warden
-          ref: v5.0.4 # the deployed version
+          ref: v5.1.0 # the deployed version
           path: .warden
       - uses: actions/setup-go@v5
         with:
