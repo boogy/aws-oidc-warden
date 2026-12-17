@@ -220,19 +220,29 @@ func TestFastRolesRejectsUnfoldedKey(t *testing.T) {
 func TestEmptyEntrySessionPolicyFailsLoad(t *testing.T) {
 	const mapping = "role_mappings:\n  - subject: acme/app\n    roles: [\"" + rsApply + "\"]\n"
 	const group = "role_groups:\n  - subjects: [acme/app]\n    defaults:\n      roles: [\"" + rsApply + "\"]\n"
-	for _, tc := range []struct {
-		name, doc, wantErr string
-	}{
-		{"absent key still loads", mapping, ""},
-		{"mapping empty session_policy", mapping + "    session_policy: \"\"\n", "session_policy must not be empty"},
-		{"mapping empty session_policy_file", mapping + "    session_policy_file: \"\"\n", "session_policy_file must not be empty"},
-		{"mapping null session_policy still loads", mapping + "    session_policy:\n", ""},
-		{"mapping null session_policy_file still loads", mapping + "    session_policy_file:\n", ""},
-		{"group defaults absent key still loads", group, ""},
-		{"group defaults empty session_policy", group + "      session_policy: \"\"\n", "session_policy must not be empty"},
-		{"group defaults empty session_policy_file", group + "      session_policy_file: \"\"\n", "session_policy_file must not be empty"},
-		{"group defaults null session_policy still loads", group + "      session_policy:\n", ""},
-	} {
+	type row struct{ name, doc, wantErr, wantFile string }
+	rows := []row{
+		{"absent key still loads", mapping, "", ""},
+		{"mapping empty session_policy", mapping + "    session_policy: \"\"\n", "session_policy must not be empty", ""},
+		{"mapping empty session_policy_file", mapping + "    session_policy_file: \"\"\n", "session_policy_file must not be empty", ""},
+		{"mapping null session_policy still loads", mapping + "    session_policy:\n", "", ""},
+		{"mapping null session_policy_file still loads", mapping + "    session_policy_file:\n", "", ""},
+		{"mapping padded session_policy_file loads unchanged", mapping + "    session_policy_file: \" p.json \"\n", "", " p.json "},
+		{"mapping padded session_policy loads", mapping + "    session_policy: \" {} \"\n", "", ""},
+		{"group defaults absent key still loads", group, "", ""},
+		{"group defaults empty session_policy", group + "      session_policy: \"\"\n", "session_policy must not be empty", ""},
+		{"group defaults empty session_policy_file", group + "      session_policy_file: \"\"\n", "session_policy_file must not be empty", ""},
+		{"group defaults null session_policy still loads", group + "      session_policy:\n", "", ""},
+		{"group defaults padded session_policy_file loads unchanged", group + "      session_policy_file: \"\\tp.json\"\n", "", "\tp.json"},
+	}
+	for _, lvl := range []struct{ name, doc, indent string }{{"mapping", mapping, "    "}, {"group defaults", group, "      "}} {
+		for _, key := range []string{"session_policy", "session_policy_file"} {
+			for _, ws := range []struct{ name, yaml string }{{"space", `" "`}, {"tab", `"\t"`}, {"newline", `"\n"`}} {
+				rows = append(rows, row{lvl.name + " " + ws.name + " " + key, lvl.doc + lvl.indent + key + ": " + ws.yaml + "\n", key + " must not be empty", ""})
+			}
+		}
+	}
+	for _, tc := range rows {
 		for _, d := range []struct {
 			name string
 			fn   func(*viper.Viper, *Config) error
@@ -248,6 +258,7 @@ func TestEmptyEntrySessionPolicyFailsLoad(t *testing.T) {
 				}
 				if tc.wantErr == "" {
 					require.NoError(t, err)
+					require.Equal(t, tc.wantFile, c.effective[0].SessionPolicyFile)
 					return
 				}
 				require.ErrorContains(t, err, tc.wantErr)

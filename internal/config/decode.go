@@ -276,10 +276,10 @@ func fastString(raw any) (string, bool) {
 	return s, ok
 }
 
-// fastNonEmpty rejects "" so the mapstructure path reports it.
+// fastNonEmpty rejects an empty or whitespace-only string so the mapstructure path reports it.
 func fastNonEmpty(raw any) (string, bool) {
 	s, ok := raw.(string)
-	return s, ok && s != ""
+	return s, ok && strings.TrimSpace(s) != ""
 }
 
 func fastBool(raw any) (bool, bool) {

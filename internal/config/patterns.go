@@ -71,7 +71,7 @@ func nilConditionHookFunc() mapstructure.DecodeHookFuncType {
 
 var entryPolicyTypes = []reflect.Type{reflect.TypeFor[RoleMapping](), reflect.TypeFor[RoleGroupDefaults]()}
 
-// emptyEntryPolicyHookFunc rejects an empty-string session_policy or session_policy_file on a mapping or group defaults.
+// emptyEntryPolicyHookFunc rejects an empty or whitespace-only session_policy or session_policy_file on a mapping or group defaults.
 func emptyEntryPolicyHookFunc() mapstructure.DecodeHookFuncType {
 	return func(_, to reflect.Type, data any) (any, error) {
 		m, ok := data.(map[string]any)
@@ -79,7 +79,7 @@ func emptyEntryPolicyHookFunc() mapstructure.DecodeHookFuncType {
 			return data, nil
 		}
 		for _, key := range []string{"session_policy", "session_policy_file"} {
-			if m[key] == "" {
+			if s, ok := m[key].(string); ok && strings.TrimSpace(s) == "" {
 				return nil, fmt.Errorf("%s must not be empty", key)
 			}
 		}
