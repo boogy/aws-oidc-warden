@@ -267,6 +267,12 @@ func TestPipeline_PolicyFileOwnerPin(t *testing.T) {
 			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
 		{"pinned invalid JSON denies", "111122223333", nil, "not json{",
 			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+		{"pinned null policy denies", "111122223333", nil, "null",
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+		{"pinned array policy denies", "111122223333", nil, " []",
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+		{"pinned string policy denies", "111122223333", nil, `"{}"`,
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

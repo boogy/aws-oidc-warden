@@ -3,7 +3,6 @@ package handler
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -82,7 +81,7 @@ type authzOutcome struct {
 
 const reasonAccountNotAllowed = "target account not allowed"
 
-var errInvalidPolicyJSON = errors.New("session policy is not valid JSON")
+var errInvalidPolicyJSON = errors.New("session policy is not a JSON object")
 
 // deny finishes a rejected request. o.rec.Stage and o.rec.Reason must already be set.
 func (r *RequestProcessor) deny(ctx context.Context, o *authzOutcome, msg string, ret error, attrs ...slog.Attr) error {
@@ -426,7 +425,7 @@ func (r *RequestProcessor) getSessionPolicy(ctx context.Context, cfg *config.Con
 			return nil, "", fmt.Errorf("%s: %w", failMsg, ErrSessionPolicyAccess)
 		}
 
-		if !json.Valid(policyBytes) {
+		if !config.IsJSONObject(policyBytes) {
 			logPolicyErr("invalid JSON in session policy file", errInvalidPolicyJSON)
 			return nil, "", fmt.Errorf("invalid JSON in session policy file: %w", ErrSessionPolicyAccess)
 		}
