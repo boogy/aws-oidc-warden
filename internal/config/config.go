@@ -37,6 +37,7 @@ var (
 	cacheType         = "memory"                                      // Default cache type
 	cacheTTL          = "1h"                                          // Default cache TTL
 	cacheMaxLocalSize = 10                                            // Default max local size for memory cache
+	maxCacheTTL       = 24 * time.Hour                                // Hard ceiling for cache.ttl, the key-revocation window
 
 	defaultJWTLeeway           = 30 * time.Second  // Default clock-skew leeway for exp/iat/nbf checks
 	maxJWTLeeway               = 120 * time.Second // Hard ceiling for jwt_leeway
@@ -188,7 +189,7 @@ func defaultGitHubIssuer() IssuerConfig {
 
 type Cache struct {
 	Type          string        `mapstructure:"type"           json:"type"`                       // Cache type (e.g., "memory", "dynamodb")
-	TTL           time.Duration `mapstructure:"ttl"            json:"ttl"`                        // Cache TTL duration (ex: "5m", "1h", "2h30", "24h", "1d", "1w")
+	TTL           time.Duration `mapstructure:"ttl"            json:"ttl"`                        // Cache TTL duration (ex: "5m", "1h", "2h30m", "24h"); at most 24h
 	MaxLocalSize  int           `mapstructure:"max_local_size" json:"max_local_size,omitempty"`   // Maximum size of local cache (if using memory cache)
 	DynamoDBTable string        `mapstructure:"dynamodb_table" json:"dynamodb_table,omitempty"`   // DynamoDB table name (if using DynamoDB cache)
 	S3Bucket      string        `mapstructure:"s3_bucket"      json:"s3_bucket,omitempty"`        // S3 bucket name (if using S3 cache)
@@ -903,6 +904,9 @@ func (k *Cache) Validate() error {
 	}
 	if k.S3BucketOwner != "" && !accountIDPattern.MatchString(k.S3BucketOwner) {
 		return errors.New("cache.s3_bucket_owner must be exactly 12 digits")
+	}
+	if k.TTL > maxCacheTTL {
+		return fmt.Errorf("cache.ttl must not exceed 24h (got %s)", k.TTL)
 	}
 	switch k.Type {
 	case "", "memory":

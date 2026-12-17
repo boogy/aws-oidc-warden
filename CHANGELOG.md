@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `config_fragments` and `mappings_file` entries naming one file under different spellings (`./m.yaml`, `m.yaml` and its absolute path, `%20` and a space in an S3 key) fail to load as duplicates.
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
 - `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
+- `cache.ttl` is capped at `24h`, bounding how long a signing key the issuer has withdrawn keeps verifying tokens from cache. Migration: a config with a larger `cache.ttl` now fails to load; lower it and run `validate` before upgrading.
 - Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
 - `make fmt` applies `go fix` modernizers; CI fails when `go fix` would still rewrite code.
 - A requested role ARN IAM cannot hold is refused with 400 `invalid_request` at entry, not 403 or an STS error; a config granting one warns `role_unrequestable`.
