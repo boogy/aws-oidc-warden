@@ -28,6 +28,9 @@ import (
 // MaxTokenBytesCeiling is the hard ceiling for max_token_bytes and the handler's token cap.
 const MaxTokenBytesCeiling = 16384
 
+// DefaultCacheTTL is the cache.ttl used when it is unset or zero.
+const DefaultCacheTTL = time.Hour
+
 var (
 	once              sync.Once
 	instance          *Config
@@ -35,7 +38,6 @@ var (
 	audience          = "sts.amazonaws.com"                           // Default audience for AWS STS
 	role_session_name = "aws-oidc-warden"                             // Default role session name
 	cacheType         = "memory"                                      // Default cache type
-	cacheTTL          = "1h"                                          // Default cache TTL
 	cacheMaxLocalSize = 10                                            // Default max local size for memory cache
 	maxCacheTTL       = 24 * time.Hour                                // Hard ceiling for cache.ttl, the key-revocation window
 
@@ -634,7 +636,7 @@ func (c *Config) LoadConfig() error {
 	// Set default values
 	viper.SetDefault("role_session_name", role_session_name)
 	viper.SetDefault("cache.type", cacheType)
-	viper.SetDefault("cache.ttl", cacheTTL)
+	viper.SetDefault("cache.ttl", DefaultCacheTTL)
 	viper.SetDefault("cache.max_local_size", cacheMaxLocalSize)
 	viper.SetDefault("tag_auth.enabled", false)
 	viper.SetDefault("tag_auth.tag_prefix", "aow/")
