@@ -180,6 +180,25 @@ role_mappings:
 	assert.Same(t, base, p.Get())
 }
 
+func TestProvider_RefreshRejectsOutOfRangeCacheTTL(t *testing.T) {
+	tests := []struct{ name, ttl, wantErr string }{
+		{"above cap", "25h", "cache.ttl must not exceed 24h"},
+		{"negative", "-1h", "cache.ttl must not be negative"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := baseConfig(t)
+			p := NewProvider(base, time.Minute, "yaml", func(context.Context) ([]byte, error) {
+				return []byte("cache:\n  ttl: " + tt.ttl + "\n"), nil
+			})
+
+			err := p.Refresh(context.Background())
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Same(t, base, p.Get())
+		})
+	}
+}
+
 func TestProvider_MaybeRefreshNoConcurrentBurst(t *testing.T) {
 	base := baseConfig(t)
 	var calls atomic.Int32

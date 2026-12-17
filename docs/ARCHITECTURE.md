@@ -282,7 +282,8 @@ One backend is selected at startup by `cache.type`: `memory` (LRU), or `dynamodb
 
 **Cache TTL Strategy:**
 
-- One `cache.ttl` applies to the selected backend (default `1h`).
+- One `cache.ttl` applies to the selected backend (default `1h`, maximum `24h`).
+- `cache.ttl` is the key-revocation window: a key the issuer withdraws keeps verifying tokens until its cached entry expires, because a refetch happens only on `kid` miss.
 - Entries expire by TTL (DynamoDB native TTL; S3 metadata + optional `s3_cleanup`).
 - A signing-key rotation is recovered by a forced, rate-limited JWKS refetch on `kid` miss (`jwks_refetch_cooldown`) — there is no claim-based invalidation.
 

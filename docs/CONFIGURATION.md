@@ -586,13 +586,15 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 | Environment Variable        | Config File Key         | Description                                                                                                           | Default  |
 | --------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- | -------- |
 | `AOW_CACHE_TYPE`            | `cache.type`            | Cache type (memory, dynamodb, s3)                                                                                     | `memory` |
-| `AOW_CACHE_TTL`             | `cache.ttl`             | Cache TTL                                                                                                             | `1h`     |
+| `AOW_CACHE_TTL`             | `cache.ttl`             | JWKS cache lifetime, and so the key-revocation window; at most `24h`, larger fails `Validate()`                       | `1h`     |
 | `AOW_CACHE_MAX_LOCAL_SIZE`  | `cache.max_local_size`  | Max entries in the local cache tier; raised to the issuer count when lower                                            | `10`     |
 | `AOW_CACHE_DYNAMODB_TABLE`  | `cache.dynamodb_table`  | DynamoDB table name                                                                                                   |          |
 | `AOW_CACHE_S3_BUCKET`       | `cache.s3_bucket`       | S3 bucket name                                                                                                        |          |
 | `AOW_CACHE_S3_PREFIX`       | `cache.s3_prefix`       | S3 key prefix                                                                                                         |          |
 | `AOW_CACHE_S3_CLEANUP`      | `cache.s3_cleanup`      | Clean up old cache objects                                                                                            | `false`  |
 | `AOW_CACHE_S3_BUCKET_OWNER` | `cache.s3_bucket_owner` | 12-digit account ID sent as `ExpectedBucketOwner` on every S3 cache call; unset logs `cache.s3_owner_unpinned` (Warn) | (empty)  |
+
+`cache.ttl` bounds how long a signing key the issuer has withdrawn keeps verifying tokens: a JWKS is refetched only on a `kid` miss, so a cached key stays trusted until its entry expires, in the local tier and in the shared DynamoDB/S3 store. Keep it short; it cannot exceed `24h`.
 
 Set `cache.s3_bucket_owner` with `cache.type: s3`: the cached JWKS verifies token signatures, so a deleted cache bucket re-created by another account could serve forged keys. A malformed value fails `Validate()`.
 
@@ -924,7 +926,7 @@ This fetches the other fragments, so it needs S3 read access. When all fragments
 
 ## Hot-reloading
 
-When `s3_config_bucket`/`s3_config_path` are set (setting only one is a load error), the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept. `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). `cache` and the AWS clients are built once from the base config; an overlay does not change them.
+When `s3_config_bucket`/`s3_config_path` are set (setting only one is a load error), the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept. `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). The cache backend and the AWS clients are built once from the base config, so an overlay does not change any other `cache` key; `cache.ttl` is read live and applies to the next JWKS write and every cache lookup.
 
 ### Overlay merge semantics
 

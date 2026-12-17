@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
+	"github.com/spf13/viper"
 )
 
 func TestNewCacheBackendSelection(t *testing.T) {
@@ -248,6 +251,37 @@ func TestNewCacheS3OwnerPin(t *testing.T) {
 			}
 			if got := strings.Count(buf.String(), `"cache.s3_owner_unpinned"`); got != tt.wantWarned {
 				t.Fatalf("cache.s3_owner_unpinned logged %d times, want %d", got, tt.wantWarned)
+			}
+		})
+	}
+}
+
+func TestGetConfiguredTTLZeroIsDocumentedDefault(t *testing.T) {
+	const issuers = "role_session_name: aow\nissuers:\n  - issuer: \"https://token.actions.githubusercontent.com\"\n    provider: github\n    audiences: [\"sts.amazonaws.com\"]\ncache:\n  type: memory\n"
+	tests := []struct{ name, yamlTTL, envTTL string }{
+		{"unset", "", ""},
+		{"yaml zero", "  ttl: 0s\n", ""},
+		{"env zero", "", "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(issuers+tt.yamlTTL), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CONFIG_PATH", dir)
+			t.Setenv("CONFIG_NAME", "config")
+			if tt.envTTL != "" {
+				t.Setenv("AOW_CACHE_TTL", tt.envTTL)
+			}
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			cfg := &config.Config{}
+			if err := cfg.LoadConfig(); err != nil {
+				t.Fatal(err)
+			}
+			if got := GetConfiguredTTL(cfg); got != time.Hour {
+				t.Fatalf("GetConfiguredTTL = %v, want the documented 1h", got)
 			}
 		})
 	}
