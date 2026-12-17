@@ -432,6 +432,8 @@ func TestALBExtractMarksKidVerifiedOnlyOnValidSignature(t *testing.T) {
 			})
 			tok.Header["kid"] = "real"
 			tok.Header["signer"] = signer
+			mc := tok.Claims.(jwt.MapClaims)
+			tok.Header["iss"], tok.Header["client"], tok.Header["exp"] = mc["iss"], mc["aud"], mc["exp"]
 			signed, err := tok.SignedString(signKey)
 			if err != nil {
 				t.Fatal(err)
