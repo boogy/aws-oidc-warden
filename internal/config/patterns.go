@@ -69,11 +69,30 @@ func nilConditionHookFunc() mapstructure.DecodeHookFuncType {
 	}
 }
 
+var entryPolicyTypes = []reflect.Type{reflect.TypeFor[RoleMapping](), reflect.TypeFor[RoleGroupDefaults]()}
+
+// emptyEntryPolicyHookFunc rejects an empty-string session_policy or session_policy_file on a mapping or group defaults.
+func emptyEntryPolicyHookFunc() mapstructure.DecodeHookFuncType {
+	return func(_, to reflect.Type, data any) (any, error) {
+		m, ok := data.(map[string]any)
+		if !ok || !slices.Contains(entryPolicyTypes, to) {
+			return data, nil
+		}
+		for _, key := range []string{"session_policy", "session_policy_file"} {
+			if m[key] == "" {
+				return nil, fmt.Errorf("%s must not be empty", key)
+			}
+		}
+		return data, nil
+	}
+}
+
 // decoderOptions returns the mapstructure options every config unmarshal must pass, re-composing viper's default hooks; md may be nil.
 func decoderOptions(md *mapstructure.Metadata) []viper.DecoderConfigOption {
 	return []viper.DecoderConfigOption{
 		viper.DecodeHook(mapstructure.ComposeDecodeHookFunc(
 			roleEntryHookFunc(),
+			emptyEntryPolicyHookFunc(),
 			stringToPatternsHookFunc(),
 			nilConditionHookFunc(),
 			mapstructure.StringToTimeDurationHookFunc(),

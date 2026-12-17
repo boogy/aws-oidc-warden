@@ -93,9 +93,9 @@ func fastMapping(raw any) (RoleMapping, bool) {
 		case "issuer":
 			r.Issuer, ok = v.(string)
 		case "session_policy":
-			r.SessionPolicy, ok = v.(string)
+			r.SessionPolicy, ok = fastNonEmpty(v)
 		case "session_policy_file":
-			r.SessionPolicyFile, ok = v.(string)
+			r.SessionPolicyFile, ok = fastNonEmpty(v)
 		case "roles":
 			r.Roles, ok = fastList(v, fastRoleEntry)
 		case "conditions":
@@ -143,9 +143,9 @@ func fastDefaults(raw any) (RoleGroupDefaults, bool) {
 		case "conditions":
 			d.Conditions, ok = fastCondition(v)
 		case "session_policy":
-			d.SessionPolicy, ok = v.(string)
+			d.SessionPolicy, ok = fastNonEmpty(v)
 		case "session_policy_file":
-			d.SessionPolicyFile, ok = v.(string)
+			d.SessionPolicyFile, ok = fastNonEmpty(v)
 		case "role_session_name":
 			d.RoleSessionName, ok = v.(string)
 		case "allow_session_name":
@@ -274,6 +274,12 @@ func fastPatterns(raw any) (Patterns, bool) {
 func fastString(raw any) (string, bool) {
 	s, ok := raw.(string)
 	return s, ok
+}
+
+// fastNonEmpty rejects "" so the mapstructure path reports it.
+func fastNonEmpty(raw any) (string, bool) {
+	s, ok := raw.(string)
+	return s, ok && s != ""
 }
 
 func fastBool(raw any) (bool, bool) {
