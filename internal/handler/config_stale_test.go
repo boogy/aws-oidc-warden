@@ -111,6 +111,58 @@ func TestConfigStaleDeniesMint(t *testing.T) {
 	assert.Equal(t, "github", rec["provider"])
 }
 
+func TestConfigStaleRemoteSourcesDefaultBound(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(c *config.Config)
+	}{
+		{"s3 overlay", func(c *config.Config) { c.S3ConfigBucket, c.S3ConfigPath = "b", "k.yaml" }},
+		{"s3 fragment", func(c *config.Config) {
+			c.RoleMappings = nil
+			c.ConfigFragments = []string{"s3://b/f.yaml"}
+			c.S3ConfigBucketOwner = "123456789012"
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := idpConfig(t, true, "", func(c *config.Config) {
+				c.ConfigReloadInterval = time.Second
+				tt.mutate(c)
+			})
+			var fail atomic.Bool
+			var fetch config.FetchFunc
+			if cfg.HasS3Overlay() {
+				fetch = func(context.Context) ([]byte, error) {
+					if fail.Load() {
+						return nil, errors.New("s3 unavailable")
+					}
+					return []byte("role_session_name: test\n"), nil
+				}
+			}
+			frag := func(context.Context, string, string, string) ([]byte, string, error) {
+				if fail.Load() {
+					return nil, "", errors.New("s3 unavailable")
+				}
+				return []byte(staleMappingsBody), "sha256:fixed", nil
+			}
+			clock := &fakeClock{}
+			p := config.NewProvider(cfg, cfg.ConfigReloadInterval, "yaml", fetch, config.WithFragmentFetcher(frag), config.WithClock(clock.now))
+			require.NoError(t, p.Refresh(context.Background()))
+			cons := mockConsumer(t)
+			proc, _ := staleProcessor(t, p, cons, &countingExtractor{inner: idpClaims(nil)})
+
+			fail.Store(true)
+			clock.advance(3100 * time.Millisecond)
+
+			_, err := proc.ProcessRequest(context.Background(), &handler.RequestData{Token: "t", Role: testRoleARN},
+				validator.ExtractionInput{Token: "t"}, "req-1", idpLogger(&bytes.Buffer{}))
+			require.ErrorIs(t, err, handler.ErrConfigStale)
+			assert.Zero(t, cons.assumeCalls)
+		})
+	}
+}
+
 type rejectingExtractor struct{}
 
 func (rejectingExtractor) Extract(context.Context, validator.ExtractionInput) (*types.Claims, error) {

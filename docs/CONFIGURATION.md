@@ -573,7 +573,7 @@ A mapping with `max_session_duration` over 1h or `idp_token: true` is issued thr
 | `AOW_CONFIG_RELOAD_INTERVAL`      | `config_reload_interval`      | Hot-reload the S3 config at most this often (e.g. `5m`, at least `1s`); `0` disables                                           | `0` (disabled)                    |
 | `AOW_CONFIG_FRAGMENTS`            | `config_fragments`            | Comma-separated fragment sources merged onto base config (local paths or `s3://` — see [Config fragments](#config-fragments))  | (empty)                           |
 | `AOW_MAPPINGS_FILE`               | `mappings_file`               | Local path or `s3://` URI of the role-mappings file (see [Split configuration](#split-configuration))                          | (empty)                           |
-| `AOW_MAPPINGS_MAX_STALE`          | `mappings_max_stale`          | Refuse requests with `503 config_stale` once mappings are older than this; `0` disables                                        | 3x reload interval (`s3://` only) |
+| `AOW_MAPPINGS_MAX_STALE`          | `mappings_max_stale`          | Refuse requests with `503 config_stale` once mappings are older than this; `0` disables                                        | 3x reload interval (S3 only)      |
 | `AOW_S3_CONFIG_BUCKET_OWNER`      | `s3_config_bucket_owner`      | 12-digit account ID sent as `ExpectedBucketOwner` on S3 config reads; required for `s3://` mappings or fragments               | (empty)                           |
 | `AOW_SESSION_POLICY_BUCKET`       | `session_policy_bucket`       | S3 bucket for `session_policy_file` lookups; unset with any `session_policy_file` logs `session_policy_bucket_unset` (Warn) | (empty)                           |
 | `AOW_SESSION_POLICY_BUCKET_OWNER` | `session_policy_bucket_owner` | 12-digit account ID sent as `ExpectedBucketOwner` on `session_policy_file` reads; unset logs `policy.s3_owner_unpinned` (Warn) | (empty)                           |
@@ -737,10 +737,10 @@ With `config_reload_interval` > 0, the mappings are re-read lazily at most once 
 
 `mappings_max_stale` bounds how old the last successful refresh may be.
 
-- Unset with an `s3://` `mappings_file` and `config_reload_interval` > 0: 3x the interval.
+- Unset with any S3 reload source (the S3 overlay, an `s3://` `mappings_file` or an `s3://` fragment) and `config_reload_interval` > 0: 3x the interval. A failure of any source keeps the clock running; only a fully successful refresh resets it.
 - Explicit `0` disables the check.
 - An explicit value must be at least 2x `config_reload_interval`.
-- A local-path `mappings_file` rejects any value > 0.
+- With only local sources, any value > 0 is rejected: local files never go stale.
 
 Past the limit every request gets `503 config_stale`, audited with `stage: config` and logged as `config.mappings_stale`. This covers `/verify` and the IdP mint path; the IdP discovery and JWKS documents keep serving. Static providers are never stale. The status is transient: retry with backoff or fail over ([GITHUB_ACTIONS.md](GITHUB_ACTIONS.md#request--response-contract)).
 
@@ -764,7 +764,7 @@ Whoever writes the mappings can grant roles and route them through the IdP (`idp
 
 `config_fragments` lists additional sources merged on top of the base config's `default_issuer`, `role_sets`, `role_mappings`, and `role_groups` (and _only_ those four keys; anything else in a fragment is a hard error). This lets teams own their own role-mapping fragment without touching the base config that defines `issuers`/hardening knobs/`tag_auth`. Each source may be listed once; a duplicate entry fails `Validate()`. Worked example with a base and three team fragments, each caller's outcome, rejected fragments, CI validation and a per-team bucket policy: [`docs/examples/fragments/README.md`](examples/fragments/README.md).
 
-Use fragments when several teams each own their grants; use [`mappings_file`](#split-configuration) when one file holds all of them. Unlike `mappings_file`, fragments allow inline `role_mappings`/`role_sets` in the base, and they have no `mappings_max_stale` bound.
+Use fragments when several teams each own their grants; use [`mappings_file`](#split-configuration) when one file holds all of them. Unlike `mappings_file`, fragments allow inline `role_mappings`/`role_sets` in the base; `s3://` fragments get the same `mappings_max_stale` bound.
 
 `s3://` fragments are fetched with the same conditional, owner-pinned read as the mappings file (`max_config_bytes` cap, `s3_config_bucket_owner` required; see [Split configuration](#split-configuration)).
 
@@ -921,7 +921,7 @@ This fetches the other fragments, so it needs S3 read access. When all fragments
 
 ## Hot-reloading
 
-When `s3_config_bucket`/`s3_config_path` are set (setting only one is a load error), the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept. `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). `cache` and the AWS clients are built once from the base config; an overlay does not change them.
+When `s3_config_bucket`/`s3_config_path` are set (setting only one is a load error), the process fetches and overlays that object at startup (failing fast if it's unreachable or invalid). If `config_reload_interval` is also > 0, the running service re-fetches the object at most once per that interval — checked lazily, once per request, via `Provider.RefreshIfDue` — and atomically swaps in a re-validated config; an invalid or unreachable reload is logged and the previous config is kept until `mappings_max_stale` (see [Freshness](#freshness)). `config_fragments` are re-resolved on the same cadence. Everything read per-request off the live `*config.Config` (issuers, `role_mappings`/`role_groups`/`role_sets`, `tag_auth`, session tags, ...) picks up a reload immediately with no restart; the `jwt_validation.mode`-selected extractor is fixed at cold start, so a reload changing the mode keeps the frozen one with a warning, and the reload is validated under the frozen mode only, rejected whole if invalid there (an unknown mode value is still rejected). `cache` and the AWS clients are built once from the base config; an overlay does not change them.
 
 ### Overlay merge semantics
 

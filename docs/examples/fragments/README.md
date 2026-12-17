@@ -18,7 +18,7 @@ The warden loads `service.yaml`, then reads each source in `config_fragments`, i
 | Files                     | One                                                | Any number, one per owner                                                                                      |
 | Inline grants in the base | Rejected                                           | Allowed; fragments append to them                                                                              |
 | `role_sets` in the base   | Rejected                                           | Allowed; every fragment can reference them                                                                     |
-| Staleness bound           | `mappings_max_stale` (default 3x the interval)     | None unless an `s3://` `mappings_file` is also set: a failing fragment keeps the last good config indefinitely |
+| Staleness bound           | `mappings_max_stale` (default 3x the interval)     | Same for `s3://` fragments; local-only fragments have none                                                     |
 | Typical use               | Platform owns service config, workloads own grants | Several teams, each with its own file and write permission                                                     |
 
 Both can be combined: the mappings file merges first, then fragments in order. A fragment may not appear in both lists.
@@ -295,7 +295,7 @@ Every pattern rule of the base applies too: a match-everything `subject` or cond
 
 ## Blast radius and revocation
 
-One invalid fragment fails the refresh for every team, not just its owner. The last good config keeps serving; without an `s3://` `mappings_file` there is no staleness limit. Deleting or breaking a fragment therefore revokes nothing: to remove a grant, upload a valid fragment without it. Validate every fragment in CI before upload.
+One invalid fragment fails the refresh for every team, not just its owner. The last good config keeps serving until `mappings_max_stale` (`s3://` fragments only), then requests get `503 config_stale`. Deleting or breaking a fragment therefore revokes nothing: to remove a grant, upload a valid fragment without it. Validate every fragment in CI before upload.
 
 ## Validating in CI
 

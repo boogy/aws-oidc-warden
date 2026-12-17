@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `cross_account` is enabled by default; an empty `allowed_accounts` admits any account, and load no longer warns about it. Set `cross_account.enabled: false` to keep cross-account blocked.
 - `config_fragments` and `mappings_file` entries naming one file under different spellings (`./m.yaml`, `m.yaml` and its absolute path, `%20` and a space in an S3 key) fail to load as duplicates.
+- `mappings_max_stale` also bounds the S3 config overlay and `s3://` `config_fragments`, with the same 3x-interval default, so a revoked mapping no longer stays grantable while those reloads keep failing. Migration: deployments on an S3 overlay or S3 fragments now return `503 config_stale` once reloads have failed for longer than the bound; set `mappings_max_stale: 0` to opt out.
 - An invalid `cache` block (unknown `type`, missing table, bucket or prefix) is a `Validate()` error, so `cmd/validate` catches it instead of the Lambda cold start.
 - `cmd/validate` runs the service's cold start itself, minus network warm-ups, so it rejects exactly what the Lambda rejects; `cache.NewCache` reuses `Cache.Validate`.
 - Config loads decode `role_mappings` and `role_groups` without reflection, falling back to mapstructure for non-canonical values: about 2.6x faster and 3x less memory at 10k mappings.
