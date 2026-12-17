@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"regexp/syntax"
 	"slices"
 	"strings"
 
@@ -14,8 +15,8 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
-// This file holds Validate()'s one advisory check: a condition key naming a
-// claim the issuer never issues (WARN-only, typo detection).
+// This file holds Validate()'s advisory checks (WARN-only, typo detection): a
+// condition key naming a claim the issuer never issues, and an unescaped dot.
 
 // githubClaimNames is the claim vocabulary of a GitHub Actions OIDC token:
 // every json tag on types.Claims (what the github provider unmarshals into)
@@ -168,4 +169,35 @@ func warnConditionGroup(nodes []*Condition, path, name, where string, known map[
 	for i, child := range nodes {
 		warnConditionKeysAt(child, fmt.Sprintf("%s.%s[%d]", path, name, i), where, known, underNoneOf)
 	}
+}
+
+// warnUnescapedDot flags a pattern that reads as a literal but whose bare `.` matches any character.
+func warnUnescapedDot(pattern string) {
+	tree, err := parsePattern(pattern)
+	if err != nil || !literalWithBareDot(tree) {
+		return
+	}
+	logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+		"pattern has an unescaped dot, which matches any character; write \\. for a literal dot",
+		slog.String("warning", "pattern_unescaped_dot"),
+		slog.String("pattern", pattern))
+}
+
+// literalWithBareDot reports whether tree is only literal runs and at least one unquantified any-character node.
+func literalWithBareDot(tree *syntax.Regexp) bool {
+	if tree.Op != syntax.OpConcat {
+		return false
+	}
+	lit, dot := false, false
+	for _, sub := range tree.Sub {
+		switch sub.Op {
+		case syntax.OpLiteral:
+			lit = true
+		case syntax.OpAnyCharNotNL, syntax.OpAnyChar:
+			dot = true
+		default:
+			return false
+		}
+	}
+	return lit && dot
 }

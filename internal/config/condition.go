@@ -124,6 +124,16 @@ func (rc regexCache) anchor(pattern string) (*matcher, error) {
 	return m, nil
 }
 
+// anchorWarn is anchor for an operator-written subject or condition pattern: it warns once per cache miss.
+func (rc regexCache) anchorWarn(pattern string) (*matcher, error) {
+	_, seen := rc[pattern]
+	m, err := rc.anchor(pattern)
+	if err == nil && !seen && m.re != nil {
+		warnUnescapedDot(pattern)
+	}
+	return m, err
+}
+
 // namedPatterns pairs a shorthand condition key with its patterns.
 type namedPatterns struct {
 	claim    string
@@ -404,7 +414,7 @@ func compileAnchoredCondition(pattern string, rc regexCache) (*matcher, error) {
 	if pattern == "" {
 		return nil, errors.New("pattern must not be empty")
 	}
-	m, err := rc.anchor(pattern)
+	m, err := rc.anchorWarn(pattern)
 	if errors.Is(err, errUniversalPattern) {
 		return nil, fmt.Errorf("pattern %q is too permissive; use a specific pattern", pattern)
 	}

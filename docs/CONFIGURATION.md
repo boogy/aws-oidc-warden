@@ -194,7 +194,7 @@ conditions:
 
 - **Patterns within one claim are OR-ed; separate claims are AND-ed.** So the block above reads: this repository, AND one of those two actors, AND a release tag, AND …
 - **Any claim the token carries can be used**, whether or not this project models it — nothing about the key list is GitHub-specific. Use the claim name your provider mints (`project_path`, `groups`, `sub`, `oid`, …).
-- Values are auto-anchored (`^(?:pattern)$`), so a literal string behaves like `==`.
+- Values are auto-anchored (`^(?:pattern)$`), so a string with no regex metacharacters behaves like `==`. A `.` is a metacharacter that matches any character: `acme/billing.api` also matches `acme/billing-api`, so write `acme/billing\.api` for a literal dot. A `subject` or condition value that is literal apart from bare dots logs the `pattern_unescaped_dot` warning, which fails `validate -strict`.
 - A claim whose value is itself a list matches when any element matches (see "List-valued claims" below).
 
 Three keys that predated this were spelled differently from the claim they checked. **v3 removes them** — write the claim name instead:

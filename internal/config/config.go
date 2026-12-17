@@ -1630,7 +1630,7 @@ func compileAnchoredSubject(pattern string, rc regexCache) (*matcher, error) {
 	if pattern == "" {
 		return nil, errors.New("subject pattern must not be empty")
 	}
-	m, err := rc.anchor(pattern)
+	m, err := rc.anchorWarn(pattern)
 	if errors.Is(err, errUniversalPattern) {
 		return nil, fmt.Errorf("subject pattern %q is too permissive; it matches every subject for this issuer — use a specific pattern", pattern)
 	}
