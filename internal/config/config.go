@@ -74,6 +74,12 @@ const (
 )
 
 // validateIdPSessionCap accepts 0 (unset) or 15m..12h in whole seconds.
+// IsJSONObject reports whether b is valid JSON whose top-level value is an object.
+func IsJSONObject(b []byte) bool {
+	t := bytes.TrimLeft(b, " \t\r\n")
+	return len(t) > 0 && t[0] == '{' && json.Valid(t)
+}
+
 func validateIdPSessionCap(field string, d time.Duration) error {
 	if d == 0 {
 		return nil
@@ -1192,11 +1198,8 @@ func (c *Config) Validate() error {
 		if m.SessionPolicy != "" && m.SessionPolicyFile != "" {
 			return fmt.Errorf("%s: set session_policy or session_policy_file, not both", label)
 		}
-		if m.SessionPolicy != "" {
-			var obj map[string]any
-			if err := json.Unmarshal([]byte(m.SessionPolicy), &obj); err != nil {
-				return fmt.Errorf("%s: session_policy is not a valid JSON object: %w", label, err)
-			}
+		if m.SessionPolicy != "" && !IsJSONObject([]byte(m.SessionPolicy)) {
+			return fmt.Errorf("%s: session_policy is not a valid JSON object", label)
 		}
 		if m.SessionPolicyFile != "" && c.S3SessionPolicyBucket == "" {
 			policyFileNoBucket++
