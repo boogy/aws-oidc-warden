@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1183,6 +1184,30 @@ func TestGitHubBotActorSessionTag(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// formatCounter is a claim value that counts how often it is formatted into a session tag.
+type formatCounter struct{ n *atomic.Int32 }
+
+func (c formatCounter) String() string { c.n.Add(1); return "probe" }
+
+func TestSessionTagsBuiltOncePerRequest(t *testing.T) {
+	for _, path := range []string{"assume_role", "mint"} {
+		t.Run(path, func(t *testing.T) {
+			cfg := idpConfig(t, path == "mint", "", func(c *config.Config) {
+				c.LogClaimValues = false
+				c.Issuers[0].SessionTags = map[string]string{"probe": "probe"}
+			})
+			var n atomic.Int32
+			raw := map[string]any{"repository": "org/repo", "probe": formatCounter{&n}}
+			cons := mockWI(t)
+			proc, _, _ := idpProcessorFor(t, cfg, cons, idpClaims(raw))
+			var buf bytes.Buffer
+			_, err := mint(t, proc, handler.RequestData{}, &buf)
+			require.NoError(t, err)
+			assert.Equal(t, int32(1), n.Load(), "session tags must be built exactly once per request")
+		})
 	}
 }
 
