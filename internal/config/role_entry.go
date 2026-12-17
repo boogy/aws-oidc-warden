@@ -128,9 +128,9 @@ func (r RoleEntry) validate() error {
 	switch {
 	case r.AllowedAccounts != nil && r.RolePattern == "":
 		return errors.New("allowed_accounts requires role_pattern")
-	case r.SessionPolicy != nil && *r.SessionPolicy == "":
+	case r.SessionPolicy != nil && strings.TrimSpace(*r.SessionPolicy) == "":
 		return errors.New("session_policy must not be empty")
-	case r.SessionPolicyFile != nil && *r.SessionPolicyFile == "":
+	case r.SessionPolicyFile != nil && strings.TrimSpace(*r.SessionPolicyFile) == "":
 		return errors.New("session_policy_file must not be empty")
 	case r.RoleSessionName != nil && *r.RoleSessionName == "":
 		return errors.New("role_session_name must not be empty")

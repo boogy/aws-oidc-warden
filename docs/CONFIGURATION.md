@@ -509,7 +509,7 @@ A role name any pattern covers in an account is never tag-authorized there, unde
 
 #### Multi-subject entries share one policy
 
-This is the question a multi-subject entry usually raises: the entry's session policy, inline `session_policy` or S3 `session_policy_file`, applies to **every** subject the entry lists. An entry sets one or the other; setting both fails to load. The S3 key is a literal string with no subject interpolation, so one entry cannot vary the policy per subject. If you need per-subject policies, declare separate entries.
+This is the question a multi-subject entry usually raises: the entry's session policy, inline `session_policy` or S3 `session_policy_file`, applies to **every** subject the entry lists. An entry sets one or the other; setting both fails to load, and so does an empty or whitespace-only `session_policy` or `session_policy_file` (`""`, `" "`) on an entry or on `role_groups[].defaults`; `null` or omitting the key still means no policy. The S3 key is a literal string with no subject interpolation, so one entry cannot vary the policy per subject. If you need per-subject policies, declare separate entries.
 
 A session policy only narrows: it must contain an `Allow`, and a Deny-only policy leaves the session with no permissions. See [SESSION_POLICIES.md](SESSION_POLICIES.md).
 

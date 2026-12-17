@@ -118,6 +118,8 @@ func TestDecodeParity(t *testing.T) {
 		{"scalar subjects", "role_groups:\n  - subjects: \"a,b\"\n", false},
 		{"null subject", "role_mappings:\n  - subject:\n", false},
 		{"null conditions", "role_mappings:\n  - subject: s\n    conditions:\n", false},
+		{"empty entry session_policy", "role_mappings:\n  - subject: s\n    session_policy: \"\"\n", false},
+		{"empty defaults session_policy_file", "role_groups:\n  - subjects: [s]\n    defaults: {session_policy_file: \"\"}\n", false},
 		{"null role setting", "role_mappings:\n  - subject: s\n    roles: [{role: r, session_policy: }]\n", false},
 		{"role object without role", "role_mappings:\n  - subject: s\n    roles: [{session_policy: p}]\n", false},
 		{"int tag value", "role_mappings:\n  - subject: s\n    session_tags: {n: 1}\n", false},
@@ -213,4 +215,54 @@ func decodeBenchDoc(n int) string {
 func TestFastRolesRejectsUnfoldedKey(t *testing.T) {
 	_, _, ok := fastRoles(map[string]any{"role_mappings": []any{map[string]any{"subject": "s", "conditions": map[string]any{"Ref": "main"}}}})
 	require.False(t, ok)
+}
+
+func TestEmptyEntrySessionPolicyFailsLoad(t *testing.T) {
+	const mapping = "role_mappings:\n  - subject: acme/app\n    roles: [\"" + rsApply + "\"]\n"
+	const group = "role_groups:\n  - subjects: [acme/app]\n    defaults:\n      roles: [\"" + rsApply + "\"]\n"
+	type row struct{ name, doc, wantErr, wantFile string }
+	rows := []row{
+		{"absent key still loads", mapping, "", ""},
+		{"mapping empty session_policy", mapping + "    session_policy: \"\"\n", "session_policy must not be empty", ""},
+		{"mapping empty session_policy_file", mapping + "    session_policy_file: \"\"\n", "session_policy_file must not be empty", ""},
+		{"mapping null session_policy still loads", mapping + "    session_policy:\n", "", ""},
+		{"mapping null session_policy_file still loads", mapping + "    session_policy_file:\n", "", ""},
+		{"mapping padded session_policy_file loads unchanged", mapping + "    session_policy_file: \" p.json \"\n", "", " p.json "},
+		{"mapping padded session_policy loads", mapping + "    session_policy: \" {} \"\n", "", ""},
+		{"group defaults absent key still loads", group, "", ""},
+		{"group defaults empty session_policy", group + "      session_policy: \"\"\n", "session_policy must not be empty", ""},
+		{"group defaults empty session_policy_file", group + "      session_policy_file: \"\"\n", "session_policy_file must not be empty", ""},
+		{"group defaults null session_policy still loads", group + "      session_policy:\n", "", ""},
+		{"group defaults padded session_policy_file loads unchanged", group + "      session_policy_file: \"\\tp.json\"\n", "", "\tp.json"},
+	}
+	for _, lvl := range []struct{ name, doc, indent string }{{"mapping", mapping, "    "}, {"group defaults", group, "      "}} {
+		for _, key := range []string{"session_policy", "session_policy_file"} {
+			for _, ws := range []struct{ name, yaml string }{{"space", `" "`}, {"tab", `"\t"`}, {"newline", `"\n"`}} {
+				rows = append(rows, row{lvl.name + " " + ws.name + " " + key, lvl.doc + lvl.indent + key + ": " + ws.yaml + "\n", key + " must not be empty", ""})
+			}
+		}
+	}
+	for _, tc := range rows {
+		for _, d := range []struct {
+			name string
+			fn   func(*viper.Viper, *Config) error
+		}{
+			{"mapstructure", func(v *viper.Viper, c *Config) error { return slowUnmarshal(v, c, nil) }},
+			{"fast", func(v *viper.Viper, c *Config) error { return unmarshal(v, c, &c.RoleMappings, &c.RoleGroups, nil) }},
+		} {
+			t.Run(tc.name+"/"+d.name, func(t *testing.T) {
+				var c Config
+				err := d.fn(readViper(t, rsHeader+tc.doc), &c)
+				if err == nil {
+					err = c.Validate()
+				}
+				if tc.wantErr == "" {
+					require.NoError(t, err)
+					require.Equal(t, tc.wantFile, c.effective[0].SessionPolicyFile)
+					return
+				}
+				require.ErrorContains(t, err, tc.wantErr)
+			})
+		}
+	}
 }
