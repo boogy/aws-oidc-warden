@@ -1514,8 +1514,8 @@ func (c *Config) validateMaxStale() error {
 		return errors.New("mappings_max_stale must not be negative")
 	case d == 0:
 		return nil
-	case !isS3URI(c.MappingsFile):
-		return errors.New("mappings_max_stale requires an s3:// mappings_file")
+	case !c.hasRemoteReloadSource():
+		return errors.New("mappings_max_stale requires an S3 config overlay or an s3:// mappings_file or config_fragments entry")
 	case c.ConfigReloadInterval <= 0:
 		return errors.New("mappings_max_stale requires config_reload_interval > 0")
 	case d < 2*c.ConfigReloadInterval:
@@ -1532,12 +1532,17 @@ func (c *Config) EffectiveMaxConfigBytes() int {
 	return c.MaxConfigBytes
 }
 
-// effectiveMappingsMaxStale resolves the unset default: 3x the reload interval for an s3:// mappings_file.
+// hasRemoteReloadSource reports whether any reload source is read from S3.
+func (c *Config) hasRemoteReloadSource() bool {
+	return c.HasS3Overlay() || slices.ContainsFunc(c.fragmentSources(), isS3URI)
+}
+
+// effectiveMappingsMaxStale resolves the unset default: 3x the reload interval when any reload source is remote.
 func (c *Config) effectiveMappingsMaxStale() time.Duration {
 	if c.MappingsMaxStale != nil {
 		return *c.MappingsMaxStale
 	}
-	if !isS3URI(c.MappingsFile) || c.ConfigReloadInterval <= 0 {
+	if !c.hasRemoteReloadSource() || c.ConfigReloadInterval <= 0 {
 		return 0
 	}
 	return 3 * c.ConfigReloadInterval
