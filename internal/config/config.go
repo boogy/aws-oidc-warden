@@ -322,6 +322,7 @@ type Config struct {
 	MaxConfigBytes       int            `mapstructure:"max_config_bytes"       json:"max_config_bytes,omitempty"`       // Size cap for config objects, fragments and session policies; base-only; default 1 MiB
 	JWKSRefetchCooldown  time.Duration  `mapstructure:"jwks_refetch_cooldown"  json:"jwks_refetch_cooldown,omitempty"`  // Minimum interval between forced JWKS refetches per (issuer,kid); default 60s
 	AllowInsecureIssuers bool           `mapstructure:"allow_insecure_issuers" json:"allow_insecure_issuers,omitempty"` // Dev-only: permit http:// issuer/jwks_uri
+	JTIReplayProtection  bool           `mapstructure:"jti_replay_protection"  json:"jti_replay_protection,omitempty"`  // Deny a second use of one issuer+jti; requires cache.type dynamodb
 
 	// Rebuilt by every Validate() so a hot-reload clone stays idempotent.
 	estimatedRolesPerMapping int                        `mapstructure:"-" json:"-"` // Calculated during Validate for efficient memory allocation
@@ -449,6 +450,9 @@ var envBindings = []envBinding{
 	}},
 	{"session_tags_transitive", func(c *Config, v string) {
 		envBool("session_tags_transitive", v, func(b bool) { c.SessionTagsTransitive = b })
+	}},
+	{"jti_replay_protection", func(c *Config, v string) {
+		envBool("jti_replay_protection", v, func(b bool) { c.JTIReplayProtection = b })
 	}},
 
 	// Durations (warn-and-skip on parse error).
@@ -649,6 +653,7 @@ func (c *Config) LoadConfig() error {
 	viper.SetDefault("log_claim_values", true)
 	viper.SetDefault("audit_required", true)
 	viper.SetDefault("session_tags_transitive", false)
+	viper.SetDefault("jti_replay_protection", false)
 
 	// Driven by envBindings so reapplyEnvOverrides cannot drift.
 	for _, b := range envBindings {
@@ -1439,7 +1444,25 @@ func (c *Config) Validate() error {
 	if c.JWTValidation.Mode == "alb" && len(c.Issuers) != 1 {
 		return fmt.Errorf("jwt_validation.mode alb requires exactly one configured issuer, got %d", len(c.Issuers))
 	}
+	if err := c.validateReplayProtection(); err != nil {
+		return err
+	}
 
+	return nil
+}
+
+// validateReplayProtection admits jti_replay_protection only where a jti can be consumed atomically across instances.
+func (c *Config) validateReplayProtection() error {
+	if !c.JTIReplayProtection {
+		return nil
+	}
+	if c.Cache == nil || c.Cache.Type != "dynamodb" {
+		return errors.New("jti_replay_protection requires cache.type dynamodb: the memory and s3 backends cannot consume a jti atomically across instances")
+	}
+	// The ALB-signed header carries IdP userinfo claims, not the ID token's jti.
+	if c.JWTValidation.Mode == "alb" {
+		return errors.New("jti_replay_protection is not supported in jwt_validation.mode alb: the ALB-signed header carries IdP userinfo claims, not the ID token's jti")
+	}
 	return nil
 }
 

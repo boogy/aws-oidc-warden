@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/boogy/aws-oidc-warden/internal/aws"
+	"github.com/boogy/aws-oidc-warden/internal/cache"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/idp"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
@@ -101,6 +102,12 @@ func (h *AwsApiGateway) newResponseWithHeaders(statusCode int, body string, extr
 // WithIdP enables the IdP routes and returns the handler.
 func (h *AwsApiGateway) WithIdP(s *idp.Service) *AwsApiGateway {
 	h.processor.WithIdP(s)
+	return h
+}
+
+// WithReplayGuard sets the jti replay store and returns the handler.
+func (h *AwsApiGateway) WithReplayGuard(g cache.ReplayGuard) *AwsApiGateway {
+	h.processor.WithReplayGuard(g)
 	return h
 }
 

@@ -70,10 +70,11 @@ The status code tells your client whether retrying is worth anything:
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | `400 invalid_request`             | Malformed body, token over 16384 bytes, or a `role` ARN that IAM cannot hold                                   | **No** — deterministic                               |
 | `401 token_invalid`               | Signature, issuer, audience or time bounds failed                                                              | **No** — deterministic                               |
+| `401 token_replayed`              | `jti_replay_protection` is on and this token already obtained credentials                                      | **Only with a fresh token**                          |
 | `503 issuer_keys_unavailable`     | The issuer's discovery, JWKS or ALB key endpoint was unreachable or answered 429/5xx                           | **Yes** — transient                                  |
 | `403 permission_denied`           | _This service_ refused: no mapping matched, a condition failed, or `cross_account` excludes the role's account | **No** — deterministic                               |
 | `403 assume_role_denied`          | _AWS STS_ refused a role this service authorized (trust policy)                                                | **No** — deterministic                               |
-| `500 assume_role_failed`          | Throttling, expired broker credentials, or a malformed session policy                                          | **Yes** — transient¹                                 |
+| `500 assume_role_failed`          | Throttling, expired broker credentials, or a malformed session policy                                          | **Yes** — transient¹ ³                               |
 | `500 policy_error`                | The mapping's S3 session policy is missing, unreadable or invalid                                              | **No** — deterministic²                              |
 | `500 audit_write_failed`          | `audit_required` is on and the audit write to S3 failed                                                        | **No** — deterministic²                              |
 | `403 idp_not_permitted`           | Over 1h for a mapping with neither `idp_token` nor `max_session_duration` over 1h (not under `idp.only`)       | **No** — deterministic                               |
@@ -88,14 +89,17 @@ The status code tells your client whether retrying is worth anything:
 | `405 method_not_allowed`          | Not `GET`/`HEAD` on a discovery/JWKS path                                                                      | **No** — deterministic                               |
 | `500 idp_token_too_large`         | Minted token or packed policy over the STS limit; reduce session tags or the session policy                    | **No** — deterministic                               |
 | `503 idp_signing_unavailable`     | KMS signing unavailable or throttled; also the kill-switch answer over 1h, or for any request under `idp.only` | **Yes** — transient                                  |
-| `503 idp_exchange_unavailable`    | STS could not reach the IdP discovery or JWKS document, or reported the minted token expired                   | **Yes** — transient                                  |
+| `503 idp_exchange_unavailable`    | STS could not reach the IdP discovery or JWKS document, or reported the minted token expired                   | **Yes** — transient³                                 |
 | `503 config_stale`                | Role mappings are older than `mappings_max_stale`                                                              | **Yes** — transient, retry with backoff or fail over |
 | `503 role_tags_unavailable`       | Tag-auth could not read the role's IAM tags (throttling, the warden's read budget, AWS server fault, network error or timeout)           | **Yes** — transient                                  |
+| `503 replay_check_unavailable`    | `jti_replay_protection` could not write its DynamoDB item; the write may have landed                           | **Yes, with a fresh token** — transient              |
 | `502` / `503` / timeout           | The endpoint is unhealthy or unreachable                                                                       | **Yes**                                              |
 
 ¹ Unless it persists: a malformed session policy fails the same way in every region — the log's `stsErrorCode` is `MalformedPolicyDocument`.
 
 ² A missing S3 object or IAM grant (`s3:GetObject`; `s3:PutObject` + `s3:PutObjectTagging` on the audit bucket). Transient S3 errors are already retried server-side, and an `audit_write_failed` retry mints and discards real credentials.
+
+³ Under `jti_replay_protection` the token's `jti` is spent before the STS call, so retry with a fresh token.
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]

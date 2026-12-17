@@ -608,8 +608,11 @@ Top-level, apply across every configured issuer and every `jwt_validation.mode`.
 | `AOW_MAX_CONFIG_BYTES`       | `max_config_bytes`       | Size cap for the S3 overlay, `mappings_file`, each fragment and each session policy; larger is an error (max 64 MiB) | `1048576` (1 MiB)  |
 | `AOW_JWKS_REFETCH_COOLDOWN`  | `jwks_refetch_cooldown`  | Minimum interval between forced JWKS refetches per `(issuer, kid)` — bounds the cost of an unknown-`kid` DoS attempt | `60s`              |
 | `AOW_ALLOW_INSECURE_ISSUERS` | `allow_insecure_issuers` | Dev-only: permit `http://` issuer/`jwks_uri` for loopback hosts only (`127.0.0.1`, `::1`, `localhost`)               | `false`            |
+| `AOW_JTI_REPLAY_PROTECTION`  | `jti_replay_protection`  | Spend each token's `jti` once, in the DynamoDB cache table; requires `cache.type: dynamodb`, not `alb` mode          | `false`            |
 
 `max_config_bytes` is base-only (file or env): the overlay cannot change the cap that bounds its own read, and one that sets it (or `s3_config_bucket_owner` / `session_policy_bucket_owner` / `log_bucket_owner` / `s3_config_bucket` / `s3_config_path`) to a different value logs an `overlay_base_only_keys_ignored` warning. `max_token_bytes: 0`, `max_config_bytes: 0`, `max_token_lifetime: 0`, and `max_token_age: 0` mean "use the default", not "disable". `jwt_leeway: 0` is honored as zero leeway; only an unset `jwt_leeway` gets the `30s` default. There is currently no way to opt out of the `max_token_lifetime`/`max_token_age` caps entirely; set them to a large duration instead. A negative value for any of these knobs is a config validation error; `jwt_leeway` above `120s` and `max_token_bytes` above `16384` (the handler's fixed token cap) are also rejected.
+
+`jti_replay_protection: true` denies a token without a `jti` (`401 token_invalid`) and a second use of the same issuer and `jti` (`401 token_replayed`); a store failure fails closed (`503 replay_check_unavailable`). It costs one DynamoDB write per issued credential and needs no new IAM action. A client must request a fresh token per role request. Enabling it with `cache.type` `memory` or `s3`, or with `jwt_validation.mode: alb`, fails `Validate()`. See [ARCHITECTURE.md — Token Replay](ARCHITECTURE.md#5-token-replay).
 
 ### Logging & Audit Settings
 

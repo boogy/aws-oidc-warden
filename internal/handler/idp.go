@@ -144,6 +144,9 @@ func (r *RequestProcessor) issueIdP(ctx context.Context, o *authzOutcome, role s
 		slog.String("kid", tok.KeyID),
 		slog.Time("expiresAt", tok.ExpiresAt))
 
+	if err := r.consumeJTI(ctx, o); err != nil {
+		return nil, err
+	}
 	creds, err := r.consumer.AssumeRoleWithWebIdentity(ctx, role, sessionName, tok.Value, sessionPolicy, duration)
 	rec.TokenID = tok.ID
 	if errors.Is(err, aws.ErrAccountNotAllowed) {

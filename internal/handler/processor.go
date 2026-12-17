@@ -11,6 +11,7 @@ import (
 
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/boogy/aws-oidc-warden/internal/aws"
+	"github.com/boogy/aws-oidc-warden/internal/cache"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/idp"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
@@ -30,6 +31,13 @@ type RequestProcessor struct {
 	routes         *idpRoutes
 	idpIssuer      string
 	sourceIdentity *sourceIdentityTemplate // nil when the source_identity claim is off
+	replay         cache.ReplayGuard       // nil unless cache.type was dynamodb at cold start
+}
+
+// WithReplayGuard sets the store jti_replay_protection consumes jtis in; nil makes enabled protection fail closed.
+func (r *RequestProcessor) WithReplayGuard(g cache.ReplayGuard) *RequestProcessor {
+	r.replay = g
+	return r
 }
 
 // WithIdP enables the IdP mint path; a nil service leaves it disabled.
@@ -320,6 +328,9 @@ func (r *RequestProcessor) issueAssumeRole(ctx context.Context, o *authzOutcome,
 	if err != nil {
 		return nil, err
 	}
+	if err := r.consumeJTI(ctx, o); err != nil {
+		return nil, err
+	}
 	credentials, err := r.consumer.AssumeRole(ctx, requestedRole, sessionName, sessionPolicy, &duration, tags, cfg.SessionTagsTransitive)
 	if errors.Is(err, aws.ErrAccountNotAllowed) {
 		reason := reasonAccountNotAllowed
@@ -348,6 +359,33 @@ func (r *RequestProcessor) issueAssumeRole(ctx context.Context, o *authzOutcome,
 		return nil, err
 	}
 	return &IssuedCredentials{Credentials: *credentials}, nil
+}
+
+// consumeJTI spends the token's jti under jti_replay_protection; it runs after every local check so only an authorized caller can spend one.
+func (r *RequestProcessor) consumeJTI(ctx context.Context, o *authzOutcome) error {
+	if !o.cfg.JTIReplayProtection {
+		return nil
+	}
+	c := o.claims
+	if c.ID == "" || c.ExpiresAt == nil {
+		return r.refuse(ctx, o, "replay", "token has no jti", "Token has no jti", fmt.Errorf("%w: token has no jti", ErrTokenValidationFailed))
+	}
+	if r.replay == nil {
+		logevent.Error(ctx, o.log, logevent.TokenReplayCheckFailure, "jti replay store unavailable",
+			slog.String("error", "no replay store: cache.type was not dynamodb at cold start"))
+		return r.refuse(ctx, o, "replay", "jti replay store unavailable", "Replay check unavailable", ErrReplayCheckUnavailable)
+	}
+	err := r.replay.Consume(ctx, c.Issuer, c.ID, c.ExpiresAt.Add(o.cfg.LeewayOrDefault()))
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, cache.ErrTokenReplayed):
+		logevent.Warn(ctx, o.log, logevent.TokenReplayDetected, "token jti already used", slog.String("issuer", c.Issuer))
+		return r.refuse(ctx, o, "replay", "token jti already used", "Token replayed", ErrTokenReplayed)
+	default:
+		logevent.Error(ctx, o.log, logevent.TokenReplayCheckFailure, "jti replay store write failed", slog.String("error", err.Error()))
+		return r.refuse(ctx, o, "replay", "jti replay store write failed", "Replay check unavailable", fmt.Errorf("%w: %w", ErrReplayCheckUnavailable, err))
+	}
 }
 
 // grantScope resolves the session policy and ABAC tags shared by the AssumeRole and IdP grants; on error the deny is already recorded.

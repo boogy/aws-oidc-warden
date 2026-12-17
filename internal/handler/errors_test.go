@@ -40,6 +40,8 @@ func TestClassifyError(t *testing.T) {
 		{ErrAuditWriteFailed, "audit_write_failed", http.StatusInternalServerError},
 		{ErrConfigStale, "config_stale", http.StatusServiceUnavailable},
 		{ErrRoleTagsUnavailable, "role_tags_unavailable", http.StatusServiceUnavailable},
+		{ErrTokenReplayed, "token_replayed", http.StatusUnauthorized},
+		{ErrReplayCheckUnavailable, "replay_check_unavailable", http.StatusServiceUnavailable},
 		{fmt.Errorf("%w: %w", ErrConfigStale, ErrAuditWriteFailed), "audit_write_failed", http.StatusInternalServerError},
 		{ErrIdPNotPermitted, "idp_not_permitted", http.StatusForbidden},
 		{ErrIdPSubjectInvalid, "idp_subject_invalid", http.StatusForbidden},
