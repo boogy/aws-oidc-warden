@@ -71,7 +71,7 @@ The status code tells your client whether retrying is worth anything:
 | `400 invalid_request`             | Malformed body, token over 16384 bytes, or a `role` ARN that IAM cannot hold                                   | **No** — deterministic                               |
 | `401 token_invalid`               | Signature, issuer, audience or time bounds failed                                                              | **No** — deterministic                               |
 | `401 token_replayed`              | `jti_replay_protection` is on and this token already obtained credentials                                      | **Only with a fresh token**                          |
-| `503 issuer_keys_unavailable`     | The issuer's discovery, JWKS or ALB key endpoint was unreachable or answered 429/5xx                           | **Yes** — transient                                  |
+| `503 issuer_keys_unavailable`     | The issuer's discovery, JWKS or ALB key endpoint was unreachable, broke off mid-response or answered 429/5xx   | **Yes** — transient                                  |
 | `403 permission_denied`           | _This service_ refused: no mapping matched, a condition failed, or `cross_account` excludes the role's account | **No** — deterministic                               |
 | `403 session_tag_invalid`         | A claim mapped to a session tag holds a value STS cannot accept (e.g. branch `dev#1`)                          | **No** — deterministic                               |
 | `403 assume_role_denied`          | _AWS STS_ refused a role this service authorized (trust policy)                                                | **No** — deterministic                               |

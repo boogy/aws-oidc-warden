@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `kid` published while an older JWKS fetch was running is fetched once more instead of being denied for the full `jwks_refetch_cooldown`.
 - A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
+- An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
 
 ## [5.1.0] - 2026-12-18
 

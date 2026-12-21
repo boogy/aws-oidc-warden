@@ -290,7 +290,7 @@ func (t *TokenValidator) discoverJWKSURI(ctx context.Context, spec *issuerSpec) 
 		Issuer  string `json:"issuer"`
 		JwksURI string `json:"jwks_uri"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&discovery); err != nil {
+	if err := json.NewDecoder(io.LimitReader(upstreamBody{resp.Body}, 1<<20)).Decode(&discovery); err != nil {
 		logevent.Error(ctx, nil, logevent.JWKSDiscoveryFailure, "failed to parse OIDC configuration",
 			issuerAttrs(spec.Issuer, slog.String("error", err.Error()))...)
 		return "", fmt.Errorf("failed to parse OIDC configuration: %w", err)
@@ -299,6 +299,17 @@ func (t *TokenValidator) discoverJWKSURI(ctx context.Context, spec *issuerSpec) 
 		return "", fmt.Errorf("discovery document issuer %q does not match configured issuer %q", discovery.Issuer, spec.Issuer)
 	}
 	return discovery.JwksURI, nil
+}
+
+// upstreamBody marks an interrupted transfer, but not a clean end, as ErrJWKSUnavailable.
+type upstreamBody struct{ io.Reader }
+
+func (b upstreamBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		err = fmt.Errorf("%w: reading response body: %w", ErrJWKSUnavailable, err)
+	}
+	return n, err
 }
 
 // upstreamStatusErr marks err as ErrJWKSUnavailable when status is 429 or 5xx.
@@ -336,7 +347,7 @@ func (t *TokenValidator) getJWKS(ctx context.Context, issuer, jwksURI string) (*
 	}
 
 	var jwks types.JWKS
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&jwks); err != nil {
+	if err := json.NewDecoder(io.LimitReader(upstreamBody{resp.Body}, 1<<20)).Decode(&jwks); err != nil {
 		logevent.Error(ctx, nil, logevent.JWKSFetchFailure, "failed to parse JWKS",
 			issuerAttrs(issuer, slog.String("error", err.Error()))...)
 		return nil, resp.StatusCode, fmt.Errorf("failed to parse JWKS: %w", err)

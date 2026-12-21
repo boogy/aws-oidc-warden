@@ -50,7 +50,7 @@ var (
 	ErrTokenLifetimeExceeded = errors.New("token lifetime exceeds maximum allowed")
 	// ErrTokenTooOld is returned when now-iat exceeds MaxTokenAge.
 	ErrTokenTooOld = errors.New("token age exceeds maximum allowed")
-	// ErrJWKSUnavailable marks an issuer discovery or JWKS endpoint that is unreachable or answering 429/5xx.
+	// ErrJWKSUnavailable marks an issuer discovery or JWKS endpoint that is unreachable, interrupted mid-response or answering 429/5xx.
 	ErrJWKSUnavailable = errors.New("issuer signing keys unavailable")
 )
 

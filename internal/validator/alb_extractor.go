@@ -399,7 +399,7 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 		}
 		return res.Val.(*ecdsa.PublicKey), nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, deadlineUnavailable(ctx.Err())
 	}
 }
 
@@ -426,7 +426,7 @@ func (a *ALBExtractor) downloadPublicKey(ctx context.Context, keyURL, region, ki
 		return nil, upstreamStatusErr(fmt.Errorf("ALB key endpoint returned HTTP %d for kid %q", resp.StatusCode, kid), resp.StatusCode)
 	}
 
-	pemBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	pemBytes, err := io.ReadAll(io.LimitReader(upstreamBody{resp.Body}, 4096))
 	if err != nil {
 		return nil, err
 	}

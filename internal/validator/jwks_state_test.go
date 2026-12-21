@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/cache"
@@ -346,4 +348,83 @@ func TestFetchJWKS_UnreachableIssuerIsJWKSUnavailable(t *testing.T) {
 	v, _ := clockValidator(cache.NewMemoryCache())
 	_, err := v.fetchJWKS(context.Background(), newIssuerSpec(&config.IssuerConfig{Issuer: srv.URL}), false)
 	require.ErrorIs(t, err, ErrJWKSUnavailable)
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestKeyFetch_InterruptedBodyIsJWKSUnavailable(t *testing.T) {
+	const (
+		issuer    = "https://issuer.example"
+		discovery = `{"issuer":"` + issuer + `","jwks_uri":"` + issuer + `/jwks"}`
+		jwks      = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
+	)
+	_, pemKey := newTestKeyPEM(t)
+	reset := errors.New("connection reset by peer")
+
+	sites := []struct{ name, path, good string }{
+		{"discovery", "/.well-known/openid-configuration", discovery},
+		{"jwks", "/jwks", jwks},
+		{"alb", "/alb/kid", string(pemKey)},
+	}
+	for _, site := range sites {
+		half := site.good[:len(site.good)/2]
+		for _, tt := range []struct {
+			name        string
+			body        io.Reader
+			unavailable bool
+		}{
+			{"reset", io.MultiReader(strings.NewReader(half), iotest.ErrReader(reset)), true},
+			{"timeout", io.MultiReader(strings.NewReader(half), iotest.ErrReader(context.DeadlineExceeded)), true},
+			{"short of content-length", io.MultiReader(strings.NewReader(half), iotest.ErrReader(io.ErrUnexpectedEOF)), true},
+			{"cleanly ended but incomplete", strings.NewReader(half), false},
+			{"malformed", strings.NewReader("<html>"), false},
+			{"oversized", io.MultiReader(strings.NewReader(`{"pad":"`), strings.NewReader(strings.Repeat("a", 2<<20))), false},
+		} {
+			t.Run(site.name+"/"+tt.name, func(t *testing.T) {
+				hits := 0
+				client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					var body io.Reader = strings.NewReader(discovery)
+					if r.URL.Path == site.path {
+						hits++
+						body = tt.body
+					}
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body), Header: http.Header{}}, nil
+				})}
+				fetch := func() error {
+					_, err := NewTokenValidator(config.NewStaticProvider(&config.Config{}), cache.NewMemoryCache(), WithHTTPClient(client)).
+						fetchJWKS(context.Background(), newIssuerSpec(&config.IssuerConfig{Issuer: issuer}), false)
+					return err
+				}
+				if site.name == "alb" {
+					fetch = func() error {
+						_, err := NewALBExtractor(config.NewStaticProvider(&config.Config{}), WithALBKeyEndpoint(issuer+"/alb/%s"), WithALBHTTPClient(client)).
+							fetchPublicKey(context.Background(), "us-east-1", "kid")
+						return err
+					}
+				}
+				err := fetch()
+				require.Error(t, err)
+				assert.Equal(t, 1, hits)
+				assert.Equal(t, tt.unavailable, errors.Is(err, ErrJWKSUnavailable), "err: %v", err)
+			})
+		}
+	}
+}
+
+func TestFetchJWKS_CompleteDocumentSurvivesLaterReset(t *testing.T) {
+	const issuer = "https://issuer.example"
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		doc := `{"issuer":"` + issuer + `","jwks_uri":"` + issuer + `/jwks"}`
+		if r.URL.Path == "/jwks" {
+			doc = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
+		}
+		body := io.MultiReader(strings.NewReader(doc), iotest.ErrReader(errors.New("connection reset by peer")))
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body), Header: http.Header{}}, nil
+	})}
+	v := NewTokenValidator(config.NewStaticProvider(&config.Config{}), cache.NewMemoryCache(), WithHTTPClient(client))
+	jwks, err := v.fetchJWKS(context.Background(), newIssuerSpec(&config.IssuerConfig{Issuer: issuer}), false)
+	require.NoError(t, err)
+	assert.Len(t, jwks.Keys, 1)
 }
