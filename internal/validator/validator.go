@@ -125,7 +125,9 @@ type TokenValidator struct {
 	jwksURICache sync.Map // issuer -> discoveredURI
 	jwksState    jwksState
 	sfGroup      singleflight.Group
-	flights      sync.Map // jwksCacheKey -> *jwksFlight
+	flightMu     sync.Mutex
+	flights      map[string]*jwksFlight // jwksCacheKey -> running forced refetch; guarded by flightMu
+	refetchGen   atomic.Uint64          // bumped as each forced refetch ends
 }
 
 // TokenValidatorOption customizes a TokenValidator at construction time.
@@ -156,6 +158,7 @@ func NewTokenValidator(provider *config.Provider, jwksCache cache.Cache, opts ..
 	}
 
 	t.refetch = newRefetchLimiter(t.timeNow)
+	t.flights = make(map[string]*jwksFlight)
 	t.keyMemo = newKeyMemo()
 	t.rebuildSnapshot(cfg)
 	return t
@@ -249,6 +252,7 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 	)
 
 	// Step 4: verify signature against this issuer's cached JWKS.
+	gen := t.refetchGen.Load()
 	jwks, err := t.fetchJWKS(ctx, spec, false)
 	if err != nil {
 		return nil, err
@@ -263,19 +267,27 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 		if serr := t.fetchSuppressed(ctx, spec); serr != nil {
 			return nil, serr
 		}
-		if t.refetch.allow(spec.Issuer, kid, cfg.JWKSRefetchCooldown) {
+		if flight, won := t.reserveRefetch(spec, kid, cfg.JWKSRefetchCooldown); won {
 			logevent.Info(ctx, nil, logevent.JWKSRefetchForced, "signing key not found in cached JWKS; refetching",
 				issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
-			if jwks, err = t.fetchJWKS(ctx, spec, true); err != nil {
+			if jwks, err = t.forceRefetch(ctx, spec, flight); err != nil {
 				t.refetch.release(spec.Issuer, kid)
 				return nil, err
 			}
 			raw = jwt.MapClaims{}
 			token, err = parser.ParseWithClaims(tokenString, raw, t.genKeyFuncForIssuer(spec.Issuer, jwks))
 		} else {
-			joined, jerr := t.joinFetch(ctx, spec)
-			if jerr != nil {
-				return nil, jerr
+			var joined *types.JWKS
+			if flight != nil {
+				var jerr error
+				if joined, jerr = flight.wait(ctx); jerr != nil {
+					return nil, jerr
+				}
+			} else if t.refetchGen.Load() != gen {
+				// A refetch ended since our cache read: re-read once, never fetch.
+				if cached, ok := t.cache.Get(ctx, jwksCacheKey(spec)); ok && cached != nil && cached != jwks && checkJWKSKeyCount(cached) == nil {
+					joined = cached
+				}
 			}
 			if joined != nil {
 				raw = jwt.MapClaims{}

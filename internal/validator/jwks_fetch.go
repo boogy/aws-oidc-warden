@@ -16,6 +16,7 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/cache"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/types"
+	"golang.org/x/sync/singleflight"
 )
 
 // issuerAttrs returns the issuer attr, plus any extras, shared by every JWKS
@@ -58,6 +59,20 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 		}
 	}
 
+	ch, err := t.startFetch(ctx, spec, force)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case r := <-ch:
+		return fetchResult(r)
+	case <-ctx.Done():
+		return nil, deadlineUnavailable(ctx.Err())
+	}
+}
+
+// startFetch joins or starts spec's shared network fetch, unless ctx is done or fetches are suppressed.
+func (t *TokenValidator) startFetch(ctx context.Context, spec *issuerSpec, force bool) (<-chan singleflight.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, deadlineUnavailable(err)
 	}
@@ -65,55 +80,82 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 		return nil, err
 	}
 
+	key := jwksCacheKey(spec)
 	// The shared fetch ignores its initiator's cancellation.
 	fetchCtx := context.WithoutCancel(ctx)
-	ch := t.sfGroup.DoChan(key, func() (any, error) {
-		flight := &jwksFlight{done: make(chan struct{})}
-		t.flights.Store(key, flight)
-		defer func() {
-			t.flights.Delete(key)
-			close(flight.done)
-		}()
+	return t.sfGroup.DoChan(key, func() (any, error) {
 		jwks, err := t.fetchAndCacheJWKS(fetchCtx, spec, force)
-		flight.jwks, flight.err = jwks, err
 		if err != nil {
 			t.jwksState.recordFailure(key, t.timeNow(), err)
 			return nil, err
 		}
 		t.jwksState.clearFailure(key)
 		return jwks, nil
-	})
-	select {
-	case r := <-ch:
-		if r.Err != nil {
-			return nil, r.Err
-		}
-		return r.Val.(*types.JWKS), nil
-	case <-ctx.Done():
-		return nil, deadlineUnavailable(ctx.Err())
-	}
+	}), nil
 }
 
-// jwksFlight is a running fetch; jwks and err are readable once done closes.
+func fetchResult(r singleflight.Result) (*types.JWKS, error) {
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	return r.Val.(*types.JWKS), nil
+}
+
+// jwksFlight is a forced refetch; jwks and err are readable once done closes.
 type jwksFlight struct {
 	done chan struct{}
 	jwks *types.JWKS
 	err  error
 }
 
-// joinFetch waits for spec's running fetch and never starts one; both results are nil when none runs.
-func (t *TokenValidator) joinFetch(ctx context.Context, spec *issuerSpec) (*types.JWKS, error) {
-	v, ok := t.flights.Load(jwksCacheKey(spec))
-	if !ok {
-		return nil, nil
-	}
-	flight := v.(*jwksFlight)
+// wait returns f's result, or ctx's error if ctx ends first.
+func (f *jwksFlight) wait(ctx context.Context) (*types.JWKS, error) {
 	select {
-	case <-flight.done:
-		return flight.jwks, flight.err
+	case <-f.done:
+		return f.jwks, f.err
 	case <-ctx.Done():
 		return nil, deadlineUnavailable(ctx.Err())
 	}
+}
+
+// reserveRefetch registers a forced refetch flight for spec if the limiter allows kid; otherwise it returns the running flight, or nil.
+func (t *TokenValidator) reserveRefetch(spec *issuerSpec, kid string, cooldown time.Duration) (flight *jwksFlight, won bool) {
+	key := jwksCacheKey(spec)
+	t.flightMu.Lock()
+	defer t.flightMu.Unlock()
+	if !t.refetch.allow(spec.Issuer, kid, cooldown) {
+		return t.flights[key], false
+	}
+	flight = &jwksFlight{done: make(chan struct{})}
+	t.flights[key] = flight
+	return flight, true
+}
+
+// endFlight unregisters flight, bumps refetchGen and publishes the result.
+func (t *TokenValidator) endFlight(spec *issuerSpec, flight *jwksFlight, jwks *types.JWKS, err error) {
+	key := jwksCacheKey(spec)
+	t.flightMu.Lock()
+	if t.flights[key] == flight {
+		delete(t.flights, key)
+	}
+	t.refetchGen.Add(1)
+	t.flightMu.Unlock()
+	flight.jwks, flight.err = jwks, err
+	close(flight.done)
+}
+
+// forceRefetch runs flight's cache-bypassing fetch; flight ends with the shared fetch's result even if ctx ends first.
+func (t *TokenValidator) forceRefetch(ctx context.Context, spec *issuerSpec, flight *jwksFlight) (*types.JWKS, error) {
+	ch, err := t.startFetch(ctx, spec, true)
+	if err != nil {
+		t.endFlight(spec, flight, nil, nil)
+		return nil, err
+	}
+	go func() {
+		jwks, err := fetchResult(<-ch)
+		t.endFlight(spec, flight, jwks, err)
+	}()
+	return flight.wait(ctx)
 }
 
 // deadlineUnavailable marks a request deadline spent waiting on an issuer as ErrJWKSUnavailable.
