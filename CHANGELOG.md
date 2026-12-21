@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Tokens carrying a JWS `crit` header are denied in `self` and `alb` modes, as RFC 7515 requires of a recipient that understands no extensions.
 - A slow DynamoDB or S3 cache read no longer replaces a newer JWKS that a concurrent refetch stored in the local tier.
+- A DynamoDB or S3 cache `Get` that races a concurrent `Set` now returns the newer local entry instead of the stale remote value.
 - A failed JWKS refetch no longer denies a newly rotated `kid` for the full `jwks_refetch_cooldown`; the key is retried once the 5s failure memo expires.
 - Concurrent requests with a newly rotated `kid` wait for the refetch already running instead of being denied; they never start one.
 - A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
