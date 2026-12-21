@@ -1449,6 +1449,9 @@ func (c *Config) Validate() error {
 	if err := checkJWTMode(c.JWTValidation.Mode); err != nil {
 		return err
 	}
+	if c.JWTValidation.Mode == "self" {
+		c.warnUnfetchableIssuers()
+	}
 	// Without alb_expected_signer any ALB can inject a signed header (cross-ALB spoofing).
 	if c.JWTValidation.Mode == "alb" && c.JWTValidation.ALBExpectedSigner == "" {
 		return fmt.Errorf("jwt_validation.alb_expected_signer is required in alb mode to prevent cross-ALB token injection")
@@ -1461,6 +1464,36 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+// warnUnfetchableIssuers warns per issuer whose key URL the JWKS fetch will refuse.
+func (c *Config) warnUnfetchableIssuers() {
+	for i := range c.Issuers {
+		field, raw := "issuer", c.Issuers[i].Issuer
+		if c.Issuers[i].JWKSURI != "" {
+			field, raw = "jwks_uri", c.Issuers[i].JWKSURI
+		}
+		if fetchableURL(raw, c.AllowInsecureIssuers) {
+			continue
+		}
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+			"issuer key URL is not an absolute https URL; every token from this issuer will be denied",
+			slog.String("warning", "issuer_url_insecure"),
+			slog.String("issuer", c.Issuers[i].Issuer),
+			slog.String("field", field))
+	}
+}
+
+// fetchableURL must accept every URL the validator's requireSecureURL accepts, host-less ones aside.
+func fetchableURL(raw string, allowInsecure bool) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	return u.Scheme == "http" && allowInsecure && slices.Contains([]string{"127.0.0.1", "::1", "localhost"}, u.Hostname())
 }
 
 // validateReplayProtection admits jti_replay_protection only where a jti can be consumed atomically across instances.

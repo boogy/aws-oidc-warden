@@ -1403,3 +1403,39 @@ func TestEffectiveMaxConfigBytes(t *testing.T) {
 	assert.Equal(t, utils.DefaultMaxConfigBytes, (&Config{}).EffectiveMaxConfigBytes())
 	assert.Equal(t, 4096, (&Config{MaxConfigBytes: 4096}).EffectiveMaxConfigBytes())
 }
+
+func TestValidateWarnsUnfetchableIssuerURL(t *testing.T) {
+	tests := []struct {
+		name, issuer, jwksURI, mode string
+		allowInsecure, want         bool
+	}{
+		{name: "https issuer", issuer: "https://idp.example.com"},
+		{name: "http issuer", issuer: "http://idp.example.com", want: true},
+		{name: "malformed issuer", issuer: "not a url", want: true},
+		{name: "empty host", issuer: "https://", want: true},
+		{name: "http jwks_uri", issuer: "https://idp.example.com", jwksURI: "http://keys.example.com/jwks", want: true},
+		{name: "issuer is not fetched when jwks_uri is set", issuer: "http://idp.example.com", jwksURI: "https://keys.example.com/jwks"},
+		{name: "loopback without the flag", issuer: "http://localhost:8080", want: true},
+		{name: "loopback with the flag", issuer: "http://localhost:8080", allowInsecure: true},
+		{name: "flag covers loopback only", issuer: "http://idp.example.com", allowInsecure: true, want: true},
+		{name: "apigw never fetches", issuer: "http://idp.example.com", mode: "apigw"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{
+				RoleSessionName:      "aow",
+				Cache:                &Cache{Type: "memory", TTL: time.Minute},
+				AllowInsecureIssuers: tc.allowInsecure,
+				JWTValidation:        JWTValidation{Mode: tc.mode},
+				Issuers: []IssuerConfig{
+					{Issuer: "https://good.example.com", Provider: "github", Audiences: []string{"aud"}},
+					{Issuer: tc.issuer, JWKSURI: tc.jwksURI, Provider: "github", Audiences: []string{"aud"}},
+				},
+			}
+			var err error
+			logs := captureWarnings(t, func() { err = cfg.Validate() })
+			require.NoError(t, err, "a bad issuer URL must not stop the other issuers from loading")
+			require.Equal(t, tc.want, hasWarningCode(t, logs, "issuer_url_insecure"))
+		})
+	}
+}
