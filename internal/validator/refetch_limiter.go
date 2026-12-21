@@ -66,3 +66,10 @@ func (l *refetchLimiter) allow(issuer, kid string, keyCooldown time.Duration) bo
 	l.perIssuer[issuer] = now
 	return true
 }
+
+// release returns (issuer, kid)'s slot after a failed refetch; the per-issuer cooldown stays spent.
+func (l *refetchLimiter) release(issuer, kid string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.perKey, issuer+"|"+kid)
+}
