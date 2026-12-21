@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -1209,9 +1210,11 @@ func TestProviderRefreshIfDueDoesNotWaitWhileStale(t *testing.T) {
 	assert.Zero(t, calls.Load())
 }
 
-func TestProviderCallerDeadlineRefreshIsNotAFailure(t *testing.T) {
+func TestProviderStaleCallerDeadlineRefreshIsNotAFailure(t *testing.T) {
 	var calls atomic.Int32
-	p := NewProvider(baseConfig(t), time.Minute, "yaml", func(ctx context.Context) ([]byte, error) {
+	base := baseConfig(t)
+	base.MappingsMaxStale = new(3 * time.Minute)
+	p := NewProvider(base, time.Minute, "yaml", func(ctx context.Context) ([]byte, error) {
 		calls.Add(1)
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -1223,6 +1226,40 @@ func TestProviderCallerDeadlineRefreshIsNotAFailure(t *testing.T) {
 
 	p.MaybeRefresh(context.Background())
 	assert.Equal(t, int32(1), calls.Load(), "a hung source is retried per interval, not per request")
+}
+
+func TestProviderFreshRefreshHangIsCappedAndBacksOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		p := NewProvider(baseConfig(t), time.Minute, "yaml", func(ctx context.Context) ([]byte, error) {
+			if calls.Add(1) == 1 {
+				return []byte("log_level: info\n"), nil
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		require.NoError(t, p.Refresh(context.Background()))
+		request := func() time.Duration {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			p.RefreshIfDue(ctx)
+			return time.Since(start)
+		}
+
+		time.Sleep(time.Minute)
+		assert.Equal(t, 5*time.Second, request(), "a fresh refresh is capped at half the caller's budget")
+		assert.Equal(t, int32(1), p.failures.Load(), "hitting the cap counts as a failure")
+
+		time.Sleep(time.Minute)
+		assert.Zero(t, request(), "backoff defers the next attempt")
+		assert.Equal(t, int32(2), calls.Load())
+
+		time.Sleep(time.Minute)
+		request()
+		assert.Equal(t, int32(3), calls.Load(), "the attempt resumes after 2x the interval")
+		assert.Equal(t, int32(2), p.failures.Load())
+	})
 }
 
 func TestProviderStaleWaitIsCapped(t *testing.T) {
