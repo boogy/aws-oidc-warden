@@ -520,6 +520,14 @@ func normalizeClaims(raw jwt.MapClaims, provider string, mappings map[string]str
 	return claims, nil
 }
 
+// rejectCrit denies any JWS crit header (RFC 7515 4.1.11); no extensions are understood.
+func rejectCrit(header map[string]any) error {
+	if _, ok := header["crit"]; ok {
+		return malformedTokenErr("unsupported crit header")
+	}
+	return nil
+}
+
 // maxRefetchKidLen bounds the unverified kid that may trigger a refetch or be logged.
 const maxRefetchKidLen = 256
 
@@ -527,6 +535,9 @@ const maxRefetchKidLen = 256
 // A candidate must also match use, alg and key-type family (blocks alg confusion); every usable candidate is tried.
 func (t *TokenValidator) genKeyFuncForIssuer(issuer string, jwks *types.JWKS) jwt.Keyfunc {
 	return func(token *jwt.Token) (any, error) {
+		if err := rejectCrit(token.Header); err != nil {
+			return nil, err
+		}
 		kid, ok := token.Header["kid"].(string)
 		if !ok {
 			return nil, errors.New("missing or invalid kid in token header")
