@@ -342,6 +342,42 @@ func TestFetchJWKS_UpstreamFailureIsJWKSUnavailable(t *testing.T) {
 	}
 }
 
+func TestFetchJWKS_RediscoveryOutageAfter404IsJWKSUnavailable(t *testing.T) {
+	const issuer = "https://issuer.example"
+	for _, tt := range []struct {
+		name        string
+		rediscovery func() (*http.Response, error)
+		unavailable bool
+	}{
+		{"503", func() (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		}, true},
+		{"unreachable", func() (*http.Response, error) { return nil, errors.New("connection refused") }, true},
+		{"404", func() (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+		}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			discoveries := 0
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/jwks" {
+					return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+				}
+				if discoveries++; discoveries > 1 {
+					return tt.rediscovery()
+				}
+				doc := `{"issuer":"` + issuer + `","jwks_uri":"` + issuer + `/jwks"}`
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(doc))}, nil
+			})}
+			v := NewTokenValidator(config.NewStaticProvider(&config.Config{}), cache.NewMemoryCache(), WithHTTPClient(client))
+			_, err := v.fetchJWKS(context.Background(), newIssuerSpec(&config.IssuerConfig{Issuer: issuer}), false)
+			require.Error(t, err)
+			assert.Equal(t, 2, discoveries)
+			assert.Equal(t, tt.unavailable, errors.Is(err, ErrJWKSUnavailable), "err: %v", err)
+		})
+	}
+}
+
 func TestFetchJWKS_UnreachableIssuerIsJWKSUnavailable(t *testing.T) {
 	srv := newJWKSTestServer(t)
 	srv.Close()
