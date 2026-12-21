@@ -11,7 +11,7 @@ import (
 
 // unmarshal is v.Unmarshal(out, decoderOptions(md)...) with a reflection-free fast path for role_mappings and role_groups.
 func unmarshal(v *viper.Viper, out any, mappings *[]RoleMapping, groups *[]RoleGroup, md *mapstructure.Metadata) error {
-	settings := v.AllSettings()
+	settings := allSettings(v)
 	rms, rgs, fast := fastRoles(settings)
 	if fast {
 		delete(settings, "role_mappings")
@@ -39,6 +39,17 @@ func unmarshal(v *viper.Viper, out any, mappings *[]RoleMapping, groups *[]RoleG
 		}
 	}
 	return nil
+}
+
+// allSettings is v.AllSettings() with a map-form role list as one raw element: viper drops the nulls and {} inside it.
+func allSettings(v *viper.Viper) map[string]any {
+	settings := v.AllSettings()
+	for _, key := range []string{"role_mappings", "role_groups"} {
+		if m, ok := v.Get(key).(map[string]any); ok && len(m) > 0 {
+			settings[key] = []any{m}
+		}
+	}
+	return settings
 }
 
 // fastRoles decodes settings' role_mappings and role_groups; ok is false if either holds a non-canonical value.

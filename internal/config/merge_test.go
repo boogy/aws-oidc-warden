@@ -5,6 +5,7 @@ package config
 // leaves the base value alone.
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"sort"
@@ -536,6 +537,60 @@ idp:
 			assert.ElementsMatch(t, fromList.ConfigFragmentChecksums, fromMap.ConfigFragmentChecksums)
 			assert.Equal(t, fromList.IdP, fromMap.IdP)
 		})
+	}
+}
+
+func TestMapFormRoleEntryKeepsEmptyConditions(t *testing.T) {
+	const base = `
+role_session_name: aow
+issuers:
+  - {issuer: "https://a.example", provider: generic, audiences: [x], claim_mappings: {subject: sub}}
+`
+	forms := []struct{ name, mapForm, listForm string }{
+		{"mapping", `role_mappings: {subject: org/b, roles: ["arn:aws:iam::111111111111:role/B"], %s}`, `role_mappings: [{subject: org/b, roles: ["arn:aws:iam::111111111111:role/B"], %s}]`},
+		{"group", `role_groups: {subjects: [org/b], defaults: {roles: ["arn:aws:iam::111111111111:role/B"], %s}}`, `role_groups: [{subjects: [org/b], defaults: {roles: ["arn:aws:iam::111111111111:role/B"], %s}}]`},
+		{"role object", `role_mappings: {subject: org/b, roles: {role: "arn:aws:iam::111111111111:role/B", %s}}`, `role_mappings: [{subject: org/b, roles: [{role: "arn:aws:iam::111111111111:role/B", %s}]}]`},
+	}
+	for _, tt := range []struct {
+		setting string
+		wantErr bool
+	}{
+		{"conditions: ", true},
+		{"conditions: {}", true},
+		{"conditions: {ref: }", true},
+		{"conditions: {ref: {}}", true},
+		{"conditions: {claims: {x: }}", true},
+		{"conditions: {any_of: }", true},
+		{"conditions: {any_of: {ref: }}", true},
+		{"conditions: {environment: prod, ref: }", true},
+		{"conditions: {ref: refs/heads/main, none_of: {actor: }}", true},
+		{"session_policy: {}", true},
+		{"conditions: {ref: refs/heads/main}", false},
+	} {
+		for _, f := range forms {
+			t.Run(f.name+"/"+tt.setting, func(t *testing.T) {
+				load := func(form string) ([]RoleMapping, *FragmentConfig, error, error) {
+					doc := []byte(fmt.Sprintf(form, tt.setting))
+					c := &Config{}
+					require.NoError(t, c.MergeBytes([]byte(base), "yaml"))
+					err := c.MergeBytes(doc, "yaml")
+					frag, ferr := parseFragment(doc, "yaml", "f")
+					return c.RoleMappings, frag, err, ferr
+				}
+				mapped, mapFrag, mapErr, mapFragErr := load(f.mapForm)
+				listed, listFrag, listErr, listFragErr := load(f.listForm)
+				assert.Equal(t, listFrag, mapFrag)
+				assert.Equal(t, fmt.Sprint(listFragErr), fmt.Sprint(mapFragErr))
+				if tt.wantErr {
+					require.Error(t, listErr)
+					require.EqualError(t, mapErr, listErr.Error())
+					return
+				}
+				require.NoError(t, listErr)
+				require.NoError(t, mapErr)
+				assert.Equal(t, listed, mapped)
+			})
+		}
 	}
 }
 
