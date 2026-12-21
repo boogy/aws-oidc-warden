@@ -31,9 +31,6 @@ const fragmentMappingSoftCap = 5000
 // refreshTimeout caps a request-triggered refresh, which outlives its caller's cancellation.
 const refreshTimeout = 30 * time.Second
 
-// freshRefreshShare divides a caller's remaining budget to cap a refresh made while the config is not stale.
-const freshRefreshShare = 2
-
 // staleRetryInterval is the attempt spacing while stale, when shorter than the reload interval.
 const staleRetryInterval = 10 * time.Second
 
@@ -168,9 +165,9 @@ func (p *Provider) maybeRefresh(ctx context.Context, waitIfStale bool) {
 	if !p.due(interval, stale) {
 		return
 	}
-	rctx, cancel, callerBound := detach(ctx, stale)
+	rctx, cancel, callerBound := detach(ctx)
 	defer cancel()
-	if err := p.attemptLocked(rctx, callerBound); err != nil {
+	if err := p.attemptLocked(rctx, callerBound && stale); err != nil {
 		logevent.Error(ctx, nil, logevent.ConfigReloadFailure, "configuration refresh failed; keeping previous configuration", slog.String("error", err.Error()))
 	}
 }
@@ -212,18 +209,13 @@ func (p *Provider) lockCtx(ctx context.Context) bool {
 	}
 }
 
-// detach keeps a refresh running when its caller goes away, bounded by refreshTimeout and the caller's deadline, or a share of its budget unless stale; callerBound reports the caller's own deadline won.
-func detach(ctx context.Context, stale bool) (context.Context, context.CancelFunc, bool) {
-	now := time.Now()
-	deadline := now.Add(refreshTimeout)
-	callerBound := false
-	if d, ok := ctx.Deadline(); ok {
-		if !stale {
-			d = now.Add(d.Sub(now) / freshRefreshShare)
-		}
-		if d.Before(deadline) {
-			deadline, callerBound = d, stale
-		}
+// detach keeps a refresh running when its caller goes away, bounded by the caller's deadline and refreshTimeout; callerBound reports the caller's deadline won.
+func detach(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	deadline := time.Now().Add(refreshTimeout)
+	d, ok := ctx.Deadline()
+	callerBound := ok && d.Before(deadline)
+	if callerBound {
+		deadline = d
 	}
 	rctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	return rctx, cancel, callerBound
