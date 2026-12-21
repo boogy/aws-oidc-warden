@@ -125,6 +125,7 @@ type TokenValidator struct {
 	jwksURICache sync.Map // issuer -> discoveredURI
 	jwksState    jwksState
 	sfGroup      singleflight.Group
+	flights      sync.Map // jwksCacheKey -> *jwksFlight
 }
 
 // TokenValidatorOption customizes a TokenValidator at construction time.
@@ -266,13 +267,24 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 			logevent.Info(ctx, nil, logevent.JWKSRefetchForced, "signing key not found in cached JWKS; refetching",
 				issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
 			if jwks, err = t.fetchJWKS(ctx, spec, true); err != nil {
+				t.refetch.release(spec.Issuer, kid)
 				return nil, err
 			}
 			raw = jwt.MapClaims{}
 			token, err = parser.ParseWithClaims(tokenString, raw, t.genKeyFuncForIssuer(spec.Issuer, jwks))
 		} else {
-			logevent.Warn(ctx, nil, logevent.JWKSRefetchRateLimited, "forced JWKS refetch rate-limited; denying token",
-				issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
+			joined, jerr := t.joinFetch(ctx, spec)
+			if jerr != nil {
+				return nil, jerr
+			}
+			if joined != nil {
+				raw = jwt.MapClaims{}
+				token, err = parser.ParseWithClaims(tokenString, raw, t.genKeyFuncForIssuer(spec.Issuer, joined))
+			}
+			if errors.Is(err, ErrKeyNotFound) {
+				logevent.Warn(ctx, nil, logevent.JWKSRefetchRateLimited, "forced JWKS refetch rate-limited; denying token",
+					issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
+			}
 		}
 	}
 

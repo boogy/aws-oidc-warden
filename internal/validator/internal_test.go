@@ -965,3 +965,16 @@ func TestMapClaimsFromStringsRejectsNonFiniteTimes(t *testing.T) {
 		t.Errorf("finite exp rejected: %v", err)
 	}
 }
+
+func TestRefetch_ReleaseKeepsIssuerCooldown(t *testing.T) {
+	now := time.Now()
+	l := newRefetchLimiter(func() time.Time { return now })
+
+	require.True(t, l.allow("iss", "kid", 0))
+	l.release("iss", "kid")
+	assert.False(t, l.allow("iss", "kid", 0), "a released kid is still bound by the issuer cooldown")
+	assert.False(t, l.allow("iss", "other", 0))
+
+	now = now.Add(defaultRefetchIssuerCooldown)
+	assert.True(t, l.allow("iss", "kid", 0))
+}
