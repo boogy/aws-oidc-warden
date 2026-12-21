@@ -161,6 +161,36 @@ func TestRefetch_SuppressedFetchDoesNotSpendKidSlot(t *testing.T) {
 	assert.Equal(t, "owner/repo", claims.Subject)
 }
 
+func TestRefetch_FailedFetchReleasesKidSlot(t *testing.T) {
+	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	newKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	var mu sync.Mutex
+	served := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-old", &oldKey.PublicKey)}}
+	srv := oidcServer(t, func() *types.JWKS { mu.Lock(); defer mu.Unlock(); return served })
+	serve := func(j *types.JWKS) { mu.Lock(); defer mu.Unlock(); served = j }
+
+	cfg := githubIssuer(srv.URL, "aud")
+	require.NoError(t, cfg.Validate())
+	v, advance := clockedValidator(cfg, cache.NewMemoryCache())
+
+	_, err = v.Validate(context.Background(), signToken(t, oldKey, "k-old", srv.URL, "aud"))
+	require.NoError(t, err)
+
+	serve(nil)
+	rotated := signToken(t, newKey, "k-new", srv.URL, "aud")
+	_, err = v.Validate(context.Background(), rotated)
+	require.Error(t, err, "the forced refetch fails during the outage")
+
+	serve(&types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-new", &newKey.PublicKey)}})
+	advance(6 * time.Second)
+	claims, err := v.Validate(context.Background(), rotated)
+	require.NoError(t, err, "the same kid must recover once the failure memo expires")
+	assert.Equal(t, "owner/repo", claims.Subject)
+}
+
 func TestRefetch_KidCooldownFollowsConfig(t *testing.T) {
 	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
