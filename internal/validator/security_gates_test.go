@@ -119,6 +119,33 @@ func TestALBExtractRejectsInvalidKidBeforeKeyFetch(t *testing.T) {
 	}
 }
 
+func TestALBExtractRejectsCritHeaderBeforeKeyFetch(t *testing.T) {
+	priv, pubPEM := newTestKeyPEM(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write(pubPEM)
+	}))
+	defer srv.Close()
+	a := albGateExtractor(srv.URL+"/%s", srv.Client())
+
+	for _, crit := range []any{[]string{"unknown-ext"}, []string{}, "x"} {
+		tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{"iss": "x", "exp": time.Now().Add(time.Hour).Unix()})
+		tok.Header["kid"], tok.Header["signer"], tok.Header["crit"] = "k1", gateALBSigner, crit
+		signed, err := tok.SignedString(priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = a.Extract(context.Background(), ExtractionInput{ALBOIDCData: signed, AWSRegion: "us-east-1"})
+		if err == nil || !strings.Contains(err.Error(), "crit") {
+			t.Fatalf("crit %v: err = %v, want crit rejection", crit, err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("key endpoint hit %d times for crit token", hits.Load())
+	}
+}
+
 func TestALBExtractAcceptsOnlyES256(t *testing.T) {
 	priv, pubPEM := newTestKeyPEM(t)
 	rsaPriv, err := rsa.GenerateKey(rand.Reader, 2048)

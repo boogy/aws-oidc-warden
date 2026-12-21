@@ -240,6 +240,10 @@ func (a *ALBExtractor) Extract(ctx context.Context, input ExtractionInput) (*typ
 		return nil, fmt.Errorf("failed to parse ALB OIDC JWT: %w", err)
 	}
 
+	if err := rejectCrit(unverified.Header); err != nil {
+		return nil, err
+	}
+
 	kid, _ := unverified.Header["kid"].(string)
 	// Must precede building the key URL from kid.
 	if !isValidALBKid(kid) {
