@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `FuzzLiteralEdgeComesFromLiterals` keeps its replacement character out of character classes as well as literals, so `make fuzz` no longer fails on a pattern the parser folds into a class (`\x01|0`).
 
+### Fixed
+
+- A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
+
 ## [5.1.0] - 2026-12-18
 
 Opt-in jti replay protection, `role_pattern` grants, `cross_account.denied_accounts`, stricter `validate` (`-strict`, `-sources`, `-mappings`), and a broad security and fail-closed hardening pass.

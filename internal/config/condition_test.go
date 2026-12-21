@@ -1798,3 +1798,37 @@ func TestLargeNumericClaimsFailClosed(t *testing.T) {
 		})
 	}
 }
+
+func TestConditionUnknownClaimWarningFoldsCase(t *testing.T) {
+	const iss = "https://token.actions.githubusercontent.com"
+	tests := []struct {
+		name        string
+		issuer      IssuerConfig
+		mappingTags map[string]string
+		wantWarning bool
+	}{
+		{name: "required_claims", issuer: IssuerConfig{RequiredClaims: []string{"teamName"}}},
+		{name: "claim_mappings", issuer: IssuerConfig{ClaimMappings: map[string]string{"team": "teamName"}}},
+		{name: "issuer session_tags", issuer: IssuerConfig{SessionTags: map[string]string{"Team": "teamName"}}},
+		{name: "mapping session_tags", mappingTags: map[string]string{"Team": "teamName"}},
+		{name: "undeclared claim still warns", wantWarning: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.issuer.Issuer, tc.issuer.Provider, tc.issuer.Audiences = iss, "github", []string{"aud"}
+			cfg := &Config{
+				RoleSessionName: "aow",
+				Issuers:         []IssuerConfig{tc.issuer},
+				RoleMappings: []RoleMapping{{
+					Subject: Patterns{"acme/app"}, Issuer: iss, SessionTags: tc.mappingTags,
+					Roles:      roleEntries("arn:aws:iam::123456789012:role/r"),
+					Conditions: &Condition{ExplicitClaims: map[string]Patterns{"teamname": {"platform"}}},
+				}},
+			}
+			logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
+			require.Equal(t, tc.wantWarning, hasWarningCode(t, logs, "condition_unknown_claim"))
+			ok, _ := cfg.AuthorizeRoles(iss, "acme/app", map[string]any{"teamName": "platform"})
+			require.True(t, ok, "runtime matching folds case")
+		})
+	}
+}

@@ -34,7 +34,7 @@ func buildGitHubClaimNames() map[string]bool {
 			}
 			tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			if tag != "" && tag != "-" {
-				names[tag] = true
+				names[strings.ToLower(tag)] = true
 			}
 		}
 	}
@@ -59,13 +59,13 @@ func knownClaimsFor(iss *IssuerConfig) map[string]bool {
 		known[name] = true
 	}
 	for _, claim := range iss.ClaimMappings {
-		known[claim] = true
+		known[strings.ToLower(claim)] = true
 	}
 	for _, claim := range iss.RequiredClaims {
-		known[claim] = true
+		known[strings.ToLower(claim)] = true
 	}
 	for _, claim := range iss.SessionTags {
-		known[claim] = true
+		known[strings.ToLower(claim)] = true
 	}
 	return known
 }
@@ -80,7 +80,7 @@ func withSessionTagClaims(known map[string]bool, tags map[string]string) map[str
 	}
 	out := maps.Clone(known)
 	for _, claim := range tags {
-		out[claim] = true
+		out[strings.ToLower(claim)] = true
 	}
 	return out
 }
@@ -89,7 +89,7 @@ func withSessionTagClaims(known map[string]bool, tags map[string]string) map[str
 func unknownTagClaims(known map[string]bool, tags map[string]string, cond *Condition) string {
 	var out []string
 	for _, claim := range tags {
-		if known != nil && !known[claim] && conditionNamesClaim(cond, claim) {
+		if known != nil && !known[strings.ToLower(claim)] && conditionNamesClaim(cond, claim) {
 			out = append(out, claim)
 		}
 	}
@@ -101,11 +101,12 @@ func conditionNamesClaim(cond *Condition, claim string) bool {
 	if cond == nil {
 		return false
 	}
-	if _, ok := cond.Claims[claim]; ok {
-		return true
-	}
-	if _, ok := cond.ExplicitClaims[claim]; ok {
-		return true
+	for _, m := range []map[string]Patterns{cond.Claims, cond.ExplicitClaims} {
+		for name := range m {
+			if strings.EqualFold(name, claim) {
+				return true
+			}
+		}
 	}
 	for _, group := range [][]*Condition{cond.AllOf, cond.AnyOf, cond.NoneOf} {
 		for _, child := range group {
@@ -150,7 +151,7 @@ func warnUnknownClaims(claims map[string]Patterns, prefix, where string, known m
 		code = "condition_none_of_unknown_claim"
 	}
 	for _, claim := range utils.SortedKeys(claims) {
-		if !known[claim] && !isGitHubRepoProperty(claim) {
+		if !known[strings.ToLower(claim)] && !isGitHubRepoProperty(claim) {
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning, msg,
 				slog.String("warning", code),
 				slog.String("mapping", where),
