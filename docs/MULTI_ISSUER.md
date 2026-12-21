@@ -22,7 +22,7 @@ Adding a provider requires no code changes — just an `issuers[]` entry.
 | `session_tags`    | no                                       | STS tag key ← raw claim name (key charset `[A-Za-z0-9 _.:/=+@-]{1,128}`)                 |
 | `tag_prefix`      | no                                       | tag-auth tag key prefix for this issuer; overrides `tag_auth.tag_prefix`                 |
 
-Issuer and `jwks_uri` must be HTTPS (loopback `http://` only with `allow_insecure_issuers`, dev/test only).
+Issuer and `jwks_uri` must be HTTPS (loopback `http://` only with `allow_insecure_issuers`, dev/test only). In `self` mode, a fetched URL that breaks this logs the `issuer_url_insecure` warning at load, which fails `validate -strict`.
 
 ## Example: GitHub + GitLab
 
