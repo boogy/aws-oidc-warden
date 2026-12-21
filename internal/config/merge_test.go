@@ -464,6 +464,81 @@ cross_account:
 	})
 }
 
+func TestMergeBytesMapFormListBehavesAsOneElementList(t *testing.T) {
+	const base = `
+role_session_name: aow
+s3_config_bucket_owner: "123456789012"
+config_fragments: ["s3://cfg/a.yaml"]
+config_fragment_checksums:
+  - {uri: "s3://cfg/a.yaml", checksum: "sha256:aaaa"}
+issuers:
+  - issuer: "https://a.example"
+    provider: generic
+    jwks_uri: "https://a.example/jwks"
+    audiences: [x]
+    claim_mappings: {subject: sub}
+    required_claims: [jti]
+role_mappings:
+  - subject: org/a
+    roles: ["arn:aws:iam::111111111111:role/Admin"]
+    conditions: {ref: refs/heads/main}
+role_groups:
+  - subjects: [org/g]
+    defaults: {roles: ["arn:aws:iam::111111111111:role/Group"]}
+idp:
+  enabled: true
+  issuer: "https://idp.example.com"
+  audience: sts.amazonaws.com
+  jwks_uri: "https://cdn.example.com/keys.json"
+  signing_keys:
+    - kms_key_id: "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000001"
+      algorithm: RS256
+      status: active
+`
+	for _, tt := range []struct {
+		name, format, mapForm, listForm string
+		wantErr                         bool
+	}{
+		{"issuer without claim_mappings", "yaml", `issuers: {issuer: "https://b.example", audiences: [x]}`, `issuers: [{issuer: "https://b.example", audiences: [x]}]`, true},
+		{"complete issuer", "yaml", `issuers: {issuer: "https://b.example", provider: generic, audiences: [x], claim_mappings: {subject: sub}}`, `issuers: [{issuer: "https://b.example", provider: generic, audiences: [x], claim_mappings: {subject: sub}}]`, false},
+		{"empty issuers", "yaml", `issuers: {}`, `issuers: []`, true},
+		{"mapping without roles", "yaml", `role_mappings: {subject: org/b}`, `role_mappings: [{subject: org/b}]`, true},
+		{"mapping without roles, json", "json", `{"role_mappings":{"subject":"org/b"}}`, `{"role_mappings":[{"subject":"org/b"}]}`, true},
+		{"mapping without roles, toml", "toml", "[role_mappings]\nsubject = \"org/b\"\n", "[[role_mappings]]\nsubject = \"org/b\"\n", true},
+		{"complete mapping", "yaml", `role_mappings: {subject: org/b, roles: ["arn:aws:iam::111111111111:role/B"]}`, `role_mappings: [{subject: org/b, roles: ["arn:aws:iam::111111111111:role/B"]}]`, false},
+		{"empty mappings", "yaml", `role_mappings: {}`, `role_mappings: []`, false},
+		{"group without roles", "yaml", `role_groups: {subjects: [org/h]}`, `role_groups: [{subjects: [org/h]}]`, true},
+		{"empty groups", "yaml", `role_groups: {}`, `role_groups: []`, false},
+		{"pin without uri", "yaml", `config_fragment_checksums: {checksum: "sha256:bbbb"}`, `config_fragment_checksums: [{checksum: "sha256:bbbb"}]`, true},
+		{"empty pins", "yaml", `config_fragment_checksums: {}`, `config_fragment_checksums: []`, false},
+		{"empty signing keys", "yaml", `idp: {signing_keys: {}}`, `idp: {signing_keys: []}`, true},
+		{"signing key without algorithm", "yaml", `idp: {signing_keys: {kms_key_id: "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000002"}}`, `idp: {signing_keys: [{kms_key_id: "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000002"}]}`, true},
+		{"map-form idp.issuer keeps the custom jwks_uri", "yaml", `idp: {issuer: {}}`, `log_level: info`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			merge := func(overlay string) (*Config, error) {
+				c := &Config{}
+				require.NoError(t, c.MergeBytes([]byte(base), "yaml"))
+				return c, c.MergeBytes([]byte(overlay), tt.format)
+			}
+			fromMap, mapErr := merge(tt.mapForm)
+			fromList, listErr := merge(tt.listForm)
+			if tt.wantErr {
+				require.Error(t, listErr)
+				require.EqualError(t, mapErr, listErr.Error())
+				return
+			}
+			require.NoError(t, listErr)
+			require.NoError(t, mapErr)
+			assert.ElementsMatch(t, fromList.Issuers, fromMap.Issuers)
+			assert.ElementsMatch(t, fromList.RoleMappings, fromMap.RoleMappings)
+			assert.ElementsMatch(t, fromList.RoleGroups, fromMap.RoleGroups)
+			assert.ElementsMatch(t, fromList.ConfigFragmentChecksums, fromMap.ConfigFragmentChecksums)
+			assert.Equal(t, fromList.IdP, fromMap.IdP)
+		})
+	}
+}
+
 func TestClearOnDeclareCoversEverySliceOfStructField(t *testing.T) {
 	var want []string
 	rt := reflect.TypeFor[Config]()

@@ -777,7 +777,7 @@ func mergeOverlay(c, next *Config, data []byte, format string, keepBaseOnly bool
 	// AllKeys(), not InConfig: an explicit null must count as declared.
 	keys := v.AllKeys()
 	for key, zero := range clearOnDeclare {
-		if slices.Contains(keys, key) {
+		if declaresKey(v, keys, key) {
 			zero(next, v)
 		}
 	}
@@ -837,6 +837,16 @@ func mergeOverlay(c, next *Config, data []byte, format string, keepBaseOnly bool
 	}
 
 	return reloadedMode, nil
+}
+
+// declaresKey also catches a list written as a map: AllKeys lists only its children, or nothing for {}.
+func declaresKey(v *viper.Viper, keys []string, key string) bool {
+	if slices.Contains(keys, key) {
+		return true
+	}
+	return key != "idp.issuer" && (v.InConfig(key) || slices.ContainsFunc(keys, func(k string) bool {
+		return strings.HasPrefix(k, key+".")
+	}))
 }
 
 // baseOnlyStrings locate or owner-pin config and policy reads, so an overlay must not change them.
