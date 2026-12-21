@@ -13,6 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/spf13/viper"
@@ -282,6 +286,39 @@ func TestGetConfiguredTTLZeroIsDocumentedDefault(t *testing.T) {
 			}
 			if got := GetConfiguredTTL(cfg); got != time.Hour {
 				t.Fatalf("GetConfiguredTTL = %v, want the documented 1h", got)
+			}
+		})
+	}
+}
+
+func TestRemoteReadDoesNotOverwriteNewerLocalEntry(t *testing.T) {
+	expiration := time.Now().Add(30 * time.Second)
+	backends := map[string]func(read func()) Cache{
+		"dynamodb": func(read func()) Cache {
+			item := ddbItem(t, testJWKS("old"), expiration.Format(time.RFC3339))
+			return newTestDynamoDBCache(&mockDynamoDB{getFn: func(*dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
+				read()
+				return &dynamodb.GetItemOutput{Item: item}, nil
+			}})
+		},
+		"s3": func(read func()) Cache {
+			body := s3ObjectBody(t, testJWKS("old"), expiration)
+			return newTestS3Cache(&mockS3{getFn: func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
+				read()
+				return &s3.GetObjectOutput{Body: body}, nil
+			}})
+		},
+	}
+	for name, build := range backends {
+		t.Run(name, func(t *testing.T) {
+			var c Cache
+			c = build(func() { c.Set(context.Background(), "key1", testJWKS("new"), time.Minute) })
+			if _, ok := c.Get(context.Background(), "key1"); !ok {
+				t.Fatal("expected a remote hit")
+			}
+			got, ok := c.Get(context.Background(), "key1")
+			if !ok || got.Keys[0].KeyID != "new" {
+				t.Fatalf("a slow remote read replaced the newer local key set: ok=%v got=%+v", ok, got)
 			}
 		})
 	}

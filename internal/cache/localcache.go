@@ -67,7 +67,10 @@ func newLocalCache(maxSize int, defaultTTL time.Duration, backend string) *local
 func (c *localCache) get(key string) (*types.JWKS, localLookup) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.getLocked(key)
+}
 
+func (c *localCache) getLocked(key string) (*types.JWKS, localLookup) {
 	entry, found := c.entries[key]
 	if !found {
 		return nil, localMiss
@@ -89,7 +92,19 @@ func (c *localCache) get(key string) (*types.JWKS, localLookup) {
 func (c *localCache) put(ctx context.Context, key string, value *types.JWKS, expiration time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.putLocked(ctx, key, value, expiration)
+}
 
+// putIfAbsent stores a remote read unless a concurrent write already filled key.
+func (c *localCache) putIfAbsent(ctx context.Context, key string, value *types.JWKS, expiration time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, lookup := c.getLocked(key); lookup != localHit {
+		c.putLocked(ctx, key, value, expiration)
+	}
+}
+
+func (c *localCache) putLocked(ctx context.Context, key string, value *types.JWKS, expiration time.Time) {
 	now := time.Now()
 	if expiration.IsZero() {
 		expiration = now.Add(c.defaultTTL)
