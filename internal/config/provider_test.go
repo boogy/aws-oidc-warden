@@ -1228,7 +1228,7 @@ func TestProviderStaleCallerDeadlineRefreshIsNotAFailure(t *testing.T) {
 	assert.Equal(t, int32(1), calls.Load(), "a hung source is retried per interval, not per request")
 }
 
-func TestProviderFreshRefreshHangIsCappedAndBacksOff(t *testing.T) {
+func TestProviderFreshRefreshHangBacksOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var calls atomic.Int32
 		p := NewProvider(baseConfig(t), time.Minute, "yaml", func(ctx context.Context) ([]byte, error) {
@@ -1248,8 +1248,8 @@ func TestProviderFreshRefreshHangIsCappedAndBacksOff(t *testing.T) {
 		}
 
 		time.Sleep(time.Minute)
-		assert.Equal(t, 5*time.Second, request(), "a fresh refresh is capped at half the caller's budget")
-		assert.Equal(t, int32(1), p.failures.Load(), "hitting the cap counts as a failure")
+		assert.Equal(t, 10*time.Second, request(), "the caller's deadline bounds the refresh")
+		assert.Equal(t, int32(1), p.failures.Load(), "a fresh refresh that times out counts as a failure")
 
 		time.Sleep(time.Minute)
 		assert.Zero(t, request(), "backoff defers the next attempt")
@@ -1260,6 +1260,35 @@ func TestProviderFreshRefreshHangIsCappedAndBacksOff(t *testing.T) {
 		assert.Equal(t, int32(3), calls.Load(), "the attempt resumes after 2x the interval")
 		assert.Equal(t, int32(2), p.failures.Load())
 	})
+}
+
+func TestProviderSlowSourceReloadsWithinCallerDeadline(t *testing.T) {
+	for _, priorFailures := range []int32{0, 1} {
+		synctest.Test(t, func(t *testing.T) {
+			var slow atomic.Bool
+			p := NewProvider(baseConfig(t), time.Minute, "yaml", func(ctx context.Context) ([]byte, error) {
+				if slow.Load() {
+					select {
+					case <-time.After(6 * time.Second):
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				return []byte("log_level: info\n"), nil
+			})
+			require.NoError(t, p.Refresh(context.Background()))
+			before := p.lastRefresh.Load()
+			slow.Store(true)
+			p.failures.Store(priorFailures)
+
+			time.Sleep(2 * time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			p.RefreshIfDue(ctx)
+			assert.Greater(t, p.lastRefresh.Load(), before, "prior failures: %d", priorFailures)
+			assert.Zero(t, p.failures.Load())
+		})
+	}
 }
 
 func TestProviderStaleWaitIsCapped(t *testing.T) {
