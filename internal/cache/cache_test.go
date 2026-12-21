@@ -313,8 +313,9 @@ func TestRemoteReadDoesNotOverwriteNewerLocalEntry(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var c Cache
 			c = build(func() { c.Set(context.Background(), "key1", testJWKS("new"), time.Minute) })
-			if _, ok := c.Get(context.Background(), "key1"); !ok {
-				t.Fatal("expected a remote hit")
+			first, ok := c.Get(context.Background(), "key1")
+			if !ok || first.Keys[0].KeyID != "new" {
+				t.Fatalf("the racing Get returned the stale remote value: ok=%v got=%+v", ok, first)
 			}
 			got, ok := c.Get(context.Background(), "key1")
 			if !ok || got.Keys[0].KeyID != "new" {

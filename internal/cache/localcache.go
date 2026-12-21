@@ -95,13 +95,15 @@ func (c *localCache) put(ctx context.Context, key string, value *types.JWKS, exp
 	c.putLocked(ctx, key, value, expiration)
 }
 
-// putIfAbsent stores a remote read unless a concurrent write already filled key.
-func (c *localCache) putIfAbsent(ctx context.Context, key string, value *types.JWKS, expiration time.Time) {
+// putIfAbsent stores a remote read unless a concurrent write already filled key, and returns the winning value.
+func (c *localCache) putIfAbsent(ctx context.Context, key string, value *types.JWKS, expiration time.Time) *types.JWKS {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, lookup := c.getLocked(key); lookup != localHit {
-		c.putLocked(ctx, key, value, expiration)
+	if existing, lookup := c.getLocked(key); lookup == localHit {
+		return existing
 	}
+	c.putLocked(ctx, key, value, expiration)
+	return value
 }
 
 func (c *localCache) putLocked(ctx context.Context, key string, value *types.JWKS, expiration time.Time) {
