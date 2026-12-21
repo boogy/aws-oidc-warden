@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Concurrent requests with a newly rotated `kid` wait for the refetch already running instead of being denied; they never start one.
 - A `kid` published while an older JWKS fetch was running is fetched once more instead of being denied for the full `jwks_refetch_cooldown`.
 - A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
-- A hung config source no longer blocks one request for its whole deadline every reload interval without ever backing off; a refresh of fresh mappings now gets half the request's remaining time.
+- A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 
 ## [5.1.0] - 2026-12-18
 
