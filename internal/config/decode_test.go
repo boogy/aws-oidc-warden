@@ -70,7 +70,15 @@ role_groups:
 
 // slowUnmarshal is the decode every load ran before the fast path.
 func slowUnmarshal(v *viper.Viper, out any, md *mapstructure.Metadata) error {
-	return v.Unmarshal(out, decoderOptions(md)...)
+	cfg := &mapstructure.DecoderConfig{WeaklyTypedInput: true, Result: out}
+	for _, opt := range decoderOptions(md) {
+		opt(cfg)
+	}
+	dec, err := mapstructure.NewDecoder(cfg)
+	if err != nil {
+		return err
+	}
+	return dec.Decode(allSettings(v))
 }
 
 func readViper(t testing.TB, doc string) *viper.Viper {
@@ -93,7 +101,7 @@ func requireDecodeParity(t testing.TB, v *viper.Viper) bool {
 	if serr == nil {
 		require.True(t, reflect.DeepEqual(slow, fast), "fast decode differs:\nslow %#v\nfast %#v", slow, fast)
 	}
-	_, _, ok := fastRoles(v.AllSettings())
+	_, _, ok := fastRoles(allSettings(v))
 	return ok
 }
 
@@ -126,6 +134,9 @@ func TestDecodeParity(t *testing.T) {
 		{"unknown mapping key", "role_mappings:\n  - subject: s\n    sujbect: t\n", false},
 		{"unknown group key", "role_groups:\n  - subjects: [s]\n    default: {}\n", false},
 		{"mapping not a map", "role_mappings: [s]\n", false},
+		{"map-form mapping", "role_mappings: {subject: s, roles: [r], conditions: {ref: main}}\n", true},
+		{"map-form null condition", "role_mappings: {subject: s, conditions: {ref: }}\n", false},
+		{"map-form group", "role_groups: {subjects: [s], defaults: {conditions: {}}}\n", true},
 		{"null mappings", "role_mappings:\n", true},
 		{"role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: \"arn:aws:iam::1:role/x-.*\", allowed_accounts: []}]\n", true},
 		{"padded role_pattern", "role_mappings:\n  - subject: s\n    roles: [{role_pattern: \" arn:aws:iam::1:role/x-.* \"}]\n", true},
@@ -165,6 +176,7 @@ func FuzzDecodeParity(f *testing.F) {
 	f.Add("role_mappings:\n  - subject: s\n    roles: [{role_pattern: \"arn:aws:iam::(1|2):role/x\", allowed_accounts: [\"1\", 2]}]\n")
 	f.Add("role_mappings:\n  - subject: s\n    roles: [{role: r, idp_token: \"yes\"}]\n")
 	f.Add("role_groups:\n  - subjects: [s]\n    defaults: {conditions: {any_of: [{ref: x}]}}\n")
+	f.Add("role_mappings: {subject: s, roles: {role: r, conditions: }, conditions: {ref: , all_of: {}}}\n")
 	f.Fuzz(func(t *testing.T, doc string) {
 		v := viper.New()
 		v.SetConfigType("yaml")
