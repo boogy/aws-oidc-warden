@@ -89,7 +89,7 @@ func (c *dynamoDBCache) Get(ctx context.Context, key string) (*gTypes.JWKS, bool
 	jwks, expiration, found := c.getFromDynamoDB(ctx, key)
 	if found {
 		// Store in local cache with the item's real expiration
-		c.storeInLocalCache(ctx, key, jwks, expiration)
+		c.local.putIfAbsent(ctx, key, jwks, expiration)
 		return jwks, true
 	}
 
