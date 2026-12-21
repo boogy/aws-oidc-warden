@@ -266,6 +266,7 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 			logevent.Info(ctx, nil, logevent.JWKSRefetchForced, "signing key not found in cached JWKS; refetching",
 				issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
 			if jwks, err = t.fetchJWKS(ctx, spec, true); err != nil {
+				t.refetch.release(spec.Issuer, kid)
 				return nil, err
 			}
 			raw = jwt.MapClaims{}
