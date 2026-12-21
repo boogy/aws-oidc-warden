@@ -353,6 +353,20 @@ func TestALBKeyFetchConcurrentLookupsShareOneFetch(t *testing.T) {
 	})
 }
 
+func TestALBKeyFetchCallerDeadlineIsUnavailable(t *testing.T) {
+	_, body := newTestKeyPEM(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		a, rt := newGatedALB(body)
+		defer close(rt.gate)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if _, err := a.fetchPublicKey(ctx, "us-east-1", "kid-1"); !errors.Is(err, ErrJWKSUnavailable) {
+			t.Fatalf("err %v, want ErrJWKSUnavailable", err)
+		}
+	})
+}
+
 func TestALBKeyFetchCallerCancelDoesNotFailSharedFetch(t *testing.T) {
 	priv, body := newTestKeyPEM(t)
 
