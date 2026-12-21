@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -254,6 +255,111 @@ func TestRefetch_ConcurrentRequestsShareOneForcedFetch(t *testing.T) {
 			})
 		})
 	}
+}
+
+func rotationFixture(t *testing.T) (*rsa.PrivateKey, *types.JWKS, []byte) {
+	t.Helper()
+	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	newKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	newBody, err := json.Marshal(&types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-new", &newKey.PublicKey)}})
+	require.NoError(t, err)
+	return newKey, &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-old", &oldKey.PublicKey)}}, newBody
+}
+
+type pauseOnMessage struct {
+	slog.Handler
+	msg     string
+	reached chan struct{}
+	resume  chan struct{}
+	once    sync.Once
+}
+
+func (h *pauseOnMessage) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *pauseOnMessage) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == h.msg {
+		h.once.Do(func() { close(h.reached); <-h.resume })
+	}
+	return nil
+}
+
+func TestRefetch_DeniedBeforeWinnerFetchesJoinsIt(t *testing.T) {
+	newKey, oldSet, newBody := rotationFixture(t)
+	synctest.Test(t, func(t *testing.T) {
+		const issuer = "http://127.0.0.1"
+		rt := &gatedJWKSTransport{gate: make(chan struct{}), jwks: newBody}
+		close(rt.gate)
+		cfg := githubIssuer(issuer, "aud")
+		require.NoError(t, cfg.Validate())
+		c := cache.NewMemoryCache()
+		c.Set(context.Background(), issuer, oldSet, time.Hour)
+		v := validator.NewTokenValidator(config.NewStaticProvider(cfg), c, validator.WithHTTPClient(&http.Client{Transport: rt}))
+
+		h := &pauseOnMessage{msg: "signing key not found in cached JWKS; refetching", reached: make(chan struct{}), resume: make(chan struct{})}
+		prev := slog.Default()
+		slog.SetDefault(slog.New(h))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
+		token := signToken(t, newKey, "k-new", issuer, "aud")
+		var wg sync.WaitGroup
+		var winnerErr, loserErr error
+		wg.Go(func() { _, winnerErr = v.Validate(context.Background(), token) })
+		<-h.reached
+		wg.Go(func() { _, loserErr = v.Validate(context.Background(), token) })
+		synctest.Wait()
+		close(h.resume)
+		wg.Wait()
+
+		require.NoError(t, winnerErr)
+		require.NoError(t, loserErr)
+		assert.Equal(t, int32(1), rt.hits.Load())
+	})
+}
+
+type holdFirstGet struct {
+	cache.Cache
+	calls   atomic.Int32
+	read    chan struct{}
+	release chan struct{}
+}
+
+func (h *holdFirstGet) Get(ctx context.Context, key string) (*types.JWKS, bool) {
+	v, ok := h.Cache.Get(ctx, key)
+	if h.calls.Add(1) == 1 {
+		close(h.read)
+		<-h.release
+	}
+	return v, ok
+}
+
+func TestRefetch_DeniedAfterWinnerFinishedRereadsCache(t *testing.T) {
+	newKey, oldSet, newBody := rotationFixture(t)
+	synctest.Test(t, func(t *testing.T) {
+		const issuer = "http://127.0.0.1"
+		rt := &gatedJWKSTransport{gate: make(chan struct{}), jwks: newBody}
+		close(rt.gate)
+		cfg := githubIssuer(issuer, "aud")
+		require.NoError(t, cfg.Validate())
+		m := cache.NewMemoryCache()
+		m.Set(context.Background(), issuer, oldSet, time.Hour)
+		c := &holdFirstGet{Cache: m, read: make(chan struct{}), release: make(chan struct{})}
+		v := validator.NewTokenValidator(config.NewStaticProvider(cfg), c, validator.WithHTTPClient(&http.Client{Transport: rt}))
+
+		token := signToken(t, newKey, "k-new", issuer, "aud")
+		var wg sync.WaitGroup
+		var loserErr error
+		wg.Go(func() { _, loserErr = v.Validate(context.Background(), token) })
+		<-c.read
+		_, winnerErr := v.Validate(context.Background(), token)
+		close(c.release)
+		wg.Wait()
+
+		require.NoError(t, winnerErr)
+		require.NoError(t, loserErr)
+		assert.Equal(t, int32(1), rt.hits.Load(), "a rate-limited request must never start a fetch")
+	})
 }
 
 func TestRefetch_KidCooldownFollowsConfig(t *testing.T) {
