@@ -362,6 +362,58 @@ func TestRefetch_DeniedAfterWinnerFinishedRereadsCache(t *testing.T) {
 	})
 }
 
+func TestRefetch_KidPublishedDuringOlderFetchIsRefetched(t *testing.T) {
+	keys := make([]*rsa.PrivateKey, 3)
+	for i := range keys {
+		var err error
+		keys[i], err = rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+	}
+	oldKey, aKey, bKey := keys[0], keys[1], keys[2]
+	before, err := json.Marshal(&types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-a", &aKey.PublicKey)}})
+	require.NoError(t, err)
+	after, err := json.Marshal(&types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-a", &aKey.PublicKey), jwkFromKey("k-b", &bKey.PublicKey)}})
+	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name, kid string
+		key       *rsa.PrivateKey
+		wantErr   error
+		wantHits  int32
+	}{
+		{"kid missing from the joined fetch is fetched once more", "k-b", bKey, nil, 2},
+		{"unknown kid costs one extra fetch only", "k-bogus", bKey, validator.ErrKeyNotFound, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const issuer = "http://127.0.0.1"
+				rt := &rotatingJWKSTransport{gate: make(chan struct{}), before: before, after: after}
+				cfg := githubIssuer(issuer, "aud")
+				require.NoError(t, cfg.Validate())
+				c := cache.NewMemoryCache()
+				c.Set(context.Background(), issuer, &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-old", &oldKey.PublicKey)}}, time.Hour)
+				v := validator.NewTokenValidator(config.NewStaticProvider(cfg), c, validator.WithHTTPClient(&http.Client{Transport: rt}))
+
+				aToken := signToken(t, aKey, "k-a", issuer, "aud")
+				bToken := signToken(t, tt.key, tt.kid, issuer, "aud")
+				var wg sync.WaitGroup
+				var aErr, bErr error
+				wg.Go(func() { _, aErr = v.Validate(context.Background(), aToken) })
+				synctest.Wait()
+				time.Sleep(3 * time.Second)
+				wg.Go(func() { _, bErr = v.Validate(context.Background(), bToken) })
+				synctest.Wait()
+				close(rt.gate)
+				wg.Wait()
+
+				require.NoError(t, aErr)
+				require.ErrorIs(t, bErr, tt.wantErr)
+				assert.Equal(t, tt.wantHits, rt.hits.Load())
+			})
+		})
+	}
+}
+
 func TestRefetch_KidCooldownFollowsConfig(t *testing.T) {
 	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -838,6 +890,24 @@ func (g *gatedJWKSTransport) RoundTrip(req *http.Request) (*http.Response, error
 		body = g.jwks
 	default:
 		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Header: http.Header{}}, nil
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
+}
+
+// rotatingJWKSTransport answers the first JWKS fetch with before once gate closes, and later ones with after.
+type rotatingJWKSTransport struct {
+	hits          atomic.Int32
+	gate          chan struct{}
+	before, after []byte
+}
+
+func (r *rotatingJWKSTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	body := r.after
+	if req.URL.Path != "/jwks" {
+		body = fmt.Appendf(nil, `{"issuer":"http://%s","jwks_uri":"http://%s/jwks"}`, req.URL.Host, req.URL.Host)
+	} else if r.hits.Add(1) == 1 {
+		<-r.gate
+		body = r.before
 	}
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
 }

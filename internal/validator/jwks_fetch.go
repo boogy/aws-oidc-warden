@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,7 +60,7 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 		}
 	}
 
-	ch, err := t.startFetch(ctx, spec, force)
+	ch, _, err := t.startFetch(ctx, spec, force)
 	if err != nil {
 		return nil, err
 	}
@@ -71,19 +72,21 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 	}
 }
 
-// startFetch joins or starts spec's shared network fetch, unless ctx is done or fetches are suppressed.
-func (t *TokenValidator) startFetch(ctx context.Context, spec *issuerSpec, force bool) (<-chan singleflight.Result, error) {
+// startFetch joins or starts spec's shared network fetch, unless ctx is done or fetches are suppressed; started is readable once the channel delivers.
+func (t *TokenValidator) startFetch(ctx context.Context, spec *issuerSpec, force bool) (ch <-chan singleflight.Result, started *bool, err error) {
 	if err := ctx.Err(); err != nil {
-		return nil, deadlineUnavailable(err)
+		return nil, nil, deadlineUnavailable(err)
 	}
 	if err := t.fetchSuppressed(ctx, spec); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	key := jwksCacheKey(spec)
 	// The shared fetch ignores its initiator's cancellation.
 	fetchCtx := context.WithoutCancel(ctx)
+	started = new(bool)
 	return t.sfGroup.DoChan(key, func() (any, error) {
+		*started = true
 		jwks, err := t.fetchAndCacheJWKS(fetchCtx, spec, force)
 		if err != nil {
 			t.jwksState.recordFailure(key, t.timeNow(), err)
@@ -91,7 +94,7 @@ func (t *TokenValidator) startFetch(ctx context.Context, spec *issuerSpec, force
 		}
 		t.jwksState.clearFailure(key)
 		return jwks, nil
-	}), nil
+	}), started, nil
 }
 
 func fetchResult(r singleflight.Result) (*types.JWKS, error) {
@@ -144,18 +147,28 @@ func (t *TokenValidator) endFlight(spec *issuerSpec, flight *jwksFlight, jwks *t
 	close(flight.done)
 }
 
-// forceRefetch runs flight's cache-bypassing fetch; flight ends with the shared fetch's result even if ctx ends first.
-func (t *TokenValidator) forceRefetch(ctx context.Context, spec *issuerSpec, flight *jwksFlight) (*types.JWKS, error) {
-	ch, err := t.startFetch(ctx, spec, true)
+// forceRefetch runs flight's cache-bypassing fetch for kid; flight ends with the shared fetch's result even if ctx ends first.
+func (t *TokenValidator) forceRefetch(ctx context.Context, spec *issuerSpec, kid string, flight *jwksFlight) (*types.JWKS, error) {
+	ch, started, err := t.startFetch(ctx, spec, true)
 	if err != nil {
 		t.endFlight(spec, flight, nil, nil)
 		return nil, err
 	}
 	go func() {
 		jwks, err := fetchResult(<-ch)
+		// A joined fetch may predate kid's publication.
+		if err == nil && !*started && !hasKid(jwks, kid) {
+			if ch, _, err = t.startFetch(context.WithoutCancel(ctx), spec, true); err == nil {
+				jwks, err = fetchResult(<-ch)
+			}
+		}
 		t.endFlight(spec, flight, jwks, err)
 	}()
 	return flight.wait(ctx)
+}
+
+func hasKid(jwks *types.JWKS, kid string) bool {
+	return slices.ContainsFunc(jwks.Keys, func(k types.JSONWebKey) bool { return k.KeyID == kid })
 }
 
 // deadlineUnavailable marks a request deadline spent waiting on an issuer as ErrJWKSUnavailable.

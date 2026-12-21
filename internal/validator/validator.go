@@ -270,7 +270,7 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 		if flight, won := t.reserveRefetch(spec, kid, cfg.JWKSRefetchCooldown); won {
 			logevent.Info(ctx, nil, logevent.JWKSRefetchForced, "signing key not found in cached JWKS; refetching",
 				issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
-			if jwks, err = t.forceRefetch(ctx, spec, flight); err != nil {
+			if jwks, err = t.forceRefetch(ctx, spec, kid, flight); err != nil {
 				t.refetch.release(spec.Issuer, kid)
 				return nil, err
 			}
