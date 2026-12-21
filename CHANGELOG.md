@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `FuzzLiteralEdgeComesFromLiterals` keeps its replacement character out of character classes as well as literals, so `make fuzz` no longer fails on a pattern the parser folds into a class (`\x01|0`).
 - In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
 
+### Fixed
+
+- A failed JWKS refetch no longer denies a newly rotated `kid` for the full `jwks_refetch_cooldown`; the key is retried once the 5s failure memo expires.
+
 ## [5.1.0] - 2026-12-18
 
 Opt-in jti replay protection, `role_pattern` grants, `cross_account.denied_accounts`, stricter `validate` (`-strict`, `-sources`, `-mappings`), and a broad security and fail-closed hardening pass.
