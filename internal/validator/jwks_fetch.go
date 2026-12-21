@@ -68,7 +68,14 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 	// The shared fetch ignores its initiator's cancellation.
 	fetchCtx := context.WithoutCancel(ctx)
 	ch := t.sfGroup.DoChan(key, func() (any, error) {
+		flight := &jwksFlight{done: make(chan struct{})}
+		t.flights.Store(key, flight)
+		defer func() {
+			t.flights.Delete(key)
+			close(flight.done)
+		}()
 		jwks, err := t.fetchAndCacheJWKS(fetchCtx, spec, force)
+		flight.jwks, flight.err = jwks, err
 		if err != nil {
 			t.jwksState.recordFailure(key, t.timeNow(), err)
 			return nil, err
@@ -82,6 +89,28 @@ func (t *TokenValidator) fetchJWKS(ctx context.Context, spec *issuerSpec, force 
 			return nil, r.Err
 		}
 		return r.Val.(*types.JWKS), nil
+	case <-ctx.Done():
+		return nil, deadlineUnavailable(ctx.Err())
+	}
+}
+
+// jwksFlight is a running fetch; jwks and err are readable once done closes.
+type jwksFlight struct {
+	done chan struct{}
+	jwks *types.JWKS
+	err  error
+}
+
+// joinFetch waits for spec's running fetch and never starts one; both results are nil when none runs.
+func (t *TokenValidator) joinFetch(ctx context.Context, spec *issuerSpec) (*types.JWKS, error) {
+	v, ok := t.flights.Load(jwksCacheKey(spec))
+	if !ok {
+		return nil, nil
+	}
+	flight := v.(*jwksFlight)
+	select {
+	case <-flight.done:
+		return flight.jwks, flight.err
 	case <-ctx.Done():
 		return nil, deadlineUnavailable(ctx.Err())
 	}

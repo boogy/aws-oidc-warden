@@ -191,6 +191,71 @@ func TestRefetch_FailedFetchReleasesKidSlot(t *testing.T) {
 	assert.Equal(t, "owner/repo", claims.Subject)
 }
 
+func TestRefetch_ConcurrentRequestsShareOneForcedFetch(t *testing.T) {
+	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	newKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	oldSet := &types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-old", &oldKey.PublicKey)}}
+	newBody, err := json.Marshal(&types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k-new", &newKey.PublicKey)}})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		kid     string
+		key     *rsa.PrivateKey
+		body    []byte
+		wantErr error
+	}{
+		{"same rotated kid", "k-new", newKey, newBody, nil},
+		{"unknown kid", "k-bogus", newKey, newBody, validator.ErrKeyNotFound},
+		{"known kid, wrong key", "k-new", oldKey, newBody, jwt.ErrTokenSignatureInvalid},
+		{"failed fetch", "k-new", newKey, []byte("not json"), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const issuer = "http://127.0.0.1"
+				rt := &gatedJWKSTransport{gate: make(chan struct{}), jwks: tt.body}
+				cfg := githubIssuer(issuer, "aud")
+				require.NoError(t, cfg.Validate())
+				c := cache.NewMemoryCache()
+				c.Set(context.Background(), issuer, oldSet, time.Hour)
+				v := validator.NewTokenValidator(config.NewStaticProvider(cfg), c,
+					validator.WithHTTPClient(&http.Client{Transport: rt}))
+
+				var wg sync.WaitGroup
+				var firstErr error
+				first := signToken(t, newKey, "k-new", issuer, "aud")
+				wg.Go(func() { _, firstErr = v.Validate(context.Background(), first) })
+				synctest.Wait()
+
+				errs := make([]error, 5)
+				token := signToken(t, tt.key, tt.kid, issuer, "aud")
+				for i := range errs {
+					wg.Go(func() { _, errs[i] = v.Validate(context.Background(), token) })
+				}
+				synctest.Wait()
+				close(rt.gate)
+				wg.Wait()
+
+				for _, err := range errs {
+					switch {
+					case tt.wantErr != nil:
+						require.ErrorIs(t, err, tt.wantErr)
+					case firstErr != nil:
+						require.EqualError(t, err, firstErr.Error())
+					default:
+						require.NoError(t, err)
+					}
+				}
+				assert.Equal(t, tt.name == "failed fetch", firstErr != nil)
+				assert.Equal(t, int32(1), rt.hits.Load(), "a rate-limited request must never start a fetch")
+			})
+		})
+	}
+}
+
 func TestRefetch_KidCooldownFollowsConfig(t *testing.T) {
 	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
