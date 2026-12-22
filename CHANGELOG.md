@@ -12,12 +12,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `.ko.yaml` names the container base image, `cgr.dev/chainguard/static:latest-tzdata`; it named `provided:al2023` under a key ko ignores, so the ko version chose the base. The published base does not change.
+- Container images are stamped with the commit date instead of the build time, so rebuilding a commit with the same base and toolchain gives the same digest, and the GHCR and Docker Hub images of a release now match.
+- `make ko-publish` no longer moves the `latest` tags and refuses a tree with uncommitted changes.
 - `FuzzLiteralEdgeComesFromLiterals` keeps its replacement character out of character classes as well as literals, so `make fuzz` no longer fails on a pattern the parser folds into a class (`\x01|0`).
-- In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
 - A startup still waiting on a remote config source after 5s logs `config.load.waiting`, so a blocked network path is visible before Lambda stops the init.
+- In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
+- An inline `session_policy` over the 2,048 characters STS accepts logs the `session_policy_too_long` warning at load, which fails `validate -strict`; requests through it already failed.
 
 ### Fixed
 
+- Release zips hold one root-level binary; the binary was packed twice (`bootstrap/bootstrap` and `bootstrap`), so `unzip` failed.
 - Tokens carrying a JWS `crit` header are denied in `self` and `alb` modes, as RFC 7515 requires of a recipient that understands no extensions.
 - A slow DynamoDB or S3 cache read no longer replaces a newer JWKS that a concurrent refetch stored in the local tier.
 - A DynamoDB or S3 cache `Get` that races a concurrent `Set` now returns the newer local entry instead of the stale remote value.
@@ -29,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 - An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
 - A `jwks_uri` that returns 404 while re-discovery is down now returns a retryable `503 issuer_keys_unavailable` instead of a 401.
+- Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.
 
 ### Dependencies
 

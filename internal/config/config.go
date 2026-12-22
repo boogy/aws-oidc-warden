@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
@@ -963,6 +964,9 @@ func (c *Config) AuditEnforced() bool {
 	return c.AuditRequired && c.LogToS3 && c.LogBucket != ""
 }
 
+// maxSTSPolicyChars is the STS limit on an inline session policy, in characters.
+const maxSTSPolicyChars = 2048
+
 // Validate checks if the configuration is valid.
 func (c *Config) Validate() error {
 	if len(c.Issuers) == 0 {
@@ -1135,6 +1139,7 @@ func (c *Config) Validate() error {
 	// entry+subject pairs bound by default_issuer while several issuers exist.
 	implicitlyBound := make(map[string]bool)
 	policyFileNoBucket := 0
+	warnedPolicies := make(map[string]bool)
 	resolveIssuer := func(explicit, entry string) (string, error) {
 		switch {
 		case explicit != "":
@@ -1210,6 +1215,15 @@ func (c *Config) Validate() error {
 		}
 		if m.SessionPolicy != "" && !IsJSONObject([]byte(m.SessionPolicy)) {
 			return fmt.Errorf("%s: session_policy is not a valid JSON object", label)
+		}
+		if n := utf8.RuneCountInString(m.SessionPolicy); n > maxSTSPolicyChars && !warnedPolicies[m.SessionPolicy] {
+			warnedPolicies[m.SessionPolicy] = true
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				"session_policy is over the STS size limit; requests through this mapping fail until it is shortened",
+				slog.String("warning", "session_policy_too_long"),
+				slog.String("mapping", label),
+				slog.Int("size", n),
+				slog.Int("maxAllowed", maxSTSPolicyChars))
 		}
 		if m.SessionPolicyFile != "" && c.S3SessionPolicyBucket == "" {
 			policyFileNoBucket++
