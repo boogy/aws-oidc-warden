@@ -236,8 +236,16 @@ func newClaimsExtractor(mode string, provider *config.Provider, v validator.Toke
 	}
 }
 
+// configLoadNotice is under Lambda's 10s init limit, so the notice is logged before a hung init is killed.
+const configLoadNotice = 5 * time.Second
+
 // BuildConfigProvider builds the config provider; any reload source triggers a fail-fast initial refresh.
 func BuildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface, opts ...config.ProviderOption) (*config.Provider, error) {
+	waiting := time.AfterFunc(configLoadNotice, func() {
+		logevent.Info(context.Background(), nil, logevent.ConfigLoadWaiting, "still loading remote configuration; check network access to its sources",
+			slog.Int64("waitedMs", configLoadNotice.Milliseconds()))
+	})
+	defer waiting.Stop()
 	provider, err := buildConfigProvider(cfg, consumer, opts...)
 	if err != nil {
 		return nil, err

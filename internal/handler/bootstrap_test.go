@@ -533,3 +533,44 @@ func TestValidateAdapterModePanicsOnMismatch(t *testing.T) {
 		})
 	}
 }
+
+type slowOverlayConsumer struct {
+	overlayConsumer
+	delay time.Duration
+}
+
+func (c *slowOverlayConsumer) GetS3Object(ctx context.Context, bucket, key string) (io.ReadCloser, error) {
+	<-time.After(c.delay)
+	return c.overlayConsumer.GetS3Object(ctx, bucket, key)
+}
+
+func TestBuildConfigProviderReportsASlowConfigSource(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		delay time.Duration
+		want  int
+	}{
+		{"slow source is reported once, before it answers", configLoadNotice + 20*time.Second, 1},
+		{"fast source is not reported", configLoadNotice - time.Second, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var buf bytes.Buffer
+				prev := slog.Default()
+				slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+				defer slog.SetDefault(prev)
+
+				base := bootstrapBaseConfig(t, nil)
+				base.S3ConfigBucket, base.S3ConfigPath = "bucket", "config.yaml"
+				consumer := &slowOverlayConsumer{overlayConsumer{overlay: []byte("{}")}, tt.delay}
+
+				_, err := BuildConfigProvider(base, consumer)
+				require.NoError(t, err)
+				<-time.After(time.Minute)
+				synctest.Wait()
+
+				assert.Equal(t, tt.want, strings.Count(buf.String(), logevent.ConfigLoadWaiting.String()))
+			})
+		})
+	}
+}
