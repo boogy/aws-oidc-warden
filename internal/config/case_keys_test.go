@@ -20,6 +20,7 @@ func TestKeysDifferingOnlyInCaseFailLoad(t *testing.T) {
 		"mapping conditions":  {mapping + "    conditions: {ref: refs/heads/main}\n    Conditions: {event_name: push}\n", "yaml", "role_mappings[0].conditions"},
 		"role conditions":     {entry + "        conditions: {ref: refs/heads/main}\n        CONDITIONS: {event_name: push}\n", "yaml", "role_mappings[0].roles[0].conditions"},
 		"one condition":       {mapping + "    conditions: {ref: refs/heads/main, Ref: refs/heads/dev}\n", "yaml", "role_mappings[0].conditions.ref"},
+		"beside a number key": {mapping + "    conditions: {Ref: refs/heads/dev, ref: refs/heads/main, 5: x}\n", "yaml", "role_mappings[0].conditions.ref"},
 		"two mixed spellings": {mapping + "    Conditions: {ref: refs/heads/main}\n    CONDITIONS: {event_name: push}\n", "yaml", "role_mappings[0].CONDITIONS"},
 		"top level":           {mapping + "Role_Mappings: []\n", "yaml", "role_mappings"},
 		"json": {`{"role_mappings":[{"subject":"org/repo","roles":["arn:aws:iam::123456789012:role/R"],"conditions":{"ref":"refs/heads/main"},"Conditions":{"event_name":"push"}}]}`,
