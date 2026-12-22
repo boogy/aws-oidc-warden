@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `FuzzLiteralEdgeComesFromLiterals` keeps its replacement character out of character classes as well as literals, so `make fuzz` no longer fails on a pattern the parser folds into a class (`\x01|0`).
 - In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
+- A startup still waiting on a remote config source after 5s logs `config.load.waiting`, so a blocked network path is visible before Lambda stops the init.
 
 ### Fixed
 
