@@ -198,6 +198,9 @@ const (
 	denyWriteInterval = 100 * time.Millisecond
 )
 
+// stageAudit is the deny stage for a missing audit sink; it writes nothing, so it skips the deny budget.
+const stageAudit = "audit"
+
 // allowDenyWrite reports whether a deny may take the synchronous audit write now (GCRA token bucket).
 func (r *RequestProcessor) allowDenyWrite() bool {
 	r.denyMu.Lock()
@@ -218,7 +221,7 @@ func (r *RequestProcessor) allowDenyWrite() bool {
 func (r *RequestProcessor) recordDecision(ctx context.Context, log *slog.Logger, cfg *config.Config, rec *auditRecord) error {
 	rec.redact(cfg.LogClaimValues)
 	// Deny floods must not throttle the shared S3 prefix and fail real allows closed.
-	enforced := cfg.AuditEnforced() && !rec.preAuth && (rec.Decision == "allow" || r.allowDenyWrite())
+	enforced := cfg.AuditEnforced() && !rec.preAuth && (rec.Decision == "allow" || rec.Stage == stageAudit || r.allowDenyWrite())
 
 	attrs := auditLogAttrs(rec, cfg.LogClaimValues)
 	decisionEvent := logevent.AuthzDecision.WithOutcome(rec.Decision)
