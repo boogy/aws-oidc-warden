@@ -292,7 +292,7 @@ There is deliberately no `not`, `xor`, or `n_of` operator: `all_of` / `any_of` /
 
   Absence and ambiguity are deliberately different: an absent claim genuinely gives a veto nothing to fire on, while an ambiguous one means the gate cannot determine the value it was told to gate on — and a gate that cannot know must deny. Before v3.0.0 a mixed-case key could never match at all, which was safe under a plain AND but not under `none_of`, for the same reason.
 
-- **Pattern values are coerced to strings.** A YAML scalar written unquoted (`ref: 123`, `ref: true`) is decoded as the pattern `123` / `1`, not rejected. Always quote patterns.
+- **Pattern values are coerced to strings.** A YAML scalar written unquoted (`ref: 123`, `ref_protected: true`) is decoded as the pattern `123` / `true`, not rejected. Always quote patterns: a number is rewritten first, so `1.10` becomes `1.1`.
 - **`all_of`, `any_of`, `none_of`, and `claims` are reserved keys** under `conditions:`. A raw claim with one of those exact names can no longer be matched by writing it at the top level — it parses as a boolean group (or as the `claims:` block), and a leftover string value (`any_of: "some-pattern"`) fails to load with a decode error rather than changing meaning silently. Nest it under `claims:` instead, whose keys are always claim names. Nothing else changes about generic claim predicates.
 
 ### How a grant, its policy, and its overrides resolve
