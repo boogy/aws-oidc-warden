@@ -32,7 +32,8 @@ goreleaser check                # validates .goreleaser.yaml
 
 Verify the tag against the release pipeline rules (`.github/workflows/release.yml`):
 
-- Final release `vX.Y.Z`: images get `<module>-<tag>`, `<module>-latest`, bare `<version>`, and `latest`.
+- Final release `vX.Y.Z`: images get `<module>-<tag>`, `<module>-latest`, bare `<version>`, and `latest`. The `latest` tags move only when it is the highest version.
+- The GitHub release is a draft until its files are attested. If the job fails before that, rerun it: the draft is replaced.
 - Prerelease `vX.Y.Z-rc.N` / `-beta.*`: **never** moves `*-latest`/`latest`.
 - Tags must be annotated and signed: `git tag -s vX.Y.Z -m "vX.Y.Z"`.
 

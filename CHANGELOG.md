@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A release now publishes only after the full CI run passes, and an image gets its version tag only once it is scanned, signed and attested. `latest` moves only for the highest version.
 - `.ko.yaml` names the container base image, `cgr.dev/chainguard/static:latest-tzdata`; it named `provided:al2023` under a key ko ignores, so the ko version chose the base. The published base does not change.
 - Container images are stamped with the commit date instead of the build time, so rebuilding a commit with the same base and toolchain gives the same digest, and the GHCR and Docker Hub images of a release now match.
 - `make ko-publish` no longer moves the `latest` tags and refuses a tree with uncommitted changes.

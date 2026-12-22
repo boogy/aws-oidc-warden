@@ -229,16 +229,17 @@ release:
 	@echo "Creating release with GoReleaser..."
 	@command -v goreleaser >/dev/null 2>&1 || { \
 		echo "goreleaser not installed. Installing..."; \
-		go install github.com/goreleaser/goreleaser@latest; \
+		go install github.com/goreleaser/goreleaser/v2@v2.20.6; \
 	}
 	@goreleaser release --clean
+	@echo "Draft created; publish it with: gh release edit <tag> --draft=false --latest=<true only for the highest version, else false>"
 
 .PHONY: release-snapshot
 release-snapshot:
 	@echo "Creating snapshot release with GoReleaser..."
 	@command -v goreleaser >/dev/null 2>&1 || { \
 		echo "goreleaser not installed. Installing..."; \
-		go install github.com/goreleaser/goreleaser@latest; \
+		go install github.com/goreleaser/goreleaser/v2@v2.20.6; \
 	}
 	@goreleaser release --snapshot --clean
 

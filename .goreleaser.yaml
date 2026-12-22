@@ -195,7 +195,9 @@ checksum:
   algorithm: sha256
 
 release:
-  draft: false
+  # release.yml publishes the draft once it is attested; a published release is immutable.
+  draft: true
+  replace_existing_draft: true
   prerelease: auto
 
 changelog:

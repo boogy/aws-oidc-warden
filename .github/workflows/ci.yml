@@ -7,13 +7,15 @@ on:
   push:
     branches:
       - main
+  workflow_call:
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Not github.workflow: in a called run that is the caller's name, so the group would cancel the release.
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

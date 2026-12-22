@@ -3,8 +3,12 @@ name: Release
 # Single tag-triggered release. On a `v*` tag this workflow produces both:
 #   - GoReleaser: zip archives + checksums + provenance (job: goreleaser)
 #   - ko:         container images to GHCR/Docker Hub, cosign, provenance (job: images)
-# The two are independent (no cross-job `needs`): a container-push failure must not
-# block the GitHub release, and vice versa. They run in parallel.
+# Both need the full CI run on the tagged commit (job: verify). They do not need each
+# other: a container-push failure must not block the GitHub release, and vice versa.
+# The GitHub release stays a draft until its files are attested, because a published
+# release is immutable.
+# Images are pushed under a `candidate-` tag, scanned, signed and attested, and only then
+# get their version tag; `latest` tags move last, for the highest version (job: promote).
 
 on:
   push:
@@ -22,7 +26,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
   goreleaser:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -42,17 +53,28 @@ jobs:
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: latest
+          version: v2.20.6
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A commit with two tags would otherwise release the wrong one.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
 
       - name: Attest release artifacts
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: "dist/*.zip, dist/*_SHA256SUMS"
 
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          LATEST=$(.github/scripts/is-highest-version.sh "$VERSION")
+          gh release edit "$VERSION" --draft=false --latest="$LATEST"
+
   images:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -60,6 +82,7 @@ jobs:
       id-token: write # cosign keyless + provenance
       attestations: write # build attestations
     strategy:
+      fail-fast: false
       matrix:
         module: [apigateway, apigatewayv2, alb, lambdaurl]
     steps:
@@ -73,6 +96,8 @@ jobs:
 
       - name: Set up ko
         uses: ko-build/setup-ko@61b4d1d396f5b2e7d6bb6fefdce3dc38d1a13445 # v0.10
+        with:
+          version: v0.19.2
 
       - name: Set up cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -91,27 +116,16 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USER }}
           password: ${{ secrets.DOCKER_HUB_TOKEN }}
 
-      # ko has no config-file tag scheme; tags must be passed via --tags on the
-      # CLI (a `tags:` key under .ko.yaml `builds[]` is not a real ko option
-      # and is silently ignored, which is why this used explicit --tags before
-      # #244's refactor). apigateway is the default module and also carries
-      # the bare <tag>/latest. A prerelease tag (v*-rc.N, v*-beta, ...) never
-      # touches *-latest/latest — only a final vX.Y.Z tag moves those.
-      - name: Determine image tags
-        id: tags
-        env:
-          VERSION: ${{ github.ref_name }}
+      # Both pushes must build on the same base, and its tag can move between them.
+      - name: Resolve the base image digest
         run: |
-          TAGS="${{ matrix.module }}-$VERSION"
-          if [[ "$VERSION" != *-* ]]; then
-            TAGS="$TAGS,${{ matrix.module }}-latest"
-            if [ "${{ matrix.module }}" = "apigateway" ]; then
-              TAGS="$TAGS,$VERSION,latest"
-            fi
-          elif [ "${{ matrix.module }}" = "apigateway" ]; then
-            TAGS="$TAGS,$VERSION"
+          BASE=$(sed -n 's/^defaultBaseImage: //p' .ko.yaml)
+          DIGEST=$(docker buildx imagetools inspect "$BASE" --format '{{.Manifest.Digest}}')
+          if [ -z "$BASE" ] || [ -z "$DIGEST" ]; then
+            echo "::error::no digest for base image '$BASE'"
+            exit 1
           fi
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "KO_DEFAULTBASEIMAGE=${BASE%:*}@$DIGEST" >> "$GITHUB_ENV"
 
       - name: Build and push ${{ matrix.module }} to GHCR
         id: ghcr
@@ -120,7 +134,7 @@ jobs:
         run: |
           echo "Building and pushing ${{ matrix.module }} to GHCR..."
           echo "KO_DOCKER_REPO: $KO_DOCKER_REPO"
-          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="${{ steps.tags.outputs.tags }}")
+          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="candidate-${{ matrix.module }}-${{ github.ref_name }}")
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "digest=${IMAGE##*@}" >> "$GITHUB_OUTPUT"
         timeout-minutes: 15
@@ -132,10 +146,41 @@ jobs:
         run: |
           echo "Building and pushing ${{ matrix.module }} to Docker Hub..."
           echo "KO_DOCKER_REPO: $KO_DOCKER_REPO"
-          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="${{ steps.tags.outputs.tags }}")
+          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="candidate-${{ matrix.module }}-${{ github.ref_name }}")
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "digest=${IMAGE##*@}" >> "$GITHUB_OUTPUT"
         timeout-minutes: 15
+
+      # The scan covers the GHCR digest, so Docker Hub must hold the same one.
+      - name: Check both registries hold the same image
+        env:
+          GHCR_DIGEST: ${{ steps.ghcr.outputs.digest }}
+          DH_DIGEST: ${{ steps.dockerhub.outputs.digest }}
+        run: |
+          if [ -z "$GHCR_DIGEST" ] || [ "$GHCR_DIGEST" != "$DH_DIGEST" ]; then
+            echo "::error::GHCR $GHCR_DIGEST != Docker Hub $DH_DIGEST"
+            exit 1
+          fi
+
+      - name: Scan image (linux/arm64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ${{ steps.ghcr.outputs.image }}
+          format: table
+          exit-code: 1
+          severity: CRITICAL,HIGH
+
+      - name: Scan image (linux/amd64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          image-ref: ${{ steps.ghcr.outputs.image }}
+          format: table
+          exit-code: 1
+          severity: CRITICAL,HIGH
 
       - name: Sign images (keyless)
         env:
@@ -159,46 +204,82 @@ jobs:
           subject-digest: ${{ steps.dockerhub.outputs.digest }}
           push-to-registry: true
 
-  scan:
-    runs-on: ubuntu-latest
-    needs: images
-    strategy:
-      matrix:
-        module: [apigateway, apigatewayv2, alb, lambdaurl]
-    steps:
-      - name: Pull image for scanning
+      # apigateway is the default module and also carries the bare version tag.
+      - name: Publish version tags
         env:
-          IMAGE_REF: ${{ env.DOCKERHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:${{ matrix.module }}-${{ github.ref_name }}
+          MODULE: ${{ matrix.module }}
+          VERSION: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+          DIGEST: ${{ steps.ghcr.outputs.digest }}
         run: |
-          echo "Pulling image for scanning: $IMAGE_REF"
-          max_attempts=5
-          for attempt in $(seq 1 $max_attempts); do
-            if docker pull $IMAGE_REF; then
-              break
+          for registry in "$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY"; do
+            repo="$registry/$OWNER/$REPO_NAME"
+            docker buildx imagetools create -t "$repo:$MODULE-$VERSION" "$repo@$DIGEST"
+            if [ "$MODULE" = "apigateway" ]; then
+              docker buildx imagetools create -t "$repo:$VERSION" "$repo@$DIGEST"
             fi
-            if [ $attempt -eq $max_attempts ]; then
-              echo "Failed to pull image after $max_attempts attempts"
-              exit 1
-            fi
-            echo "Retry $attempt/$max_attempts: Image not yet available, waiting..."
-            sleep 10
           done
 
-      - name: Scan container image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+  # Moves the latest tags once every module is scanned and signed; prereleases never move them.
+  promote:
+    needs: images
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      moved: ${{ steps.highest.outputs.moved }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # A patch release of an older line must not take latest back.
+      - name: Check this is the highest version
+        id: highest
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          MOVED=$(.github/scripts/is-highest-version.sh "$VERSION")
+          echo "moved=$MOVED" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          image-ref: ${{ env.DOCKERHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:${{ matrix.module }}-${{ github.ref_name }}
-          format: table
-          exit-code: 1
-          severity: CRITICAL,HIGH
+          registry: ${{ env.GHCR_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.DOCKERHUB_REGISTRY }}
+          username: ${{ secrets.DOCKER_HUB_USER }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+
+      - name: Move latest tags
+        if: steps.highest.outputs.moved == 'true'
+        env:
+          OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          for registry in "$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY"; do
+            repo="$registry/$OWNER/$REPO_NAME"
+            for module in apigatewayv2 alb lambdaurl; do
+              docker buildx imagetools create -t "$repo:$module-latest" "$repo:$module-$VERSION"
+            done
+            docker buildx imagetools create -t "$repo:apigateway-latest" -t "$repo:latest" "$repo:apigateway-$VERSION"
+          done
 
   summary:
     runs-on: ubuntu-latest
-    needs: [images, scan]
-    permissions:
-      actions: write # Required for writing to GITHUB_STEP_SUMMARY
+    needs: [images, promote]
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    permissions: {}
     steps:
       - name: Generate deployment info
+        env:
+          PROMOTED: ${{ needs.promote.result == 'success' && needs.promote.outputs.moved == 'true' }}
         run: |
           echo "## Container Images" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -209,19 +290,19 @@ jobs:
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**API Gateway module:**" >> $GITHUB_STEP_SUMMARY
             echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-latest\`" >> $GITHUB_STEP_SUMMARY
+            if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**API Gateway v2 module:**" >> $GITHUB_STEP_SUMMARY
             echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-latest\`" >> $GITHUB_STEP_SUMMARY
+            if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**ALB module:**" >> $GITHUB_STEP_SUMMARY
             echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-latest\`" >> $GITHUB_STEP_SUMMARY
+            if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**Lambda URL module:**" >> $GITHUB_STEP_SUMMARY
             echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-latest\`" >> $GITHUB_STEP_SUMMARY
+            if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
           done
           echo "### Architectures" >> $GITHUB_STEP_SUMMARY
