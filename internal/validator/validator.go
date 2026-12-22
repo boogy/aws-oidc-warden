@@ -267,6 +267,10 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 		if serr := t.fetchSuppressed(ctx, spec); serr != nil {
 			return nil, serr
 		}
+		// An expired request would take the slot without fetching.
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, deadlineUnavailable(cerr)
+		}
 		if flight, won := t.reserveRefetch(spec, kid, cfg.JWKSRefetchCooldown); won {
 			logevent.Info(ctx, nil, logevent.JWKSRefetchForced, "signing key not found in cached JWKS; refetching",
 				issuerAttrs(spec.Issuer, slog.String("kid", kid))...)
