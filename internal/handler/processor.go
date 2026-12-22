@@ -311,10 +311,21 @@ func (r *RequestProcessor) ProcessRequest(ctx context.Context, requestData *Requ
 	if requestData.SessionName != "" && nameSource != "request" {
 		logevent.Warn(ctx, o.log, logevent.AuthzSessionNameIgnored, "requested session name ignored", slog.String("sessionNameSource", nameSource))
 	}
+	if err := r.requireAuditSink(ctx, o); err != nil {
+		return nil, err
+	}
 	if useIdP {
 		return r.issueIdP(ctx, o, requestData.Role, requested, sessionName, requestID)
 	}
 	return r.issueAssumeRole(ctx, o, requestData.Role, requested, sessionName)
+}
+
+// requireAuditSink refuses before anything is minted, spent or assumed when an enforced audit record has nowhere to go.
+func (r *RequestProcessor) requireAuditSink(ctx context.Context, o *authzOutcome) error {
+	if r.audit != nil || !o.cfg.AuditEnforced() {
+		return nil
+	}
+	return r.refuse(ctx, o, stageAudit, "no audit sink is configured", "Audit sink missing", ErrAuditWriteFailed)
 }
 
 // issueAssumeRole assumes the role from the warden's own credentials.

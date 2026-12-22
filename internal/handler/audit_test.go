@@ -22,6 +22,7 @@ import (
 	gtvaws "github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/handler"
+	"github.com/boogy/aws-oidc-warden/internal/idp/idptest"
 	"github.com/boogy/aws-oidc-warden/internal/s3logger"
 	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/validator"
@@ -962,12 +963,39 @@ func TestAudit_Required_NilSink_LogsAuditWriteFailure(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	_, err := proc.ProcessRequest(context.Background(),
-		&handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"},
-		validator.ExtractionInput{Token: "t"}, "req-nil-sink-log", log)
-	require.Error(t, err)
-	assert.Contains(t, buf.String(), `"eventType":"audit.write.failure"`)
+	const requests = 50 // past the deny-write burst
+	for range requests {
+		_, err := proc.ProcessRequest(context.Background(),
+			&handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"},
+			validator.ExtractionInput{Token: "t"}, "req-nil-sink-log", log)
+		require.ErrorIs(t, err, handler.ErrAuditWriteFailed)
+	}
+	assert.Equal(t, requests, strings.Count(buf.String(), `"eventType":"audit.write.failure"`))
 	assert.Contains(t, buf.String(), "no audit sink is configured")
+}
+
+func TestAudit_Required_NilSink_RefusesBeforeSideEffects(t *testing.T) {
+	for _, idpToken := range []bool{false, true} {
+		t.Run(fmt.Sprintf("idp=%t", idpToken), func(t *testing.T) {
+			cfg := idpConfig(t, idpToken, "", func(c *config.Config) {
+				c.AuditRequired, c.LogToS3, c.LogBucket = true, true, "b"
+				c.JTIReplayProtection = true
+				c.Cache = &config.Cache{Type: "dynamodb", DynamoDBTable: "jwks"}
+			})
+			cons, guard := mockConsumer(t), &fakeReplayGuard{}
+			signer := &countingSigner{Signer: idptest.NewSigner(t)}
+			proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), cons,
+				&fixedExtractor{claims: replayClaims("j1")}, nil, "test").
+				WithIdP(idpService(t, cfg, signer, nil)).WithReplayGuard(guard)
+
+			creds, err := replayRequest(proc, testRoleARN)
+			require.ErrorIs(t, err, handler.ErrAuditWriteFailed)
+			assert.Nil(t, creds)
+			assert.Zero(t, guard.calls, "jti spent")
+			assert.Zero(t, cons.assumeCalls+cons.wiCalls, "STS calls")
+			assert.Zero(t, signer.calls, "tokens signed")
+		})
+	}
 }
 
 // A nil sink stays a no-op when audit_required is false — the durable write is
