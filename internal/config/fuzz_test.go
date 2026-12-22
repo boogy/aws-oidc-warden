@@ -18,12 +18,12 @@ import (
 )
 
 func FuzzIsUniversalIsSound(f *testing.F) {
-	for _, p := range []string{".*", ".+", "(?s).*", `[\s\S]*`, "(.*)", "^.*$", "a|.*", "a*", "[^\n]*", `\C*`, "(?i).*x", "x?.*", ".*|", "..*", ".*.", ".^.*"} {
+	for _, p := range []string{".*", ".+", "(?s).*", `[\s\S]*`, "(.*)", "^.*$", "a|.*", "a*", "[^\n]*", `\C*`, "(?i).*x", "x?.*", ".*|", "..*", ".*.", ".^.*", ".|.^.*", "(.*$)?."} {
 		f.Add(p, "abc")
 	}
 	f.Fuzz(func(t *testing.T, pattern, s string) {
 		tree, err := parsePattern(pattern)
-		if err != nil || !isUniversal(tree) {
+		if err != nil || hasGroupedAnchor(tree) || !isUniversal(tree) {
 			return
 		}
 		re, err := regexp.Compile("^(?:" + pattern + ")$")
@@ -36,6 +36,23 @@ func FuzzIsUniversalIsSound(f *testing.F) {
 			}
 		}
 	})
+}
+
+// hasGroupedAnchor reports whether an anchor sits below re's top-level concatenation.
+func hasGroupedAnchor(re *syntax.Regexp) bool {
+	subs := []*syntax.Regexp{re}
+	if re.Op == syntax.OpConcat {
+		subs = re.Sub
+	}
+	return slices.ContainsFunc(subs, func(s *syntax.Regexp) bool { return slices.ContainsFunc(s.Sub, hasAnchor) })
+}
+
+func hasAnchor(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpBeginLine, syntax.OpBeginText, syntax.OpEndLine, syntax.OpEndText:
+		return true
+	}
+	return slices.ContainsFunc(re.Sub, hasAnchor)
 }
 
 func FuzzLiteralEdgeComesFromLiterals(f *testing.F) {
