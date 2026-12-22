@@ -1,6 +1,7 @@
 package config
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,12 +156,28 @@ func TestFindConfigFileWarnsOnUnsearchableDir(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := captureUnknownKeyWarnings(t)
-			got, err := findConfigFile([]string{tt.first, next}, "config")
+			got, err := findConfigFile([]string{tt.first, next}, "config", warnConfigDirSkipped)
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
 			assert.Equal(t, tt.warnings, strings.Count(logs.String(), "warning=config_dir_unreadable"), logs.String())
 		})
 	}
+}
+
+func TestUseConfigFileReturnsUnsearchableDirError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can search any directory")
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), nil, 0o600))
+	require.NoError(t, os.Chmod(dir, 0))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Setenv("CONFIG_FILE", "")
+	t.Setenv("CONFIG_NAME", "config")
+
+	logs := captureUnknownKeyWarnings(t)
+	require.ErrorIs(t, UseConfigFile(dir), fs.ErrPermission)
+	assert.Empty(t, logs.String())
 }
 
 func TestLoadConfigEmptySearchPathIsNotWorkingDir(t *testing.T) {
