@@ -508,6 +508,8 @@ func TestALBKeyURLByRegion(t *testing.T) {
 		{region: "us-east-1", want: "https://public-keys.auth.elb.us-east-1.amazonaws.com/k1"},
 		{region: "us-gov-west-1", want: "https://s3-us-gov-west-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-west-1/k1"},
 		{region: "us-gov-east-1", want: "https://s3-us-gov-east-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-east-1/k1"},
+		{region: "cn-north-1", want: "https://aws-elb-public-keys-prod-cn-north-1.s3.cn-north-1.amazonaws.com.cn/k1"},
+		{region: "eusc-de-east-1", want: "https://aws-elb-public-keys-prod-eusc-de-east-1.s3.eusc-de-east-1.amazonaws.eu/k1"},
 		{region: "", wantErr: true},
 		{region: "us-gov-north-9", wantErr: true},
 		{region: "evil.com/x", wantErr: true},

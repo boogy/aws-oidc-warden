@@ -30,10 +30,12 @@ const defaultALBKeyEndpoint = "https://public-keys.auth.elb.%s.amazonaws.com/%s"
 // albRegionRe constrains AWS_REGION before it is interpolated into the key endpoint URL.
 var albRegionRe = regexp.MustCompile(`^[a-z]{2}-[a-z]+-\d+$`)
 
-// albGovKeyEndpoints are the GovCloud ALB key URLs, which AWS hosts on S3 rather than public-keys.auth.elb.
-var albGovKeyEndpoints = map[string]string{
-	"us-gov-west-1": "https://s3-us-gov-west-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-west-1/%s",
-	"us-gov-east-1": "https://s3-us-gov-east-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-east-1/%s",
+// albS3KeyEndpoints are the documented ALB key URLs of regions AWS serves from S3; never add an undocumented bucket.
+var albS3KeyEndpoints = map[string]string{
+	"cn-north-1":     "https://aws-elb-public-keys-prod-cn-north-1.s3.cn-north-1.amazonaws.com.cn/%s",
+	"eusc-de-east-1": "https://aws-elb-public-keys-prod-eusc-de-east-1.s3.eusc-de-east-1.amazonaws.eu/%s",
+	"us-gov-west-1":  "https://s3-us-gov-west-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-west-1/%s",
+	"us-gov-east-1":  "https://s3-us-gov-east-1.amazonaws.com/aws-elb-public-keys-prod-us-gov-east-1/%s",
 }
 
 // albKeyCache is a short-lived in-memory cache for ALB EC public keys and failed lookups, keyed by kid.
@@ -338,8 +340,8 @@ func (a *ALBExtractor) keyURL(region, kid string) (string, error) {
 	if region == "" {
 		return "", fmt.Errorf("AWSRegion is required for ALB public key lookup; set AWS_REGION env var")
 	}
-	if gov, ok := albGovKeyEndpoints[region]; ok {
-		return fmt.Sprintf(gov, kid), nil
+	if endpoint, ok := albS3KeyEndpoints[region]; ok {
+		return fmt.Sprintf(endpoint, kid), nil
 	}
 	if !albRegionRe.MatchString(region) {
 		return "", fmt.Errorf("AWSRegion %q is not a valid AWS region", region)
