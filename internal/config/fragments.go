@@ -36,7 +36,7 @@ func parseFragment(data []byte, format, source string) (*FragmentConfig, error) 
 		format = "json"
 	}
 
-	v := viper.New()
+	v := viper.NewWithOptions(rejectCaseVariants)
 	v.SetConfigType(format)
 	if err := v.ReadConfig(bytes.NewReader(data)); err != nil {
 		return nil, fmt.Errorf("config fragment %q: failed to parse %s: %w", source, format, err)
