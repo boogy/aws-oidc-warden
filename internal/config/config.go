@@ -35,6 +35,7 @@ const DefaultCacheTTL = time.Hour
 var (
 	once              sync.Once
 	instance          *Config
+	errLoad           error
 	issuer            = "https://token.actions.githubusercontent.com" // Default issuer for GitHub Actions
 	audience          = "sts.amazonaws.com"                           // Default audience for AWS STS
 	role_session_name = "aws-oidc-warden"                             // Default role session name
@@ -661,14 +662,16 @@ var envBindings = []envBinding{
 	{"jwt_validation.alb_expected_signer", func(c *Config, v string) { c.JWTValidation.ALBExpectedSigner = v }},
 }
 
-// NewConfig initializes and returns the configuration. It ensures that the config is loaded only once.
+// NewConfig loads the configuration once; every call returns that load's result, and a failed load returns no config.
 func NewConfig() (*Config, error) {
-	var err error
 	once.Do(func() {
-		instance = &Config{}
-		err = instance.LoadConfig()
+		instance = nil
+		c := &Config{}
+		if errLoad = c.LoadConfig(); errLoad == nil {
+			instance = c
+		}
 	})
-	return instance, err
+	return instance, errLoad
 }
 
 // LoadConfig attempts to load configuration from a file or uses default values if not found.
