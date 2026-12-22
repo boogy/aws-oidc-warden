@@ -929,11 +929,16 @@ var clearOnDeclare = map[string]func(*Config, *viper.Viper){
 			c.IdP.SigningKeys = nil
 		}
 	},
-	// re-derive jwks_uri and paths only when the issuer changes
+	// re-derive jwks_uri and paths only when the issuer changes; env outranks the overlay
 	"idp.issuer": func(c *Config, v *viper.Viper) {
-		if c.IdP != nil && c.IdP.Issuer != v.GetString("idp.issuer") {
+		if c.IdP != nil && c.IdP.Issuer != cmp.Or(os.Getenv(envVarName("idp.issuer")), v.GetString("idp.issuer"), c.IdP.Issuer) {
 			c.IdP.JWKSURI = ""
 			c.IdP.Paths = IdPPaths{}
+		}
+	},
+	"idp.paths.jwks": func(c *Config, _ *viper.Viper) {
+		if c.IdP != nil && c.IdP.JWKSURI == c.IdP.derivedJWKSURI() {
+			c.IdP.JWKSURI = ""
 		}
 	},
 }

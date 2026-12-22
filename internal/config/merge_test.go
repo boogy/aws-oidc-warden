@@ -619,7 +619,7 @@ func TestClearOnDeclareCoversEverySliceOfStructField(t *testing.T) {
 	}
 
 	// nested under the idp pointer, invisible to the top-level reflection
-	want = append(want, "idp.issuer", "idp.signing_keys")
+	want = append(want, "idp.issuer", "idp.paths.jwks", "idp.signing_keys")
 
 	got := make([]string, 0, len(clearOnDeclare))
 	for key := range clearOnDeclare {
@@ -813,6 +813,42 @@ idp:
 	require.NoError(t, c.MergeBytes([]byte("idp:\n  issuer: \"https://b.example.com\"\n"), "yaml"))
 	require.Equal(t, "https://b.example.com/.well-known/jwks.json", c.IdP.JWKSURI)
 	require.Equal(t, "/.well-known/jwks.json", c.IdP.Paths.JWKS)
+}
+
+func TestMergeBytesIdPJWKSURIFollowsEffectiveIssuerAndPath(t *testing.T) {
+	const (
+		issuerA = "https://a.example.com"
+		custom  = "https://cdn.example.com/keys.json"
+		defPath = "/.well-known/jwks.json"
+	)
+	for _, tt := range []struct {
+		name, env, baseURI, overlay string
+		wantURI, wantPath           string
+	}{
+		{"env issuer outranks an overlay issuer", issuerA, custom, `{issuer: "https://b.example.com"}`, custom, defPath},
+		{"null issuer changes nothing", "", custom, `{issuer: null}`, custom, defPath},
+		{"changed issuer re-derives", "", custom, `{issuer: "https://b.example.com"}`, "https://b.example.com" + defPath, defPath},
+		{"overlay jwks_uri wins over a changed issuer", "", "", `{issuer: "https://b.example.com", jwks_uri: "` + custom + `"}`, custom, defPath},
+		{"derived uri follows a new path", "", "", `{paths: {jwks: /new.json}}`, issuerA + "/new.json", "/new.json"},
+		{"derived uri follows a new path under an env issuer", issuerA, "", `{issuer: "https://b.example.com", paths: {jwks: /new.json}}`, issuerA + "/new.json", "/new.json"},
+		{"derived uri follows a new issuer and path", "", "", `{issuer: "https://b.example.com", paths: {jwks: /new.json}}`, "https://b.example.com/new.json", "/new.json"},
+		{"custom uri survives a new path", "", custom, `{paths: {jwks: /new.json}}`, custom, "/new.json"},
+		{"null path changes nothing", "", "", `{paths: {jwks: null}}`, issuerA + defPath, defPath},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AOW_IDP_ISSUER", tt.env)
+			c := &Config{}
+			base := idpMergeBase + "idp:\n  enabled: true\n  issuer: " + issuerA + "\n  audience: sts.amazonaws.com\n"
+			if tt.baseURI != "" {
+				base += "  jwks_uri: " + tt.baseURI + "\n"
+			}
+			base += "  signing_keys: [{kms_key_id: \"" + kmsARN(1) + "\", algorithm: RS256, status: active}]\n"
+			require.NoError(t, c.MergeBytes([]byte(base), "yaml"))
+			require.NoError(t, c.MergeBytes([]byte("idp: "+tt.overlay+"\n"), "yaml"))
+			assert.Equal(t, tt.wantURI, c.IdP.JWKSURI)
+			assert.Equal(t, tt.wantPath, c.IdP.Paths.JWKS)
+		})
+	}
 }
 
 func TestMergeBytesIdPSameIssuerKeepsCustomPaths(t *testing.T) {
