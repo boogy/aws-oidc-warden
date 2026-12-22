@@ -151,7 +151,11 @@ func (t *TokenValidator) endFlight(spec *issuerSpec, flight *jwksFlight, jwks *t
 func (t *TokenValidator) forceRefetch(ctx context.Context, spec *issuerSpec, kid string, flight *jwksFlight) (*types.JWKS, error) {
 	ch, started, err := t.startFetch(ctx, spec, true)
 	if err != nil {
-		t.endFlight(spec, flight, nil, nil)
+		waiterErr := err
+		if errors.Is(err, context.Canceled) { // the caller's cancellation, not the waiters'
+			waiterErr = fmt.Errorf("%w: refetch abandoned by its caller", ErrJWKSUnavailable)
+		}
+		t.endFlight(spec, flight, nil, waiterErr)
 		return nil, err
 	}
 	go func() {

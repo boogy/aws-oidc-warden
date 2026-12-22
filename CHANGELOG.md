@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Concurrent requests with a newly rotated `kid` wait for the refetch already running instead of being denied; they never start one.
 - A `kid` published while an older JWKS fetch was running is fetched once more instead of being denied for the full `jwks_refetch_cooldown`.
 - A request that has already timed out no longer uses up the JWKS refetch for a newly rotated `kid`, which denied other callers' valid tokens for a few seconds.
+- Requests waiting on a JWKS refetch that ends before it starts now get a retryable `503 issuer_keys_unavailable` instead of a 401.
 - A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
 - An overlay that writes `issuers`, `role_mappings`, `role_groups`, `config_fragment_checksums` or `idp.signing_keys` as a single map no longer inherits fields such as `roles` or `jwks_uri` from the base entry it replaces; `{}` now clears the list like `[]`.
 - An overlay's `idp.issuer` that `AOW_IDP_ISSUER` overrides no longer resets a custom `idp.jwks_uri` and `idp.paths`, and an overlay that sets only `idp.paths.jwks` now updates a default `jwks_uri` to match.
