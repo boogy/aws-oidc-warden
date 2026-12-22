@@ -30,6 +30,8 @@ Three sources, in **increasing** precedence:
 > [!IMPORTANT]
 > The service config file and S3 overlay **ignore unknown top-level keys** with only a `config.warning` (`warning=unknown_config_key`); unknown nested keys are rejected, except the removed `tag_auth.transitive_session_tags: false` (ignored, `warning=removed_config_key`) and the user-chosen keys of map-valued fields (`role_sets` names, claim names under `conditions:`, `session_tags`, `claim_mappings`); `config_fragments`/`mappings_file` reject any top-level key other than `default_issuer`, `role_sets`, `role_mappings`, `role_groups`. A typo'd or renamed top-level key configures nothing while appearing to work, and [`cmd/validate`](#validating-a-config) exits 0 on it unless run with `-strict`.
 
+Keys are case-insensitive. Two keys of one map that differ only in case, such as `conditions` and `Conditions`, fail the load, because only one of them could apply.
+
 ## The issuer model
 
 > **Breaking change from v1**: the single top-level `issuer` / `audience` / `audiences` scalars are gone. Every trusted OIDC issuer — GitHub Actions, GitLab CI/CD, a custom IdP, or several of each — is declared as an entry in `issuers`. See [MIGRATION_V2.md](MIGRATION_V2.md) for the exact rename table and upgrade steps, and [MULTI_ISSUER.md](MULTI_ISSUER.md) for a walkthrough of onboarding a new provider.

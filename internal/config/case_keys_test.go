@@ -1,0 +1,92 @@
+package config
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/require"
+)
+
+func TestKeysDifferingOnlyInCaseFailLoad(t *testing.T) {
+	const (
+		base    = "issuers:\n  - issuer: https://token.actions.githubusercontent.com\n    provider: github\n    audiences: [aud]\n"
+		mapping = "role_mappings:\n  - subject: org/repo\n    roles: [\"arn:aws:iam::123456789012:role/R\"]\n"
+		entry   = "role_mappings:\n  - subject: org/repo\n    roles:\n      - role: arn:aws:iam::123456789012:role/R\n"
+	)
+	for name, tc := range map[string]struct{ body, format, at string }{
+		"mapping conditions":  {mapping + "    conditions: {ref: refs/heads/main}\n    Conditions: {event_name: push}\n", "yaml", "role_mappings[0].conditions"},
+		"role conditions":     {entry + "        conditions: {ref: refs/heads/main}\n        CONDITIONS: {event_name: push}\n", "yaml", "role_mappings[0].roles[0].conditions"},
+		"one condition":       {mapping + "    conditions: {ref: refs/heads/main, Ref: refs/heads/dev}\n", "yaml", "role_mappings[0].conditions.ref"},
+		"two mixed spellings": {mapping + "    Conditions: {ref: refs/heads/main}\n    CONDITIONS: {event_name: push}\n", "yaml", "role_mappings[0].CONDITIONS"},
+		"top level":           {mapping + "Role_Mappings: []\n", "yaml", "role_mappings"},
+		"json": {`{"role_mappings":[{"subject":"org/repo","roles":["arn:aws:iam::123456789012:role/R"],"conditions":{"ref":"refs/heads/main"},"Conditions":{"event_name":"push"}}]}`,
+			"json", "role_mappings[0].conditions"},
+		"toml": {"[[role_mappings]]\nsubject = \"org/repo\"\nroles = [\"arn:aws:iam::123456789012:role/R\"]\nconditions = {ref = \"refs/heads/main\"}\nConditions = {event_name = \"push\"}\n",
+			"toml", "role_mappings[0].conditions"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := func(err error) {
+				t.Helper()
+				require.ErrorContains(t, err, "are the same key")
+				require.ErrorContains(t, err, `(at "`+tc.at+`")`)
+			}
+			_, err := parseFragment([]byte(tc.body), tc.format, "f")
+			check(err)
+			check(baseConfig(t).MergeBytes([]byte(tc.body), tc.format))
+			if tc.format == "yaml" {
+				t.Cleanup(viper.Reset)
+				_, err = loadIdPYAML(t, base+tc.body)
+				check(err)
+			}
+		})
+	}
+}
+
+func TestSameKeyInDifferentMapsOrOneMixedCaseKeyLoads(t *testing.T) {
+	f, err := parseFragment([]byte(`{"Role_Mappings":[
+		{"Subject":"org/a","roles":["arn:aws:iam::123456789012:role/R"],"Conditions":{"Ref":"refs/heads/main"}},
+		{"subject":"org/b","roles":["arn:aws:iam::123456789012:role/R"],"conditions":{"ref":"refs/heads/dev"}}]}`), "json", "f")
+	require.NoError(t, err)
+	require.Len(t, f.RoleMappings, 2)
+	require.Equal(t, []string{"refs/heads/main"}, []string(f.RoleMappings[0].Conditions.Ref))
+}
+
+func FuzzCaseVariantsMatchKeysLostToLowerCasing(f *testing.F) {
+	for _, seed := range []string{
+		`{"a":1,"A":2}`, `{"x":[{"Ab":{},"aB":{}}]}`, `{"a":{"b":1},"c":{"B":1}}`, `{"K":1,"\u212a":2}`, `{"Conditions":{"ref":"x"}}`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var m map[string]any
+		if json.Unmarshal(data, &m) != nil {
+			return
+		}
+		_, pair := caseVariants(m)
+		if lost := losesKey(m); lost != (pair != nil) {
+			t.Fatalf("lower-casing loses a key: %v, reported: %q", lost, pair)
+		}
+	})
+}
+
+func losesKey(node any) bool {
+	switch n := node.(type) {
+	case []any:
+		if slices.ContainsFunc(n, losesKey) {
+			return true
+		}
+	case map[string]any:
+		lowered := map[string]bool{}
+		for k, v := range n {
+			lowered[strings.ToLower(k)] = true
+			if losesKey(v) {
+				return true
+			}
+		}
+		return len(lowered) != len(n)
+	}
+	return false
+}
