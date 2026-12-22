@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 - An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
 - A `jwks_uri` that returns 404 while re-discovery is down now returns a retryable `503 issuer_keys_unavailable` instead of a 401.
+- Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.
 
 ### Dependencies
 
