@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +30,24 @@ func TestNewConfig(t *testing.T) {
 	cfg2, err := NewConfig()
 	assert.NoError(t, err)
 	assert.Equal(t, cfg, cfg2, "Expected NewConfig to return the same instance")
+}
+
+func TestNewConfig_FailedLoadNeverReturnsConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("issuers: []\nrole_mappings: []\n"), 0o600))
+	t.Setenv("CONFIG_FILE", path)
+	viper.Reset()
+	once = sync.Once{}
+	t.Cleanup(func() {
+		viper.Reset()
+		once = sync.Once{}
+	})
+
+	for _, call := range []string{"first", "second"} {
+		cfg, err := NewConfig()
+		require.Error(t, err, call)
+		assert.Nil(t, cfg, call)
+	}
 }
 
 func TestLoadConfig(t *testing.T) {
