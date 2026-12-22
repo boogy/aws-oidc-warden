@@ -27,6 +27,39 @@ func captureDebug(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
+func TestGetS3ObjectLogsItsOutcome(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler http.HandlerFunc
+		want    string
+		wantErr bool
+	}{
+		{"read", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "data") }, "aws.s3.get.success", false},
+		{"oversize", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "more than eight") }, "aws.s3.object.oversize", true},
+		{"body cut off", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "8")
+			_, _ = io.WriteString(w, "dat")
+		}, "aws.s3.get.failure", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(tt.handler)
+			defer srv.Close()
+			s := &AwsServiceWrapper{defaultTimeout: 5 * time.Second, s3Client: s3.New(s3.Options{
+				Region: "us-east-1", BaseEndpoint: aws.String(srv.URL), UsePathStyle: true,
+				Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE", "secret", ""),
+			})}
+			buf := captureDebug(t)
+
+			_, err := s.GetS3Object(context.Background(), "bucket", "key", 8)
+
+			assert.Equal(t, tt.wantErr, err != nil, "err=%v", err)
+			assert.Equal(t, 1, bytes.Count(buf.Bytes(), []byte(`"aws.s3.`)), buf.String())
+			assert.Contains(t, buf.String(), tt.want)
+		})
+	}
+}
+
 func TestGetS3ObjectIfChangedLogsItsOutcome(t *testing.T) {
 	tests := []struct {
 		name    string
