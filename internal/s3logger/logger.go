@@ -34,6 +34,8 @@ const (
 	maxPendingRecords = 5000
 	// flushBackoff is how long threshold-triggered flushes stand down after a failed upload.
 	flushBackoff = 5 * time.Second
+	// requestFlushTimeout caps an upload made inside a request; timer and shutdown flushes keep the full timeout.
+	requestFlushTimeout = 3 * time.Second
 )
 
 // s3ClientInterface is the subset of the S3 API used by this logger.
@@ -267,7 +269,9 @@ func (l *S3Logger) writeLogToS3(data []byte) error {
 	if l.timeNow().Before(l.retryAfter) {
 		return nil
 	}
-	return l.flushBatch()
+	ctx, cancel := context.WithTimeout(l.ctx, requestFlushTimeout)
+	defer cancel()
+	return l.flushBatch(ctx)
 }
 
 // Flush forces all pending logs to be written to S3.
@@ -275,11 +279,11 @@ func (l *S3Logger) Flush() error {
 	l.flushMu.Lock()
 	defer l.flushMu.Unlock()
 
-	return l.flushBatch()
+	return l.flushBatch(l.ctx)
 }
 
 // flushBatch uploads the pending batch outside mu, re-queuing (capped) on failure; caller holds flushMu.
-func (l *S3Logger) flushBatch() error {
+func (l *S3Logger) flushBatch(ctx context.Context) error {
 	l.mu.Lock()
 	batch := l.logBatch
 	l.logBatch = nil
@@ -303,7 +307,7 @@ func (l *S3Logger) flushBatch() error {
 
 	compressed, err := compressGzip(buf.Bytes())
 	if err == nil {
-		err = l.writeObject(l.ctx, l.targetBucket(), l.generateS3Key(), compressed, logevent.AuditFlushSuccess)
+		err = l.writeObject(ctx, l.targetBucket(), l.generateS3Key(), compressed, logevent.AuditFlushSuccess)
 	} else {
 		err = fmt.Errorf("failed to compress log data: %w", err)
 	}
