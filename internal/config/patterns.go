@@ -49,6 +49,19 @@ func stringToPatternsHookFunc() mapstructure.DecodeHookFuncType {
 		if v := reflect.ValueOf(data); !v.IsValid() || ((v.Kind() == reflect.Slice || v.Kind() == reflect.Map) && v.IsNil()) {
 			return Patterns{}, nil
 		}
+		// Weak decoding would turn a bool into "0" or "1", which never matches the claim text "false" or "true".
+		if b, ok := data.(bool); ok {
+			return Patterns{strconv.FormatBool(b)}, nil
+		}
+		if l, ok := data.([]any); ok {
+			out := slices.Clone(l)
+			for i, e := range out {
+				if b, ok := e.(bool); ok {
+					out[i] = strconv.FormatBool(b)
+				}
+			}
+			return out, nil
+		}
 		if from.Kind() != reflect.String {
 			return data, nil
 		}

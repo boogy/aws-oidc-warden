@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Two keys of one map that differ only in case, such as `conditions` and `Conditions`, now fail the load, as does a key repeated in a JSON config or a dotted key (`cross_account.enabled`) that conflicts with its parent. One was silently dropped, along with the restriction it held.
 - A YAML config with content after a second `---` (or a `...`) now fails the load; everything after it was silently ignored, including restrictions such as `cross_account: {enabled: false}`. Run `validate` before upgrading.
 - An empty value in a role entry written only with dotted keys, such as `role_mappings.conditions: {}`, now fails the load; an empty condition was dropped and the role granted without it.
+- An unquoted `true` or `false` in a condition now matches the claim; it was read as `1` or `0`, so `none_of: [{ref_protected: false}]` never blocked anything.
 
 ### Changed
 
