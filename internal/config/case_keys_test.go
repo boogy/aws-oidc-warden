@@ -45,6 +45,20 @@ func TestKeysDifferingOnlyInCaseFailLoad(t *testing.T) {
 	}
 }
 
+func TestRepeatedKeyFailsLoad(t *testing.T) {
+	for format, body := range map[string]string{
+		"json": `{"role_mappings":[{"subject":"org/repo","roles":["arn:aws:iam::123456789012:role/R"],"conditions":{"ref":"refs/heads/main"},"conditions":{"event_name":"push"}}]}`,
+		"yaml": "role_mappings:\n  - subject: org/repo\n    roles: [\"arn:aws:iam::123456789012:role/R\"]\n    conditions: {ref: refs/heads/main}\n    conditions: {event_name: push}\n",
+		"toml": "[[role_mappings]]\nsubject = \"org/repo\"\nroles = [\"arn:aws:iam::123456789012:role/R\"]\nconditions = {ref = \"refs/heads/main\"}\nconditions = {event_name = \"push\"}\n",
+	} {
+		t.Run(format, func(t *testing.T) {
+			_, err := parseFragment([]byte(body), format, "f")
+			require.ErrorContains(t, err, "conditions")
+			require.ErrorContains(t, baseConfig(t).MergeBytes([]byte(body), format), "conditions")
+		})
+	}
+}
+
 func TestSameKeyInDifferentMapsOrOneMixedCaseKeyLoads(t *testing.T) {
 	f, err := parseFragment([]byte(`{"Role_Mappings":[
 		{"Subject":"org/a","roles":["arn:aws:iam::123456789012:role/R"],"Conditions":{"Ref":"refs/heads/main"}},

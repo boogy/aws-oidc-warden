@@ -1,13 +1,15 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/viper"
 )
 
-// rejectCaseVariants makes viper fail on keys it would silently merge because they differ only in case.
+// rejectCaseVariants makes viper fail on keys it would silently merge: equal but for case, or repeated in JSON.
 var rejectCaseVariants = viper.WithDecoderRegistry(caseRegistry{viper.NewCodecRegistry()})
 
 type caseRegistry struct{ viper.DecoderRegistry }
@@ -17,14 +19,23 @@ func (r caseRegistry) Decoder(format string) (viper.Decoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return caseDecoder{d}, nil
+	return caseDecoder{d, format}, nil
 }
 
-type caseDecoder struct{ viper.Decoder }
+type caseDecoder struct {
+	viper.Decoder
+	format string
+}
 
 func (d caseDecoder) Decode(b []byte, v map[string]any) error {
 	if err := d.Decoder.Decode(b, v); err != nil {
 		return err
+	}
+	// The YAML and TOML decoders refuse a repeated key themselves.
+	if strings.EqualFold(d.format, "json") {
+		if _, err := jsontext.NewDecoder(bytes.NewReader(b), jsontext.AllowInvalidUTF8(true)).ReadValue(); err != nil {
+			return err
+		}
 	}
 	path, pair := caseVariants(v)
 	if pair == nil {
