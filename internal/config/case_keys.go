@@ -122,6 +122,10 @@ func collectSettings(m map[string]any, prefix string, seen map[string]bool) stri
 		if n, ok := v.(map[any]any); ok {
 			v, _ = stringKeys(n)
 		}
+		// allSettings takes a map-form role list whole, so a dotted key beside it is lost.
+		if path == "role_mappings" || path == "role_groups" {
+			v = nil
+		}
 		sub, isMap := v.(map[string]any)
 		wasMap, dup := seen[path]
 		if dup && (!isMap || !wasMap) {

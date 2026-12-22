@@ -136,6 +136,27 @@ func TestDottedAndNestedSettingFailsLoad(t *testing.T) {
 	}
 }
 
+func TestDottedKeyBesideMapFormRolesFailsLoad(t *testing.T) {
+	const (
+		entry = "role_mappings:\n  subject: org/repo\n  roles: [\"arn:aws:iam::123456789012:role/R\"]\n"
+		group = "role_groups:\n  subjects: [org/repo]\n  defaults: {roles: [\"arn:aws:iam::123456789012:role/R\"]}\n"
+	)
+	for body, key := range map[string]string{
+		entry + "role_mappings.conditions: {ref: refs/heads/main}\n":        "role_mappings",
+		entry + "Role_Mappings.conditions.ref: refs/heads/main\n":           "role_mappings",
+		group + "role_groups.defaults.conditions: {ref: refs/heads/main}\n": "role_groups",
+		entry + "  conditions: {actor: x, actor.id: y}\n":                   "",
+	} {
+		_, err := parseFragment([]byte(body), "yaml", "f")
+		if key == "" {
+			require.NoError(t, err, body)
+			continue
+		}
+		require.ErrorContains(t, err, `"`+key+`" is set twice`, body)
+		require.ErrorContains(t, baseConfig(t).MergeBytes([]byte(body), "yaml"), `"`+key+`" is set twice`, body)
+	}
+}
+
 func TestMapSplitBetweenDottedAndNestedKeysIsNoConflict(t *testing.T) {
 	require.Empty(t, dottedAndNested(map[string]any{
 		"a.b": map[string]any{"c": 1},
@@ -145,7 +166,7 @@ func TestMapSplitBetweenDottedAndNestedKeysIsNoConflict(t *testing.T) {
 
 func FuzzAcceptedKeysKeepTheirValue(f *testing.F) {
 	for _, seed := range []string{
-		`{"a":{"b":1},"a.b":2}`, `{"a.b":1}`, `{"a":{"b":1},"A.c":2}`, `{"a":{"b.c":1},"a.b":{"c":2}}`, `{"a":[{"b":1,"b.c":2}]}`, `{"a":1,"a.b":2}`, `{"a":null,"a.b":2}`,
+		`{"a":{"b":1},"a.b":2}`, `{"a.b":1}`, `{"a":{"b":1},"A.c":2}`, `{"a":{"b.c":1},"a.b":{"c":2}}`, `{"a":[{"b":1,"b.c":2}]}`, `{"a":1,"a.b":2}`, `{"a":null,"a.b":2}`, `{"a":{"b":1},"a.b.c":2}`,
 	} {
 		f.Add([]byte(seed))
 	}
