@@ -123,6 +123,11 @@ lint:
 	@command -v golangci-lint >/dev/null 2>&1 || { echo >&2 "golangci-lint not installed"; exit 1; }
 	@golangci-lint run ./...
 
+# goreleaser v2.20.7, the version release.yml uses
+GORELEASER_SHA := e30a3e02f04f0ee596546ab8b78932ee714721b7
+# ko v0.19.2, the version release.yml uses
+KO_SHA := c37b7fe032cd28f27caaf0df0a1e74d7294e2588
+
 .PHONY: vuln
 vuln:
 	@echo "Running govulncheck..."
@@ -231,7 +236,7 @@ release:
 	@echo "Creating release with GoReleaser..."
 	@command -v goreleaser >/dev/null 2>&1 || { \
 		echo "goreleaser not installed. Installing..."; \
-		go install github.com/goreleaser/goreleaser/v2@v2.20.6; \
+		go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_SHA); \
 	}
 	@goreleaser release --clean
 	@echo "Draft created; publish it with: gh release edit <tag> --draft=false --latest=<true only for the highest version, else false>"
@@ -241,7 +246,7 @@ release-snapshot:
 	@echo "Creating snapshot release with GoReleaser..."
 	@command -v goreleaser >/dev/null 2>&1 || { \
 		echo "goreleaser not installed. Installing..."; \
-		go install github.com/goreleaser/goreleaser/v2@v2.20.6; \
+		go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_SHA); \
 	}
 	@goreleaser release --snapshot --clean
 
@@ -253,7 +258,7 @@ release-snapshot:
 verify-ko:
 	@command -v ko >/dev/null 2>&1 || { \
 		echo "ko not installed. Installing..."; \
-		go install github.com/google/ko@latest; \
+		go install github.com/google/ko@$(KO_SHA); \
 	}
 
 .PHONY: help
