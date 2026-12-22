@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -88,6 +89,49 @@ func TestFlushFailure_BackoffSkipsPerRequestRetries(t *testing.T) {
 
 	assert.Equal(t, 1, f.callCount(), "backoff must stop every request retrying the batch")
 	assert.Equal(t, 50, pending(l), "failed records stay queued")
+}
+
+// slowS3 takes delay to store an object, or fails when ctx ends first.
+type slowS3 struct {
+	delay  time.Duration
+	bodies [][]byte
+}
+
+func (s *slowS3) PutObject(ctx context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	select {
+	case <-time.After(s.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	b, err := io.ReadAll(in.Body)
+	s.bodies = append(s.bodies, b)
+	return &s3.PutObjectOutput{}, err
+}
+
+func TestRequestFlushTimesOutBeforeTimerFlush(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewS3Logger(&gtvcfg.Config{})
+		l.SetConfigSource(func() *gtvcfg.Config { return &gtvcfg.Config{LogToS3: true, LogBucket: "b"} })
+		l.SetS3ConfigOption(WithBatchSize(2))
+		f := &slowS3{delay: time.Hour}
+		l.SetS3Client(f)
+
+		require.NoError(t, l.BufferRecord([]byte("r0\n")))
+		start := time.Now()
+		require.ErrorIs(t, l.BufferRecord([]byte("r1\n")), context.DeadlineExceeded)
+		assert.Equal(t, requestFlushTimeout, time.Since(start), "a hung bucket holds a request only briefly")
+		assert.Equal(t, 2, pending(l), "timed-out records stay queued")
+
+		start = time.Now()
+		require.ErrorIs(t, l.Flush(), context.DeadlineExceeded)
+		assert.Equal(t, DefaultTimeout, time.Since(start), "a flush outside a request keeps the full timeout")
+
+		f.delay = requestFlushTimeout + time.Second
+		require.NoError(t, l.Flush())
+		require.Len(t, f.bodies, 1)
+		assert.Equal(t, "r0\nr1\n", gunzip(t, f.bodies[0]), "a slow bucket still receives every record in order")
+		assert.Zero(t, pending(l))
+	})
 }
 
 func TestFlushFailure_RecoversAfterBackoffAndKeepsOrder(t *testing.T) {
