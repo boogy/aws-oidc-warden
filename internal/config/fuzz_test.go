@@ -220,14 +220,29 @@ func FuzzParseFragmentOnlyAllowedKeys(f *testing.F) {
 			return
 		}
 		for k, v := range top {
-			if obj, ok := v.(map[string]any); ok && len(obj) == 0 {
-				continue // viper drops empty objects; nothing is contributed
+			if hasNoLeaves(v) {
+				continue // viper drops such objects; nothing is contributed
 			}
-			if !fragmentAllowedKeys[strings.ToLower(k)] {
+			// viper reads "role_sets.x" as x under role_sets.
+			section, _, _ := strings.Cut(strings.ToLower(k), ".")
+			if !fragmentAllowedKeys[section] {
 				t.Fatalf("fragment accepted base-only key %q", k)
 			}
 		}
 	})
+}
+
+func hasNoLeaves(v any) bool {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, child := range obj {
+		if !hasNoLeaves(child) {
+			return false
+		}
+	}
+	return true
 }
 
 func FuzzTagAuthMayGrantMappedRole(f *testing.F) {
