@@ -675,6 +675,7 @@ func (c *Config) LoadConfig() error {
 	configName := utils.GetEnv("CONFIG_NAME", "config") // Configuration file name without extension
 	configPath := utils.GetEnv("CONFIG_PATH", ".")      // Configuration file path, default to current directory
 
+	viper.SetOptions(rejectCaseVariants)
 	// Set environment variable handling first
 	viper.SetEnvPrefix("aow") // Set the environment variable prefix ex: "AOW_"
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
@@ -825,7 +826,7 @@ func mergeOverlay(c, next *Config, data []byte, format string, keepBaseOnly bool
 		format = "json"
 	}
 
-	v := viper.New()
+	v := viper.NewWithOptions(rejectCaseVariants)
 	v.SetConfigType(format)
 	if err := v.ReadConfig(bytes.NewReader(data)); err != nil {
 		return "", fmt.Errorf("failed to parse %s configuration: %w", format, err)
