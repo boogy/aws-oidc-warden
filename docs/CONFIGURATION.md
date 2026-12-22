@@ -835,7 +835,7 @@ The check covers the merged result, not each file alone: a `role_sets` name defi
 
 ### In CI
 
-Gate every change to the config repo on `validate -strict`, so a config that fails or warns never reaches S3 or a deploy. Build `validate` at the warden version you run in production; a newer validator may accept keys the deployed service rejects.
+Gate every change to the config repo on `validate -strict`, so a config that fails or warns never reaches S3 or a deploy. For a config that runs on Lambda, set `AWS_LAMBDA_FUNCTION_NAME` to any value when you run it, so Lambda-only checks such as the refusal of file-backed `signing_keys` apply. Build `validate` at the warden version you run in production; a newer validator may accept keys the deployed service rejects.
 
 ```yaml
 # .github/workflows/validate-config.yml in the config repo
