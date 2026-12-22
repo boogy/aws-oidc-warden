@@ -210,18 +210,12 @@ ko-publish: verify-ko
 	@echo "Publishing container images to $(KO_DOCKER_REPO)..."
 	@# ko has no config-file tag scheme; --tags must be passed per module (a
 	@# bare multi-importpath publish would collide all modules onto one image).
-	@# A prerelease VERSION (vX.Y.Z-rc.N) never moves *-latest/latest.
-	@if echo "$(VERSION)" | grep -q -- '-'; then \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/apigateway --bare --tags=apigateway-$(VERSION),$(VERSION); \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/apigatewayv2 --bare --tags=apigatewayv2-$(VERSION); \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/alb --bare --tags=alb-$(VERSION); \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/lambdaurl --bare --tags=lambdaurl-$(VERSION); \
-	else \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/apigateway --bare --tags=apigateway-$(VERSION),apigateway-latest,$(VERSION),latest; \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/apigatewayv2 --bare --tags=apigatewayv2-$(VERSION),apigatewayv2-latest; \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/alb --bare --tags=alb-$(VERSION),alb-latest; \
-		KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/lambdaurl --bare --tags=lambdaurl-$(VERSION),lambdaurl-latest; \
-	fi
+	@# The release workflow alone moves latest, after its scan.
+	@test -z "$$(git status --porcelain)" || { echo >&2 "ko-publish: commit or remove local changes first"; exit 1; }
+	@KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/apigateway --bare --tags=apigateway-$(VERSION),$(VERSION)
+	@KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/apigatewayv2 --bare --tags=apigatewayv2-$(VERSION)
+	@KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/alb --bare --tags=alb-$(VERSION)
+	@KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko publish ./cmd/lambdaurl --bare --tags=lambdaurl-$(VERSION)
 
 .PHONY: ko-publish-all
 ko-publish-all: ko-publish

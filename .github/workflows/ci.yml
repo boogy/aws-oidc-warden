@@ -212,14 +212,7 @@ jobs:
           scan-ref: .
           format: table
           severity: CRITICAL,HIGH
-        continue-on-error: true
-
-      - name: Run gosec security scanner
-        id: gosec
-        uses: securego/gosec@5eb1d104ef85ff2c905c877eb600e8c1dee33a22 # v2.30.0
-        with:
-          args: -fmt text ./...
-        continue-on-error: true
+          exit-code: 1
 
       - name: Generate security summary
         if: always()
@@ -231,13 +224,5 @@ jobs:
           if [ "${{ steps.trivy.outcome }}" == "success" ]; then
             echo "✅ **No critical or high vulnerabilities detected**" >> $GITHUB_STEP_SUMMARY
           else
-            echo "⚠️ **Vulnerabilities detected - check scan output above**" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Gosec Security Scanner" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ steps.gosec.outcome }}" == "success" ]; then
-            echo "✅ **No security issues detected**" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "⚠️ **Security issues detected - check scan output above**" >> $GITHUB_STEP_SUMMARY
+            echo "❌ **Scan failed or found vulnerabilities - check the output above**" >> $GITHUB_STEP_SUMMARY
           fi

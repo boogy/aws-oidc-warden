@@ -279,16 +279,22 @@ func (s *AwsServiceWrapper) GetRole(ctx context.Context, input *iam.GetRoleInput
 	}
 
 	output, err := s.iamClient.GetRole(ctx, input)
+	logGetRole(ctx, *input.RoleName, err)
 	if err != nil {
-		logevent.Error(ctx, nil, logevent.AWSIAMGetRoleFailure, "error getting IAM role",
-			slog.String("roleName", *input.RoleName),
-			slog.String("error", err.Error()),
-		)
 		return nil, err
 	}
-
-	logevent.Debug(ctx, nil, logevent.AWSIAMGetRoleSuccess, "successfully retrieved role", slog.String("roleName", *input.RoleName))
 	return output, nil
+}
+
+func logGetRole(ctx context.Context, roleName string, err error) {
+	if err != nil {
+		logevent.Error(ctx, nil, logevent.AWSIAMGetRoleFailure, "error getting IAM role",
+			slog.String("roleName", roleName),
+			slog.String("error", err.Error()),
+		)
+		return
+	}
+	logevent.Debug(ctx, nil, logevent.AWSIAMGetRoleSuccess, "successfully retrieved role", slog.String("roleName", roleName))
 }
 
 // GetCallerIdentityInfo returns the hub account and role-session status, cached; failures are not cached.
@@ -371,7 +377,12 @@ func (s *AwsServiceWrapper) GetRoleAs(ctx context.Context, input *iam.GetRoleInp
 
 	ctx, cancel := context.WithTimeout(ctx, s.defaultTimeout)
 	defer cancel()
-	return s.iamClientFor(creds).GetRole(ctx, input)
+	output, err := s.iamClientFor(creds).GetRole(ctx, input)
+	logGetRole(ctx, aws.ToString(input.RoleName), err)
+	if err != nil {
+		return nil, err
+	}
+	return output, nil
 }
 
 // maxCachedIAMClients bounds iamClients; spoke credentials rotate, so old entries go stale.
@@ -427,9 +438,26 @@ func (s *AwsServiceWrapper) GetS3ObjectIfChanged(ctx context.Context, bucket, ke
 		}
 	}()
 
+	if size := aws.ToInt64(out.ContentLength); size > int64(maxBytes) {
+		logevent.Warn(ctx, nil, logevent.AWSS3ObjectOversize, "S3 object exceeds maximum allowed size",
+			slog.Int64("size", size),
+			slog.Int("maxAllowed", maxBytes),
+			slog.String("bucket", bucket),
+			slog.String("key", key),
+		)
+		return nil, "", fmt.Errorf("s3://%s/%s exceeds %d bytes", bucket, key, maxBytes)
+	}
+
 	data, err = utils.ReadAllCapped(out.Body, int64(maxBytes), fmt.Sprintf("s3://%s/%s", bucket, key))
 	if err != nil {
+		logevent.Error(ctx, nil, logevent.AWSS3GetFailure, "error reading S3 object",
+			slog.String("bucket", bucket),
+			slog.String("key", key),
+			slog.String("error", err.Error()),
+		)
 		return nil, "", err
 	}
+	logevent.Debug(ctx, nil, logevent.AWSS3GetSuccess, "successfully fetched S3 object",
+		slog.String("bucket", bucket), slog.String("key", key), slog.Int("sizeBytes", len(data)))
 	return data, aws.ToString(out.ETag), nil
 }
