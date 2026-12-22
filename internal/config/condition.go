@@ -327,7 +327,7 @@ func clonePatterns(in Patterns) Patterns {
 // errUniversalPattern marks a pattern that matches every string.
 var errUniversalPattern = errors.New("pattern matches every value")
 
-// isUniversal reports whether parse tree re provably matches every string (newlines aside); sound, not complete.
+// isUniversal reports whether parse tree re matches every string (newlines aside); not complete, and it errs toward true by assuming an anchor inside a group can match.
 func isUniversal(re *syntax.Regexp) bool {
 	switch re.Op {
 	case syntax.OpCapture, syntax.OpQuest:
