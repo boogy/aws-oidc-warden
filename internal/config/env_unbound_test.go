@@ -81,6 +81,24 @@ func TestIdPScalarEnvAppliesAtLoadAndAfterOverlay(t *testing.T) {
 	check()
 }
 
+func TestIntegerEnvReadsTheSameAtLoadAndAfterOverlay(t *testing.T) {
+	const overlay = "max_token_bytes: 16384\ncache:\n  max_local_size: 7\n"
+	for value, want := range map[string]int{"4096": 4096, "0x1000": 4096, "010000": 4096, "4_096": 4096} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("AOW_MAX_TOKEN_BYTES", value)
+			t.Setenv("AOW_CACHE_MAX_LOCAL_SIZE", value)
+			t.Setenv("AOW_MAX_CONFIG_BYTES", value)
+			c, err := loadIdPYAML(t, envStructuredConfig)
+			require.NoError(t, err)
+			t.Cleanup(viper.Reset)
+			assert.Equal(t, []int{want, want, want}, []int{c.MaxTokenBytes, c.MaxConfigBytes, c.Cache.MaxLocalSize})
+
+			require.NoError(t, c.MergeBytes([]byte(overlay), "yaml"))
+			assert.Equal(t, []int{want, want, want}, []int{c.MaxTokenBytes, c.MaxConfigBytes, c.Cache.MaxLocalSize})
+		})
+	}
+}
+
 func TestKMSRegionsEnvCannotEmptyAnOverlayRestriction(t *testing.T) {
 	overlay := strings.Replace(idpTestBlockYAML, "idp:\n", "idp:\n  kms_allowed_regions: [ap-south-1]\n", 1)
 	for _, tc := range []struct{ env, wantErr string }{
