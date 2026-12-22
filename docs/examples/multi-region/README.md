@@ -8,7 +8,7 @@ One warden, two regions (eu-west-1 primary, us-east-1 secondary), account `11112
 | [`eu-west-1.env`](eu-west-1.env) | Lambda environment variables for eu-west-1: that region's resources |
 | [`us-east-1.env`](us-east-1.env) | Lambda environment variables for us-east-1: that region's resources |
 
-Deploy the same artifact and `config.yaml` everywhere. Set each region's own resources as `AOW_*` environment variables on its Lambda; env beats the config file, including on every hot reload. Every key has an env var: [CONFIGURATION.md § Environment Variable Reference](../../CONFIGURATION.md#environment-variable-reference).
+Deploy the same artifact and `config.yaml` everywhere. Set each region's own resources as `AOW_*` environment variables on its Lambda; env beats the config file, including on every hot reload. Most keys have an env var: [CONFIGURATION.md § Environment Variable Reference](../../CONFIGURATION.md#environment-variable-reference).
 
 ## Per region or shared
 

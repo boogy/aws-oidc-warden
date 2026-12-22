@@ -679,6 +679,9 @@ Applied only when the config file or S3 object already carries an `idp:` block; 
 | `AOW_IDP_INCLUDE_SOURCE_IDENTITY`  | `idp.include_source_identity`  | `true`                           |
 | `AOW_IDP_SOURCE_IDENTITY`          | `idp.source_identity`          | `{issuer}:{subject}`             |
 | `AOW_IDP_SOURCE_IDENTITY_OVERFLOW` | `idp.source_identity_overflow` | `truncate`                       |
+| `AOW_IDP_SIGN_TIMEOUT`             | `idp.sign_timeout`             | `2s`                             |
+| `AOW_IDP_JWKS_CACHE_MAX_AGE`       | `idp.jwks_cache_max_age`       | `5m`                             |
+| `AOW_IDP_KMS_ALLOWED_REGIONS`      | `idp.kms_allowed_regions`      | empty (comma-separated)          |
 
 ### JWT Validation Mode Settings
 
