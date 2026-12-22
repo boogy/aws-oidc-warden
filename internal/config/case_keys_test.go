@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -104,4 +105,106 @@ func losesKey(node any) bool {
 		return len(lowered) != len(n)
 	}
 	return false
+}
+
+func TestDottedAndNestedSettingFailsLoad(t *testing.T) {
+	const base = "issuers:\n  - issuer: https://token.actions.githubusercontent.com\n    provider: github\n    audiences: [aud]\n" +
+		"role_mappings:\n  - subject: org/repo\n    roles: [\"arn:aws:iam::123456789012:role/R\"]\n"
+	for name, tc := range map[string]struct{ body, key string }{
+		"nested first":   {"cross_account: {enabled: false}\ncross_account.enabled: true\n", "cross_account.enabled"},
+		"dotted first":   {"cross_account.enabled: true\ncross_account: {enabled: false}\n", "cross_account.enabled"},
+		"different case": {"tag_auth: {enabled: false}\nTag_Auth.enabled: true\n", "tag_auth.enabled"},
+		"empty map":      {"cross_account: {enabled: false}\ncross_account.enabled: {}\n", "cross_account.enabled"},
+		"number key":     {"cross_account: {enabled: false, 1: ~}\ncross_account.enabled: true\n", "cross_account.enabled"},
+		"scalar parent":  {"cross_account: false\ncross_account.enabled: true\n", "cross_account"},
+		"null parent":    {"cross_account: ~\ncross_account.enabled: true\n", "cross_account"},
+		"dotted alone":   {"cross_account.enabled: false\n", ""},
+		"other setting":  {"tag_auth: {enabled: false}\ntag_auth.tag_prefix: x\n", ""},
+		"dotted claim":   {"  - subject: org/b\n    roles: [\"arn:aws:iam::123456789012:role/R\"]\n    conditions: {repo.x: a, repo: b}\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			_, loadErr := loadIdPYAML(t, base+tc.body)
+			for _, err := range []error{loadErr, baseConfig(t).MergeBytes([]byte(base+tc.body), "yaml")} {
+				if tc.key == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, `"`+tc.key+`" is set twice`)
+				}
+			}
+		})
+	}
+}
+
+func TestDottedKeyBesideMapFormRolesFailsLoad(t *testing.T) {
+	const (
+		entry = "role_mappings:\n  subject: org/repo\n  roles: [\"arn:aws:iam::123456789012:role/R\"]\n"
+		group = "role_groups:\n  subjects: [org/repo]\n  defaults: {roles: [\"arn:aws:iam::123456789012:role/R\"]}\n"
+	)
+	for body, key := range map[string]string{
+		entry + "role_mappings.conditions: {ref: refs/heads/main}\n":        "role_mappings",
+		entry + "Role_Mappings.conditions.ref: refs/heads/main\n":           "role_mappings",
+		group + "role_groups.defaults.conditions: {ref: refs/heads/main}\n": "role_groups",
+		entry + "  conditions: {actor: x, actor.id: y}\n":                   "",
+	} {
+		_, err := parseFragment([]byte(body), "yaml", "f")
+		if key == "" {
+			require.NoError(t, err, body)
+			continue
+		}
+		require.ErrorContains(t, err, `"`+key+`" is set twice`, body)
+		require.ErrorContains(t, baseConfig(t).MergeBytes([]byte(body), "yaml"), `"`+key+`" is set twice`, body)
+	}
+}
+
+func TestMapSplitBetweenDottedAndNestedKeysIsNoConflict(t *testing.T) {
+	require.Empty(t, dottedAndNested(map[string]any{
+		"a.b": map[string]any{"c": 1},
+		"a":   map[string]any{"b": map[string]any{"d": 2}},
+	}))
+}
+
+func FuzzAcceptedKeysKeepTheirValue(f *testing.F) {
+	for _, seed := range []string{
+		`{"a":{"b":1},"a.b":2}`, `{"a.b":1}`, `{"a":{"b":1},"A.c":2}`, `{"a":{"b.c":1},"a.b":{"c":2}}`, `{"a":[{"b":1,"b.c":2}]}`, `{"a":1,"a.b":2}`, `{"a":null,"a.b":2}`, `{"a":{"b":1},"a.b.c":2}`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		v := viper.NewWithOptions(rejectCaseVariants)
+		v.SetConfigType("json")
+		var m map[string]any
+		if v.ReadConfig(bytes.NewReader(data)) != nil || json.Unmarshal(data, &m) != nil {
+			return
+		}
+		// viper drops an empty top-level key from the paths below it.
+		if _, ok := m[""]; ok {
+			return
+		}
+		loaded := map[string]any{}
+		flatten(loaded, v.AllSettings(), "")
+		requireLeaves(t, loaded, m, "")
+	})
+}
+
+func flatten(into, m map[string]any, prefix string) {
+	for k, v := range m {
+		if sub, ok := v.(map[string]any); ok {
+			flatten(into, sub, prefix+k+".")
+		} else {
+			into[prefix+k] = v
+		}
+	}
+}
+
+func requireLeaves(t *testing.T, loaded, m map[string]any, prefix string) {
+	t.Helper()
+	for k, want := range m {
+		switch want := want.(type) {
+		case map[string]any:
+			requireLeaves(t, loaded, want, prefix+k+".")
+		case string, float64, bool:
+			require.Equal(t, want, loaded[strings.ToLower(prefix+k)], prefix+k)
+		}
+	}
 }
