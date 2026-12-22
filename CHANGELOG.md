@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `default_issuer`, `role_sets`, `idp.paths` and other file-only settings can no longer be overridden by an undocumented `AOW_*` variable: `AOW_ROLE_SETS_<NAME>` replaced a role set's grants. Setting one now logs a `file_only_env` warning, which fails `validate -strict`; move its value into the config file before upgrading. `AOW_IDP_SIGN_TIMEOUT`, `AOW_IDP_JWKS_CACHE_MAX_AGE` and `AOW_IDP_KMS_ALLOWED_REGIONS` are now documented and also win over the S3 overlay.
 - A `role_mappings` or `role_groups` entry written as a single map (a missing `-`) no longer drops an empty `conditions`, or an empty predicate inside it, and grants without that check. It now fails to load like the list form, as does any other empty or unknown field the list form rejects; run `validate` before upgrading.
 - Two keys of one map that differ only in case, such as `conditions` and `Conditions`, now fail the load, as does a key repeated in a JSON config or a dotted key (`cross_account.enabled`) that conflicts with its parent. One was silently dropped, along with the restriction it held.
+- A YAML config with content after a second `---` (or a `...`) now fails the load; everything after it was silently ignored, including restrictions such as `cross_account: {enabled: false}`. Run `validate` before upgrading.
+- An empty value in a role entry written only with dotted keys, such as `role_mappings.conditions: {}`, now fails the load; an empty condition was dropped and the role granted without it.
 
 ### Changed
 
@@ -25,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A startup still waiting on a remote config source after 5s logs `config.load.waiting`, so a blocked network path is visible before Lambda stops the init.
 - In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
 - An inline `session_policy` over the 2,048 characters STS accepts logs the `session_policy_too_long` warning at load, which fails `validate -strict`; requests through it already failed.
+- A `role_sets` name containing a dot, which never worked, now fails with an error that says so.
 
 ### Fixed
 
