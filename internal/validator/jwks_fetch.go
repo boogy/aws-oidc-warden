@@ -214,7 +214,7 @@ func (t *TokenValidator) storeJWKS(ctx context.Context, key string, jwks *types.
 func (t *TokenValidator) fetchAndCacheJWKS(ctx context.Context, spec *issuerSpec, force bool) (*types.JWKS, error) {
 	jwksURI := spec.JWKSURI
 	// Only a discovery-resolved URI (no per-issuer override) is eligible for
-	// the "re-discover once on 404" recovery below and gets memoized.
+	// the "re-discover once" recovery below and gets memoized.
 	discoveryDriven := jwksURI == ""
 	memoized := false
 	if discoveryDriven {
@@ -237,7 +237,7 @@ func (t *TokenValidator) fetchAndCacheJWKS(ctx context.Context, spec *issuerSpec
 	}
 
 	jwks, status, err := t.getJWKS(ctx, spec.Issuer, jwksURI)
-	if discoveryDriven && status == http.StatusNotFound {
+	if discoveryDriven && jwksURIGone(status) {
 		// The memoized/discovered jwks_uri may be stale; re-discover once and
 		// retry before giving up.
 		t.jwksURICache.Delete(spec.Issuer)
@@ -329,7 +329,12 @@ func upstreamStatusErr(err error, status int) error {
 	return err
 }
 
-// getJWKS fetches and decodes the JWKS at jwksURI, returning the HTTP status for 404 re-discovery.
+// jwksURIGone reports whether status means the JWKS is no longer at its URI; S3 answers 403 for a missing object.
+func jwksURIGone(status int) bool {
+	return status == http.StatusNotFound || status == http.StatusGone || status == http.StatusForbidden
+}
+
+// getJWKS fetches and decodes the JWKS at jwksURI, returning the HTTP status for re-discovery.
 func (t *TokenValidator) getJWKS(ctx context.Context, issuer, jwksURI string) (*types.JWKS, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURI, nil)
 	if err != nil {

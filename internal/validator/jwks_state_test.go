@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -374,6 +375,46 @@ func TestFetchJWKS_RediscoveryOutageAfter404IsJWKSUnavailable(t *testing.T) {
 			require.Error(t, err)
 			assert.Equal(t, 2, discoveries)
 			assert.Equal(t, tt.unavailable, errors.Is(err, ErrJWKSUnavailable), "err: %v", err)
+		})
+	}
+}
+
+func TestFetchJWKS_MovedJWKSURIIsRediscovered(t *testing.T) {
+	const (
+		issuer = "https://issuer.example"
+		jwks   = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
+	)
+	for _, tt := range []struct {
+		status        int
+		wantDiscovery int
+	}{
+		{http.StatusNotFound, 2},
+		{http.StatusGone, 2},
+		{http.StatusForbidden, 2},
+		{http.StatusUnauthorized, 1},
+		{http.StatusServiceUnavailable, 1},
+	} {
+		t.Run(strconv.Itoa(tt.status), func(t *testing.T) {
+			discoveries := 0
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body := jwks
+				switch r.URL.Path {
+				case "/old":
+					return &http.Response{StatusCode: tt.status, Body: http.NoBody}, nil
+				case "/new":
+				default:
+					path := "/old"
+					if discoveries++; discoveries > 1 {
+						path = "/new"
+					}
+					body = `{"issuer":"` + issuer + `","jwks_uri":"` + issuer + path + `"}`
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			v := NewTokenValidator(config.NewStaticProvider(&config.Config{}), cache.NewMemoryCache(), WithHTTPClient(client))
+			_, err := v.fetchJWKS(context.Background(), newIssuerSpec(&config.IssuerConfig{Issuer: issuer}), false)
+			assert.Equal(t, tt.wantDiscovery == 2, err == nil, "err: %v", err)
+			assert.Equal(t, tt.wantDiscovery, discoveries)
 		})
 	}
 }
