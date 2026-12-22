@@ -16,9 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A release now publishes only after the full CI run passes, and an image gets its version tag only once it is scanned, signed and attested. `latest` moves only for the highest version.
 - `.ko.yaml` names the container base image, `cgr.dev/chainguard/static:latest-tzdata`; it named `provided:al2023` under a key ko ignores, so the ko version chose the base. The published base does not change.
 - Container images are stamped with the commit date instead of the build time, so rebuilding a commit with the same base and toolchain gives the same digest, and the GHCR and Docker Hub images of a release now match.
-- `make ko-publish` no longer moves the `latest` tags and refuses a tree with uncommitted changes.
+- `make ko-publish` no longer moves the `latest` tags and refuses a tree with uncommitted changes, or an invalid image name such as one built from a git `user.name` with a space.
 - `FuzzLiteralEdgeComesFromLiterals` keeps its replacement character out of character classes as well as literals, so `make fuzz` no longer fails on a pattern the parser folds into a class (`\x01|0`).
 - `FuzzIsUniversalIsSound` skips patterns with an anchor inside a group or alternative, such as `.|.^.*`, which the universal-pattern check refuses on purpose, so `make fuzz` no longer stops there.
+- Release notes leave out scoped `docs`, `test`, `ci` and `build` commits and list breaking `feat!:` and `fix!:` commits under their own headings.
 - A startup still waiting on a remote config source after 5s logs `config.load.waiting`, so a blocked network path is visible before Lambda stops the init.
 - In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
 - An inline `session_policy` over the 2,048 characters STS accepts logs the `session_policy_too_long` warning at load, which fails `validate -strict`; requests through it already failed.

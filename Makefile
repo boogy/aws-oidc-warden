@@ -207,6 +207,8 @@ ko-build: verify-ko
 
 .PHONY: ko-publish
 ko-publish: verify-ko
+	@echo "$(KO_DOCKER_REPO)" | LC_ALL=C grep -qE '^[a-z0-9._:-]+(/[a-z0-9._-]+)*$$' || { \
+		echo >&2 "ko-publish: invalid KO_DOCKER_REPO; set GITHUB_USER to your lowercase GitHub owner"; exit 1; }
 	@echo "Publishing container images to $(KO_DOCKER_REPO)..."
 	@# ko has no config-file tag scheme; --tags must be passed per module (a
 	@# bare multi-importpath publish would collide all modules onto one image).
