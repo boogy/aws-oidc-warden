@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- `default_issuer`, `role_sets`, `idp.paths` and other file-only settings can no longer be overridden by an undocumented `AOW_*` variable: `AOW_ROLE_SETS_<NAME>` replaced a role set's grants. Setting one now logs a `file_only_env` warning, which fails `validate -strict`; move its value into the config file before upgrading. `AOW_IDP_SIGN_TIMEOUT`, `AOW_IDP_JWKS_CACHE_MAX_AGE` and `AOW_IDP_KMS_ALLOWED_REGIONS` are now documented and also win over the S3 overlay.
 - A `role_mappings` or `role_groups` entry written as a single map (a missing `-`) no longer drops an empty `conditions`, or an empty predicate inside it, and grants without that check. It now fails to load like the list form, as does any other empty or unknown field the list form rejects; run `validate` before upgrading.
 
 ### Changed
@@ -17,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A space after a comma in `AOW_CONFIG_FRAGMENTS` or `AOW_IDP_KMS_ALLOWED_REGIONS` no longer fails the load.
 - Tokens carrying a JWS `crit` header are denied in `self` and `alb` modes, as RFC 7515 requires of a recipient that understands no extensions.
 - A slow DynamoDB or S3 cache read no longer replaces a newer JWKS that a concurrent refetch stored in the local tier.
 - A DynamoDB or S3 cache `Get` that races a concurrent `Set` now returns the newer local entry instead of the stale remote value.

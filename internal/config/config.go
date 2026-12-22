@@ -413,6 +413,40 @@ func ensureCrossAccount(c *Config) *CrossAccount {
 	return c.CrossAccount
 }
 
+// warnFileOnlyEnv warns about each set variable that names a file-only key; such variables have no effect.
+func warnFileOnlyEnv(keys []string) {
+	seen := map[string]bool{removedTransitiveEnv: true}
+	for _, b := range envBindings {
+		seen[envVarName(b.key)] = true
+	}
+	var names []string
+	for _, key := range keys {
+		// AllKeys lists only leaves, so walk up to the parents too.
+		for ; key != ""; key = key[:max(strings.LastIndex(key, "."), 0)] {
+			if name := envVarName(key); !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if os.Getenv(name) == "" {
+			continue
+		}
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "environment variable is ignored: this setting is read only from the config file",
+			slog.String("warning", "file_only_env"),
+			slog.String("key", name))
+	}
+}
+
+// trimEach trims list entries in place; viper splits env lists on "," without trimming.
+func trimEach(list []string) {
+	for i, v := range list {
+		list[i] = strings.TrimSpace(v)
+	}
+}
+
 // splitCommaList splits v on "," trimming whitespace and dropping empty
 // entries; used by every comma-separated list env knob.
 func splitCommaList(v string) []string {
@@ -601,6 +635,23 @@ var envBindings = []envBinding{
 			c.IdP.SubjectTemplate = v
 		}
 	}},
+	{"idp.sign_timeout", func(c *Config, v string) {
+		if c.IdP != nil {
+			envDuration("idp.sign_timeout", v, func(d time.Duration) { c.IdP.SignTimeout = d })
+		}
+	}},
+	{"idp.jwks_cache_max_age", func(c *Config, v string) {
+		if c.IdP != nil {
+			envDuration("idp.jwks_cache_max_age", v, func(d time.Duration) { c.IdP.JWKSCacheMaxAge = d })
+		}
+	}},
+	{"idp.kms_allowed_regions", func(c *Config, v string) {
+		if c.IdP != nil {
+			// Keep empty entries so Validate rejects ","; an empty list lifts the restriction.
+			c.IdP.KMSAllowedRegions = strings.Split(v, ",")
+			trimEach(c.IdP.KMSAllowedRegions)
+		}
+	}},
 
 	// JWT validation settings (value struct, always present).
 	{"jwt_validation.mode", func(c *Config, v string) { c.JWTValidation.Mode = v }},
@@ -626,7 +677,6 @@ func (c *Config) LoadConfig() error {
 	// Set environment variable handling first
 	viper.SetEnvPrefix("aow") // Set the environment variable prefix ex: "AOW_"
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
-	viper.AutomaticEnv()
 
 	if f := os.Getenv("CONFIG_FILE"); f != "" {
 		if err := unsupportedExt(f); err != nil {
@@ -689,9 +739,15 @@ func (c *Config) LoadConfig() error {
 		}
 	}
 
+	warnFileOnlyEnv(viper.AllKeys())
+
 	var md mapstructure.Metadata
 	if err := unmarshal(viper.GetViper(), c, &c.RoleMappings, &c.RoleGroups, &md); err != nil {
 		return fmt.Errorf("failed to unmarshal config: %w", err)
+	}
+	trimEach(c.ConfigFragments)
+	if c.IdP != nil {
+		trimEach(c.IdP.KMSAllowedRegions)
 	}
 	if len(md.Unused) > 0 {
 		var f *viper.Viper
