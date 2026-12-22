@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -104,4 +105,59 @@ func losesKey(node any) bool {
 		return len(lowered) != len(n)
 	}
 	return false
+}
+
+func TestDottedAndNestedSettingFailsLoad(t *testing.T) {
+	const base = "issuers:\n  - issuer: https://token.actions.githubusercontent.com\n    provider: github\n    audiences: [aud]\n" +
+		"role_mappings:\n  - subject: org/repo\n    roles: [\"arn:aws:iam::123456789012:role/R\"]\n"
+	for name, tc := range map[string]struct{ body, key string }{
+		"nested first":   {"cross_account: {enabled: false}\ncross_account.enabled: true\n", "cross_account.enabled"},
+		"dotted first":   {"cross_account.enabled: true\ncross_account: {enabled: false}\n", "cross_account.enabled"},
+		"different case": {"tag_auth: {enabled: false}\nTag_Auth.enabled: true\n", "tag_auth.enabled"},
+		"empty map":      {"cross_account: {enabled: false}\ncross_account.enabled: {}\n", "cross_account.enabled"},
+		"dotted alone":   {"cross_account.enabled: false\n", ""},
+		"other setting":  {"tag_auth: {enabled: false}\ntag_auth.tag_prefix: x\n", ""},
+		"dotted claim":   {"  - subject: org/b\n    roles: [\"arn:aws:iam::123456789012:role/R\"]\n    conditions: {repo.x: a, repo: b}\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			_, loadErr := loadIdPYAML(t, base+tc.body)
+			for _, err := range []error{loadErr, baseConfig(t).MergeBytes([]byte(base+tc.body), "yaml")} {
+				if tc.key == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, `"`+tc.key+`" is set twice`)
+				}
+			}
+		})
+	}
+}
+
+func FuzzAcceptedKeysKeepTheirValue(f *testing.F) {
+	for _, seed := range []string{
+		`{"a":{"b":1},"a.b":2}`, `{"a.b":1}`, `{"a":{"b":1},"A.c":2}`, `{"a":{"b.c":1},"a.b":{"c":2}}`, `{"a":[{"b":1,"b.c":2}]}`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		v := viper.NewWithOptions(rejectCaseVariants)
+		v.SetConfigType("json")
+		var m map[string]any
+		if v.ReadConfig(bytes.NewReader(data)) != nil || json.Unmarshal(data, &m) != nil {
+			return
+		}
+		requireLeaves(t, v, m, "")
+	})
+}
+
+func requireLeaves(t *testing.T, v *viper.Viper, m map[string]any, prefix string) {
+	t.Helper()
+	for k, want := range m {
+		switch want := want.(type) {
+		case map[string]any:
+			requireLeaves(t, v, want, prefix+k+".")
+		case string, float64, bool:
+			require.Equal(t, want, v.Get(prefix+k), prefix+k)
+		}
+	}
 }

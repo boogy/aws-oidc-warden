@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-// rejectCaseVariants makes viper fail on keys it would silently merge: equal but for case, or repeated in JSON.
+// rejectCaseVariants makes viper fail on keys it would silently merge: equal but for case, repeated in JSON, or both dotted and nested.
 var rejectCaseVariants = viper.WithDecoderRegistry(caseRegistry{viper.NewCodecRegistry()})
 
 type caseRegistry struct{ viper.DecoderRegistry }
@@ -39,6 +39,9 @@ func (d caseDecoder) Decode(b []byte, v map[string]any) error {
 	}
 	path, pair := caseVariants(v)
 	if pair == nil {
+		if key := dottedAndNested(v, "", map[string]bool{}); key != "" {
+			return fmt.Errorf("%q is set twice, as a dotted key and a nested one; keep one", key)
+		}
 		return nil
 	}
 	return fmt.Errorf("keys %q and %q are the same key, as config keys are case-insensitive; keep one (at %q)",
@@ -85,4 +88,21 @@ func caseVariants(node any) (path string, pair []string) {
 		}
 	}
 	return "", nil
+}
+
+// dottedAndNested finds a setting written both as "a.b: x" and as "a: {b: x}". Lists are skipped: viper reads no dots there.
+func dottedAndNested(m map[string]any, prefix string, seen map[string]bool) string {
+	for k, v := range m {
+		path := prefix + strings.ToLower(k)
+		sub, isMap := v.(map[string]any)
+		wasMap, dup := seen[path]
+		if dup && (!isMap || !wasMap) {
+			return path
+		}
+		seen[path] = isMap
+		if key := dottedAndNested(sub, path+".", seen); key != "" {
+			return key
+		}
+	}
+	return ""
 }

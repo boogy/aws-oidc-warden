@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `default_issuer`, `role_sets`, `idp.paths` and other file-only settings can no longer be overridden by an undocumented `AOW_*` variable: `AOW_ROLE_SETS_<NAME>` replaced a role set's grants. Setting one now logs a `file_only_env` warning, which fails `validate -strict`; move its value into the config file before upgrading. `AOW_IDP_SIGN_TIMEOUT`, `AOW_IDP_JWKS_CACHE_MAX_AGE` and `AOW_IDP_KMS_ALLOWED_REGIONS` are now documented and also win over the S3 overlay.
 - A `role_mappings` or `role_groups` entry written as a single map (a missing `-`) no longer drops an empty `conditions`, or an empty predicate inside it, and grants without that check. It now fails to load like the list form, as does any other empty or unknown field the list form rejects; run `validate` before upgrading.
-- Two keys of one map that differ only in case, such as `conditions` and `Conditions`, now fail the load, as does a key repeated in a JSON config. One was silently dropped, along with the restriction it held.
+- Two keys of one map that differ only in case, such as `conditions` and `Conditions`, now fail the load, as does a key repeated in a JSON config or a setting written both dotted (`cross_account.enabled`) and nested. One was silently dropped, along with the restriction it held.
 
 ### Changed
 
