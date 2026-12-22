@@ -75,6 +75,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `github.com/aws/smithy-go` 1.31.2 → 1.32.0
 - **Go module bumps.**
   - `github.com/go-viper/mapstructure/v2` 2.5.0 → 2.6.0
+  - `github.com/rogpeppe/go-internal` 1.14.1 → 1.16.0 (tests only)
+  - `github.com/stretchr/objx` 0.5.3 → 0.9.0 (tests only)
+- **Docs site build bumps.**
+  - `pygments` 2.21.0 → 2.21.1
+  - `pymdown-extensions` 14.0 → 14.0.1
+  - `pyyaml` 6.0.4 → 6.0.5
 
 ## [5.1.0] - 2026-12-18
 
