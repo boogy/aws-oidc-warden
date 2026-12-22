@@ -278,9 +278,9 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 			token, err = parser.ParseWithClaims(tokenString, raw, t.genKeyFuncForIssuer(spec.Issuer, jwks))
 		} else {
 			var joined *types.JWKS
+			var jerr error
 			if flight != nil {
-				var jerr error
-				if joined, jerr = flight.wait(ctx); jerr != nil {
+				if joined, jerr = flight.wait(ctx); jerr != nil && joined == nil {
 					return nil, jerr
 				}
 			} else if t.refetchGen.Load() != gen {
@@ -292,6 +292,9 @@ func (t *TokenValidator) validateWith(ctx context.Context, cfg *config.Config, t
 			if joined != nil {
 				raw = jwt.MapClaims{}
 				token, err = parser.ParseWithClaims(tokenString, raw, t.genKeyFuncForIssuer(spec.Issuer, joined))
+			}
+			if jerr != nil && errors.Is(err, ErrKeyNotFound) {
+				return nil, jerr
 			}
 			if errors.Is(err, ErrKeyNotFound) {
 				logevent.Warn(ctx, nil, logevent.JWKSRefetchRateLimited, "forced JWKS refetch rate-limited; denying token",

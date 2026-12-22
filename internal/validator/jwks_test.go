@@ -414,6 +414,43 @@ func TestRefetch_KidPublishedDuringOlderFetchIsRefetched(t *testing.T) {
 	}
 }
 
+func TestRefetch_FailedFollowUpKeepsTheJoinedKeysForWaiters(t *testing.T) {
+	aKey, oldSet, body := rotationFixture(t)
+	bKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	synctest.Test(t, func(t *testing.T) {
+		const issuer = "http://127.0.0.1"
+		rt := &rotatingJWKSTransport{gate: make(chan struct{}), before: body}
+		cfg := githubIssuer(issuer, "aud")
+		require.NoError(t, cfg.Validate())
+		c := cache.NewMemoryCache()
+		c.Set(context.Background(), issuer, oldSet, time.Hour)
+		v := validator.NewTokenValidator(config.NewStaticProvider(cfg), c, validator.WithHTTPClient(&http.Client{Transport: rt}))
+
+		known := signToken(t, aKey, "k-new", issuer, "aud")
+		missing := signToken(t, bKey, "k-b", issuer, "aud")
+		forged := signToken(t, bKey, "k-new", issuer, "aud")
+		errs := make([]error, 5)
+		var wg sync.WaitGroup
+		for i, token := range []string{known, missing, known, missing, forged} {
+			wg.Go(func() { _, errs[i] = v.Validate(context.Background(), token) })
+			synctest.Wait()
+			if i == 0 {
+				time.Sleep(3 * time.Second)
+			}
+		}
+		close(rt.gate)
+		wg.Wait()
+
+		require.NoError(t, errs[0])
+		require.ErrorIs(t, errs[1], validator.ErrJWKSUnavailable, "owner")
+		require.NoError(t, errs[2], "waiter whose key was fetched")
+		require.ErrorIs(t, errs[3], validator.ErrJWKSUnavailable, "waiter whose key is unknown")
+		require.ErrorIs(t, errs[4], jwt.ErrTokenSignatureInvalid, "waiter with a forged signature")
+		assert.Equal(t, int32(2), rt.hits.Load())
+	})
+}
+
 func TestRefetch_KidCooldownFollowsConfig(t *testing.T) {
 	oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -894,7 +931,7 @@ func (g *gatedJWKSTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
 }
 
-// rotatingJWKSTransport answers the first JWKS fetch with before once gate closes, and later ones with after.
+// rotatingJWKSTransport answers the first JWKS fetch with before once gate closes, and later ones with after, or a 503 if after is nil.
 type rotatingJWKSTransport struct {
 	hits          atomic.Int32
 	gate          chan struct{}
@@ -908,6 +945,8 @@ func (r *rotatingJWKSTransport) RoundTrip(req *http.Request) (*http.Response, er
 	} else if r.hits.Add(1) == 1 {
 		<-r.gate
 		body = r.before
+	} else if r.after == nil {
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody, Header: http.Header{}}, nil
 	}
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
 }
