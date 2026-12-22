@@ -74,13 +74,13 @@ const (
 	idpMaxSessionCap = utils.MaxSTSSessionSecs * time.Second
 )
 
-// validateIdPSessionCap accepts 0 (unset) or 15m..12h in whole seconds.
 // IsJSONObject reports whether b is valid JSON whose top-level value is an object.
 func IsJSONObject(b []byte) bool {
 	t := bytes.TrimLeft(b, " \t\r\n")
 	return len(t) > 0 && t[0] == '{' && json.Valid(t)
 }
 
+// validateIdPSessionCap accepts 0 (unset) or 15m..12h in whole seconds.
 func validateIdPSessionCap(field string, d time.Duration) error {
 	if d == 0 {
 		return nil
@@ -386,14 +386,14 @@ func envDuration(key, v string, set func(time.Duration)) {
 	set(d)
 }
 
-// envInt parses an integer AOW_ env value, warn-and-skip like envDuration.
+// envInt parses an integer AOW_ env value in base 0, matching boot; warn-and-skip like envDuration.
 func envInt(key, v string, set func(int)) {
-	n, err := strconv.Atoi(v)
+	n, err := strconv.ParseInt(v, 0, strconv.IntSize)
 	if err != nil {
 		warnInvalidEnv(envVarName(key), v, err)
 		return
 	}
-	set(n)
+	set(int(n))
 }
 
 // ensureTagAuth returns c.TagAuth, initializing it to a zero-value TagAuth
