@@ -28,6 +28,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 - An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
 
+### Dependencies
+
+- **AWS SDK for Go v2 bumps.**
+  - `github.com/aws/aws-sdk-go-v2` 1.51.0 → 1.51.1
+  - `github.com/aws/aws-sdk-go-v2/config` 1.34.1 → 1.34.2
+  - `github.com/aws/aws-sdk-go-v2/credentials` 1.22.1 → 1.22.2
+  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.76.1 → 1.76.2
+  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.72.1 → 1.72.2
+  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.65.1 → 1.65.2
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.119.1 → 1.119.2
+  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.57.1 → 1.57.2
+  - `github.com/aws/smithy-go` 1.31.2 → 1.32.0
+- **Go module bumps.**
+  - `github.com/go-viper/mapstructure/v2` 2.5.0 → 2.6.0
+
 ## [5.1.0] - 2026-12-18
 
 Opt-in jti replay protection, `role_pattern` grants, `cross_account.denied_accounts`, stricter `validate` (`-strict`, `-sources`, `-mappings`), and a broad security and fail-closed hardening pass.
