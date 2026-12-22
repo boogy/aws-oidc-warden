@@ -2,6 +2,7 @@
 # Shared by `make lint` and the CI lint job so local and CI results match.
 # Enabled set mirrors the Makefile `lint-all` target: the standard linters
 # (errcheck, govet, ineffassign, staticcheck, unused) plus bodyclose and misspell.
+# `lint-all` does not run gosec or forbidigo.
 version: "2"
 
 linters:
@@ -9,6 +10,7 @@ linters:
   enable:
     - bodyclose
     - forbidigo
+    - gosec
     - misspell
   settings:
     forbidigo:
@@ -28,6 +30,27 @@ linters:
       - path: _test\.go
         linters:
           - forbidigo
+          - gosec
+      # Discovery and JWKS are public documents.
+      - path: cmd/idp-export/main\.go
+        linters: [gosec]
+        text: 'G30[16]:'
+      # Shutdown must outlive the cancelled context.
+      - path: cmd/local/main\.go
+        linters: [gosec]
+        text: 'G118:'
+      # Paths come from the operator's flags or config.
+      - path: (cmd/validate/main|internal/config/fragments|internal/idp/signer_pem_(unix|other))\.go
+        linters: [gosec]
+        text: 'G304:'
+      # Program counters and session lengths, both bounded far below the target type.
+      - path: (internal/config/role_pattern|internal/handler/idp_helpers)\.go
+        linters: [gosec]
+        text: 'G115:'
+      # Retry jitter.
+      - path: internal/idp/service\.go
+        linters: [gosec]
+        text: 'G404:'
 
 formatters:
   enable:
