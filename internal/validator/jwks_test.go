@@ -318,6 +318,54 @@ func TestRefetch_DeniedBeforeWinnerFetchesJoinsIt(t *testing.T) {
 	})
 }
 
+func TestRefetch_WaitersOfAnUnstartedFetchGetARetryableError(t *testing.T) {
+	newKey, oldSet, newBody := rotationFixture(t)
+	for _, tc := range []struct {
+		name string
+		end  func(ctx context.Context, cancel context.CancelFunc)
+		want error
+	}{
+		{"canceled", func(_ context.Context, cancel context.CancelFunc) { cancel() }, context.Canceled},
+		{"expired", func(ctx context.Context, _ context.CancelFunc) { <-ctx.Done() }, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const issuer = "http://127.0.0.1"
+				rt := &gatedJWKSTransport{gate: make(chan struct{}), jwks: newBody}
+				close(rt.gate)
+				cfg := githubIssuer(issuer, "aud")
+				require.NoError(t, cfg.Validate())
+				c := cache.NewMemoryCache()
+				c.Set(context.Background(), issuer, oldSet, time.Hour)
+				v := validator.NewTokenValidator(config.NewStaticProvider(cfg), c, validator.WithHTTPClient(&http.Client{Transport: rt}))
+
+				h := &pauseOnMessage{msg: "signing key not found in cached JWKS; refetching", reached: make(chan struct{}), resume: make(chan struct{})}
+				prev := slog.Default()
+				slog.SetDefault(slog.New(h))
+				t.Cleanup(func() { slog.SetDefault(prev) })
+
+				token := signToken(t, newKey, "k-new", issuer, "aud")
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				var wg sync.WaitGroup
+				var winnerErr, waiterErr error
+				wg.Go(func() { _, winnerErr = v.Validate(ctx, token) })
+				<-h.reached
+				wg.Go(func() { _, waiterErr = v.Validate(context.Background(), token) })
+				synctest.Wait()
+				tc.end(ctx, cancel)
+				close(h.resume)
+				wg.Wait()
+
+				require.ErrorIs(t, winnerErr, tc.want)
+				require.ErrorIs(t, waiterErr, validator.ErrJWKSUnavailable)
+				assert.NotErrorIs(t, waiterErr, context.Canceled)
+				assert.Zero(t, rt.hits.Load())
+			})
+		})
+	}
+}
+
 type holdFirstGet struct {
 	cache.Cache
 	calls   atomic.Int32
