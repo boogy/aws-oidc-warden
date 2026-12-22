@@ -1,12 +1,17 @@
 package config
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 	"github.com/spf13/viper"
 )
@@ -47,9 +52,17 @@ func findConfigFile(dirs []string, name string) (string, error) {
 		}
 		dir = expandDir(dir)
 		var found, unsupported []string
+		var statErr error
 		for _, ext := range viper.SupportedExts {
 			f := filepath.Join(dir, name+"."+ext)
-			if st, err := os.Stat(f); err != nil || st.IsDir() {
+			st, err := os.Stat(f)
+			if err != nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					statErr = err
+				}
+				continue
+			}
+			if st.IsDir() {
 				continue
 			}
 			if slices.Contains(configExts, ext) {
@@ -65,6 +78,9 @@ func findConfigFile(dirs []string, name string) (string, error) {
 			return found[0], nil
 		case len(unsupported) > 0:
 			return "", unsupportedExt(unsupported[0])
+		case statErr != nil:
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "config directory cannot be searched and is skipped",
+				slog.String("warning", "config_dir_unreadable"), slog.String("dir", dir), slog.String("error", statErr.Error()))
 		}
 	}
 	return "", nil

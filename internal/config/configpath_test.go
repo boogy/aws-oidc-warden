@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -134,6 +135,30 @@ func TestLoadConfigSearch(t *testing.T) {
 			}
 			require.ErrorContains(t, err, tt.wantErr)
 			require.ErrorContains(t, UseConfigFile(dir), tt.wantErr)
+		})
+	}
+}
+
+func TestFindConfigFileWarnsOnUnsearchableDir(t *testing.T) {
+	notDir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notDir, nil, 0o600))
+	next := t.TempDir()
+	want := filepath.Join(next, "config.yaml")
+	require.NoError(t, os.WriteFile(want, nil, 0o600))
+
+	for _, tt := range []struct {
+		name, first string
+		warnings    int
+	}{
+		{"unsearchable", notDir, 1},
+		{"missing", filepath.Join(next, "absent"), 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := captureUnknownKeyWarnings(t)
+			got, err := findConfigFile([]string{tt.first, next}, "config")
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+			assert.Equal(t, tt.warnings, strings.Count(logs.String(), "warning=config_dir_unreadable"), logs.String())
 		})
 	}
 }
