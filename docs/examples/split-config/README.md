@@ -172,4 +172,4 @@ Full IaC contract: [ARCHITECTURE.md § Infrastructure as code](../../ARCHITECTUR
 go run ./cmd/local -config docs/examples/split-config/service.yaml -mappings docs/examples/split-config/mappings.yaml
 ```
 
-`-mappings` overrides `mappings_file`, so the local file is used instead of S3. A local path never goes stale. Without AWS access, drop the `idp` block and run with `AOW_CACHE_TYPE=memory AOW_LOG_TO_S3=false`.
+`-mappings` overrides `mappings_file`, so the local file is used instead of S3. A local path never goes stale. Without AWS access, run with `AOW_CACHE_TYPE=memory AOW_LOG_TO_S3=false`. Keep the `idp` block: mappings with `idp_token` or a `max_session_duration` over 1h fail to load without it. The server starts and logs `idp keys not loaded at startup`; tokens are still validated and authorized, but no credentials are issued.

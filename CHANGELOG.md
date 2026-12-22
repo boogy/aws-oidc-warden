@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The split-config example said to drop the `idp` block when running without AWS access, which fails to load; it now says to keep it.
 - Release zips hold one root-level binary; the binary was packed twice (`bootstrap/bootstrap` and `bootstrap`), so `unzip` failed.
 - Tokens carrying a JWS `crit` header are denied in `self` and `alb` modes, as RFC 7515 requires of a recipient that understands no extensions.
 - A slow DynamoDB or S3 cache read no longer replaces a newer JWKS that a concurrent refetch stored in the local tier.
