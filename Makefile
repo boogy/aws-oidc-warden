@@ -123,8 +123,8 @@ lint:
 	@command -v golangci-lint >/dev/null 2>&1 || { echo >&2 "golangci-lint not installed"; exit 1; }
 	@golangci-lint run ./...
 
-# goreleaser v2.20.6, the version release.yml uses
-GORELEASER_SHA := 2d96a9c89438b9655b82562b95d986f40caee54c
+# goreleaser v2.20.7, the version release.yml uses
+GORELEASER_SHA := e30a3e02f04f0ee596546ab8b78932ee714721b7
 # ko v0.19.2, the version release.yml uses
 KO_SHA := c37b7fe032cd28f27caaf0df0a1e74d7294e2588
 
