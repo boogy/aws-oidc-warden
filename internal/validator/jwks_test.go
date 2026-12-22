@@ -1096,3 +1096,24 @@ func TestValidate_FailedJWKSFetchIsNotRetriedWithinWindow(t *testing.T) {
 	require.Error(t, err)
 	assert.EqualValues(t, 2, jwksHits.Load(), "retries after the 5s window")
 }
+
+func TestRefetch_ExpiredRequestDoesNotSpendTheSlot(t *testing.T) {
+	newKey, oldSet, newBody := rotationFixture(t)
+	const issuer = "http://127.0.0.1"
+	rt := &gatedJWKSTransport{gate: make(chan struct{}), jwks: newBody}
+	close(rt.gate)
+	cfg := githubIssuer(issuer, "aud")
+	require.NoError(t, cfg.Validate())
+	c := cache.NewMemoryCache()
+	c.Set(context.Background(), issuer, oldSet, time.Hour)
+	v := validator.NewTokenValidator(config.NewStaticProvider(cfg), c, validator.WithHTTPClient(&http.Client{Transport: rt}))
+	token := signToken(t, newKey, "k-new", issuer, "aud")
+
+	expired, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
+	defer cancel()
+	_, err := v.Validate(expired, token)
+	require.ErrorIs(t, err, validator.ErrJWKSUnavailable)
+
+	_, err = v.Validate(context.Background(), token)
+	require.NoError(t, err)
+}
