@@ -136,18 +136,22 @@ func (s *AwsServiceWrapper) GetS3Object(ctx context.Context, bucket, key string,
 		return nil, fmt.Errorf("s3://%s/%s exceeds %d bytes", bucket, key, maxBytes)
 	}
 
-	successAttrs := []slog.Attr{slog.String("bucket", bucket), slog.String("key", key)}
-	if result.ContentLength != nil {
-		successAttrs = append(successAttrs, slog.Int64("sizeBytes", *result.ContentLength))
-	}
-	logevent.Debug(ctx, nil, logevent.AWSS3GetSuccess, "successfully fetched S3 object", successAttrs...)
-
 	// Read before cancel runs: the body is bound to ctx.
 	defer func() { _ = result.Body.Close() }()
 	body, err := utils.ReadAllCapped(result.Body, int64(maxBytes), fmt.Sprintf("s3://%s/%s", bucket, key))
 	if err != nil {
+		logevent.Error(ctx, nil, logevent.AWSS3GetFailure, "error reading S3 object",
+			slog.String("bucket", bucket),
+			slog.String("key", key),
+			slog.String("error", err.Error()),
+		)
 		return nil, err
 	}
+	logevent.Debug(ctx, nil, logevent.AWSS3GetSuccess, "successfully fetched S3 object",
+		slog.String("bucket", bucket),
+		slog.String("key", key),
+		slog.Int("sizeBytes", len(body)),
+	)
 	return io.NopCloser(bytes.NewReader(body)), nil
 }
 
