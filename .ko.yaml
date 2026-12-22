@@ -1,12 +1,10 @@
 # https://ko.build/configuration/
-baseImage: public.ecr.aws/lambda/provided:al2023
+defaultBaseImage: cgr.dev/chainguard/static:latest-tzdata
 
 defaultPlatforms:
   - linux/arm64
   - linux/amd64
 
-# AWS Lambda container images require the executable to be named 'bootstrap'.
-#
 # ko has no config-file tag scheme; there is no `tags:` build option. Image
 # tags are set via --tags on the CLI (see the release workflow and
 # `make ko-publish`/`make ko-build`).
@@ -14,7 +12,6 @@ builds:
   - id: apigateway
     dir: .
     main: ./cmd/apigateway/main.go
-    binary: bootstrap
     env:
       - CGO_ENABLED=0
       - GOOS=linux
@@ -23,7 +20,7 @@ builds:
       - -s -w
       - -X github.com/boogy/aws-oidc-warden/internal/version.Version={{.Git.Tag}}
       - -X github.com/boogy/aws-oidc-warden/internal/version.Commit={{.Git.ShortCommit}}
-      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Date}}
+      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Git.CommitDate}}
     flags:
       - -tags=lambda.norpc
       - -trimpath
@@ -31,7 +28,6 @@ builds:
   - id: apigatewayv2
     dir: .
     main: ./cmd/apigatewayv2/main.go
-    binary: bootstrap
     env:
       - CGO_ENABLED=0
       - GOOS=linux
@@ -40,7 +36,7 @@ builds:
       - -s -w
       - -X github.com/boogy/aws-oidc-warden/internal/version.Version={{.Git.Tag}}
       - -X github.com/boogy/aws-oidc-warden/internal/version.Commit={{.Git.ShortCommit}}
-      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Date}}
+      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Git.CommitDate}}
     flags:
       - -tags=lambda.norpc
       - -trimpath
@@ -48,7 +44,6 @@ builds:
   - id: alb
     dir: .
     main: ./cmd/alb/main.go
-    binary: bootstrap
     env:
       - CGO_ENABLED=0
       - GOOS=linux
@@ -57,7 +52,7 @@ builds:
       - -s -w
       - -X github.com/boogy/aws-oidc-warden/internal/version.Version={{.Git.Tag}}
       - -X github.com/boogy/aws-oidc-warden/internal/version.Commit={{.Git.ShortCommit}}
-      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Date}}
+      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Git.CommitDate}}
     flags:
       - -tags=lambda.norpc
       - -trimpath
@@ -65,7 +60,6 @@ builds:
   - id: lambdaurl
     dir: .
     main: ./cmd/lambdaurl/main.go
-    binary: bootstrap
     env:
       - CGO_ENABLED=0
       - GOOS=linux
@@ -74,17 +68,7 @@ builds:
       - -s -w
       - -X github.com/boogy/aws-oidc-warden/internal/version.Version={{.Git.Tag}}
       - -X github.com/boogy/aws-oidc-warden/internal/version.Commit={{.Git.ShortCommit}}
-      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Date}}
+      - -X github.com/boogy/aws-oidc-warden/internal/version.Date={{.Git.CommitDate}}
     flags:
       - -tags=lambda.norpc
       - -trimpath
-
-labels:
-  org.opencontainers.image.title: "AWS OIDC Warden"
-  org.opencontainers.image.version: "{{.Git.Tag}}"
-  org.opencontainers.image.revision: "{{.Git.ShortCommit}}"
-  org.opencontainers.image.created: "{{.Date}}"
-  org.opencontainers.image.description: "AWS OIDC token validator for GitHub Actions"
-  org.opencontainers.image.source: "https://github.com/boogy/aws-oidc-warden"
-  org.opencontainers.image.licenses: "Apache License 2.0"
-  io.buildpacks.build.metadata: '{"aws_lambda_function_handler": "bootstrap"}'

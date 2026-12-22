@@ -50,6 +50,6 @@ role_mappings:
 - Set one or the other on an entry; both fails to load.
 - The S3 key is a literal, with no subject interpolation. Per-subject policies need separate entries.
 - Set `session_policy_bucket_owner` so reads fail unless the bucket belongs to your account; unset logs a warning at startup.
-- STS caps an inline session policy at 2,048 characters, and the policy plus session tags at a packed size. A policy over either limit fails the request at STS.
+- STS caps an inline session policy at 2,048 characters, and the policy plus session tags at a packed size. A policy over either limit fails the request at STS. An inline `session_policy` over 2,048 characters also logs the `session_policy_too_long` warning at load, which fails `validate -strict`; `session_policy_file` is not checked until a request reads it.
 
 Worked examples: [config fragments](examples/fragments/README.md#a-session-policy-stored-in-s3), [split configuration](examples/split-config/README.md).

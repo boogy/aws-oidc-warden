@@ -145,8 +145,7 @@ archives:
     formats: ["zip"]
     name_template: "{{ .ProjectName }}_apigateway_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
-      - src: dist/apigateway_{{ .Os }}_{{ .Arch }}*/bootstrap
-        dst: bootstrap
+      - none*
 
   - id: apigatewayv2
     ids:
@@ -154,8 +153,7 @@ archives:
     formats: ["zip"]
     name_template: "{{ .ProjectName }}_apigatewayv2_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
-      - src: dist/apigatewayv2_{{ .Os }}_{{ .Arch }}*/bootstrap
-        dst: bootstrap
+      - none*
 
   - id: alb
     ids:
@@ -163,8 +161,7 @@ archives:
     formats: ["zip"]
     name_template: "{{ .ProjectName }}_alb_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
-      - src: dist/alb_{{ .Os }}_{{ .Arch }}*/bootstrap
-        dst: bootstrap
+      - none*
 
   - id: lambdaurl
     ids:
@@ -172,8 +169,7 @@ archives:
     formats: ["zip"]
     name_template: "{{ .ProjectName }}_lambdaurl_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
-      - src: dist/lambdaurl_{{ .Os }}_{{ .Arch }}*/bootstrap
-        dst: bootstrap
+      - none*
 
   - id: idp-export
     ids:
@@ -181,8 +177,7 @@ archives:
     formats: ["zip"]
     name_template: "{{ .ProjectName }}_idp-export_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
-      - src: dist/idp-export_{{ .Os }}_{{ .Arch }}*/idp-export
-        dst: idp-export
+      - none*
 
   - id: validate
     ids:
@@ -190,8 +185,7 @@ archives:
     formats: ["zip"]
     name_template: "{{ .ProjectName }}_validate_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
-      - src: dist/validate_{{ .Os }}_{{ .Arch }}*/validate
-        dst: validate
+      - none*
 
 snapshot:
   version_template: "{{ .Tag }}-next"
