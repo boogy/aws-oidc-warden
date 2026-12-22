@@ -1,12 +1,18 @@
 package config
 
 import (
+	"cmp"
+	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 	"github.com/spf13/viper"
 )
@@ -24,8 +30,9 @@ func UseConfigFile(p string) error {
 	}
 	if fi.IsDir() {
 		name := utils.GetEnv("CONFIG_NAME", "config")
-		f, err := findConfigFile([]string{p}, name)
-		if err != nil {
+		var skipErr error
+		f, err := findConfigFile([]string{p}, name, func(_ string, err error) { skipErr = err })
+		if err = cmp.Or(err, skipErr); err != nil {
 			return err
 		}
 		if f == "" {
@@ -39,17 +46,25 @@ func UseConfigFile(p string) error {
 // systemConfigDir is searched before CONFIG_PATH.
 var systemConfigDir = "/etc/aws-oidc-warden/"
 
-// findConfigFile returns <name>.<ext> from the first dir holding one, or "" if none does; a second supported candidate, or only an unsupported one, is an error.
-func findConfigFile(dirs []string, name string) (string, error) {
+// findConfigFile returns <name>.<ext> from the first dir holding one, or "" if none does; a second supported candidate, or only an unsupported one, is an error. onSkip gets each dir that cannot be searched.
+func findConfigFile(dirs []string, name string, onSkip func(dir string, err error)) (string, error) {
 	for _, dir := range dirs {
 		if dir == "" {
 			continue
 		}
 		dir = expandDir(dir)
 		var found, unsupported []string
+		var statErr error
 		for _, ext := range viper.SupportedExts {
 			f := filepath.Join(dir, name+"."+ext)
-			if st, err := os.Stat(f); err != nil || st.IsDir() {
+			st, err := os.Stat(f)
+			if err != nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					statErr = err
+				}
+				continue
+			}
+			if st.IsDir() {
 				continue
 			}
 			if slices.Contains(configExts, ext) {
@@ -65,9 +80,16 @@ func findConfigFile(dirs []string, name string) (string, error) {
 			return found[0], nil
 		case len(unsupported) > 0:
 			return "", unsupportedExt(unsupported[0])
+		case statErr != nil:
+			onSkip(dir, statErr)
 		}
 	}
 	return "", nil
+}
+
+func warnConfigDirSkipped(dir string, err error) {
+	logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "config directory cannot be searched and is skipped",
+		slog.String("warning", "config_dir_unreadable"), slog.String("dir", dir), slog.String("error", err.Error()))
 }
 
 // unsupportedExt is nil when f has a yaml/yml/json/toml extension.

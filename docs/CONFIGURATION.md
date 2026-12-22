@@ -704,7 +704,7 @@ Applied only when the config file or S3 object already carries an `idp:` block; 
 | `CONFIG_PATH`        | Config file directory                                                                      | `.`      |
 | `CONFIG_FILE`        | Exact config file; overrides `CONFIG_NAME`/`CONFIG_PATH` and skips `/etc/aws-oidc-warden/` | (empty)  |
 
-`/etc/aws-oidc-warden/` is searched first, then `CONFIG_PATH`. The first of those directories holding a `<CONFIG_NAME>.{yaml,yml,json,toml}` file wins; two such files there is an error, as is a directory holding only another viper format (e.g. `config.hcl`). `$HOME` and `$VAR` in `CONFIG_PATH` are expanded; an empty `CONFIG_PATH` searches only `/etc/aws-oidc-warden/`.
+`/etc/aws-oidc-warden/` is searched first, then `CONFIG_PATH`. The first of those directories holding a `<CONFIG_NAME>.{yaml,yml,json,toml}` file wins; two such files there is an error, as is a directory holding only another viper format (e.g. `config.hcl`). `$HOME` and `$VAR` in `CONFIG_PATH` are expanded; an empty `CONFIG_PATH` searches only `/etc/aws-oidc-warden/`. A directory the service may not search is skipped with the `config_dir_unreadable` warning.
 
 ## Split configuration
 

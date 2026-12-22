@@ -691,7 +691,7 @@ func (c *Config) LoadConfig() error {
 		}
 		viper.SetConfigFile(f)
 	} else {
-		f, err := findConfigFile([]string{systemConfigDir, configPath}, configName)
+		f, err := findConfigFile([]string{systemConfigDir, configPath}, configName, warnConfigDirSkipped)
 		if err != nil {
 			return err
 		}

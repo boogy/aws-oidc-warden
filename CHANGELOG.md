@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
 - An inline `session_policy` over the 2,048 characters STS accepts logs the `session_policy_too_long` warning at load, which fails `validate -strict`; requests through it already failed.
 - A duration written without a unit, which is read as nanoseconds, now fails the load for `max_token_age` and `max_token_lifetime` (under `1s`); `max_token_age: 3600` rejected nearly every token. For `jwt_leeway`, `jwks_refetch_cooldown`, `cache.ttl` and `idp.sign_timeout` (under `1ms`) it logs the `duration_without_unit` warning, which fails `validate -strict`.
+- A config directory the service may not search, such as `/etc/aws-oidc-warden/`, logs the `config_dir_unreadable` warning before the next directory is used; it was skipped silently.
 - A `role_sets` name containing a dot, which never worked, now fails with an error that says so.
 
 ### Fixed
