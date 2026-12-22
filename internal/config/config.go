@@ -50,6 +50,8 @@ var (
 	defaultMaxTokenAge         = time.Hour         // Default cap on now-iat when max_token_age is unset
 	defaultJWKSRefetchCooldown = 60 * time.Second  // Default minimum interval between forced JWKS refetches per (issuer,kid)
 	defaultLogLevel            = "info"            // Default slog level name
+	minTokenLimit              = time.Second       // Smallest accepted max_token_age and max_token_lifetime
+	minUnitlessWarning         = time.Millisecond  // A smaller non-zero duration is almost surely a number without a unit
 	minConfigReloadInterval    = time.Second       // Smallest accepted non-zero config_reload_interval
 
 	validLogLevels = map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
@@ -1170,6 +1172,12 @@ func (c *Config) Validate() error {
 	if c.MaxTokenAge == 0 {
 		c.MaxTokenAge = defaultMaxTokenAge
 	}
+	if c.MaxTokenLifetime < minTokenLimit {
+		return fmt.Errorf("max_token_lifetime %s is under %s; a bare number is read as nanoseconds, so write a unit such as 1h", c.MaxTokenLifetime, minTokenLimit)
+	}
+	if c.MaxTokenAge < minTokenLimit {
+		return fmt.Errorf("max_token_age %s is under %s; a bare number is read as nanoseconds, so write a unit such as 1h", c.MaxTokenAge, minTokenLimit)
+	}
 	if c.LogLevel == "" {
 		c.LogLevel = defaultLogLevel
 	}
@@ -1528,6 +1536,7 @@ func (c *Config) Validate() error {
 	if err := c.Cache.Validate(); err != nil {
 		return err
 	}
+	c.warnTinyDurations()
 
 	if c.JWTValidation.Mode == "" {
 		c.JWTValidation.Mode = "self"
@@ -1550,6 +1559,30 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+// warnTinyDurations warns per setting that looks like a number written without a unit.
+func (c *Config) warnTinyDurations() {
+	type setting struct {
+		key   string
+		value time.Duration
+	}
+	settings := []setting{{"jwt_leeway", *c.JWTLeeway}, {"jwks_refetch_cooldown", c.JWKSRefetchCooldown}}
+	if c.Cache != nil {
+		settings = append(settings, setting{"cache.ttl", c.Cache.TTL})
+	}
+	if c.IdP != nil {
+		settings = append(settings, setting{"idp.sign_timeout", c.IdP.SignTimeout})
+	}
+	for _, s := range settings {
+		if s.value > 0 && s.value < minUnitlessWarning {
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				"duration is under 1ms; a bare number is read as nanoseconds, so write a unit such as 60s",
+				slog.String("warning", "duration_without_unit"),
+				slog.String("key", s.key),
+				slog.String("value", s.value.String()))
+		}
+	}
 }
 
 // warnUnfetchableIssuers warns per issuer whose key URL the JWKS fetch will refuse.
