@@ -38,6 +38,9 @@ jobs:
       - name: Verify dependencies
         run: go mod verify
 
+      - name: Check go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
       - name: Run tests
         id: test
         shell: bash
@@ -135,7 +138,7 @@ jobs:
 
       - name: Run govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
   build:

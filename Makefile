@@ -126,7 +126,7 @@ lint:
 .PHONY: vuln
 vuln:
 	@echo "Running govulncheck..."
-	@command -v govulncheck >/dev/null 2>&1 || go install golang.org/x/vuln/cmd/govulncheck@latest
+	@command -v govulncheck >/dev/null 2>&1 || go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 	@govulncheck ./...
 
 .PHONY: lint-no-tests
@@ -253,7 +253,7 @@ release-snapshot:
 verify-ko:
 	@command -v ko >/dev/null 2>&1 || { \
 		echo "ko not installed. Installing..."; \
-		go install github.com/google/ko@latest; \
+		go install github.com/google/ko@v0.19.2; \
 	}
 
 .PHONY: help
