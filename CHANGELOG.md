@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With `audit_required` enforced but no audit sink (`cmd/local`), a request is refused before its `jti` is spent or STS is called, not after.
 - An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
 - A `jwks_uri` that returns 404 while re-discovery is down now returns a retryable `503 issuer_keys_unavailable` instead of a 401.
+- A discovered `jwks_uri` that returns 403 or 410 is re-discovered once, as on 404, so an issuer that moves its keys is no longer denied for up to `cache.ttl`.
 - Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.
 - An S3 read that breaks off mid-body logs `aws.s3.get.failure` instead of `aws.s3.get.success`.
 
