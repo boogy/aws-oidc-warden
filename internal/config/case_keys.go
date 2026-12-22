@@ -3,10 +3,13 @@ package config
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/viper"
+	"go.yaml.in/yaml/v3"
 )
 
 // rejectCaseVariants makes viper fail on keys it would silently merge: equal but for case, repeated in JSON, or both dotted and nested.
@@ -28,11 +31,16 @@ type caseDecoder struct {
 }
 
 func (d caseDecoder) Decode(b []byte, v map[string]any) error {
-	if err := d.Decoder.Decode(b, v); err != nil {
+	format := strings.ToLower(d.format)
+	decode := d.Decoder.Decode
+	if format == "yaml" || format == "yml" {
+		decode = decodeOneYAML
+	}
+	if err := decode(b, v); err != nil {
 		return err
 	}
 	// The YAML and TOML decoders refuse a repeated key themselves.
-	if strings.EqualFold(d.format, "json") {
+	if format == "json" {
 		if _, err := jsontext.NewDecoder(bytes.NewReader(b), jsontext.AllowInvalidUTF8(true)).ReadValue(); err != nil {
 			return err
 		}
@@ -42,10 +50,67 @@ func (d caseDecoder) Decode(b []byte, v map[string]any) error {
 		if key := dottedAndNested(v); key != "" {
 			return fmt.Errorf("%q is set twice, as a dotted key and under its parent; keep one", key)
 		}
-		return nil
+		return checkDottedNames(v)
 	}
 	return fmt.Errorf("keys %q and %q are the same key, as config keys are case-insensitive; keep one (at %q)",
 		pair[0], pair[1], strings.TrimPrefix(path+"."+pair[0], "."))
+}
+
+// decodeOneYAML is viper's YAML decoding, failing on content after the first document, which viper drops.
+func decodeOneYAML(b []byte, v map[string]any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	if err := dec.Decode(&v); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	}
+	for {
+		var extra any
+		if err := dec.Decode(&extra); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("content after the first YAML document: %w", err)
+		}
+		if extra != nil {
+			return errors.New("only one YAML document is read; remove the \"---\" or \"...\" line and merge what follows it")
+		}
+	}
+}
+
+// checkDottedNames refuses a role set name viper would split at its dot, and a dotted role key whose empty value viper drops.
+func checkDottedNames(v map[string]any) error {
+	for k, val := range v {
+		lower := strings.ToLower(k)
+		if sets, ok := val.(map[string]any); ok && lower == "role_sets" {
+			for name := range sets {
+				if strings.Contains(name, ".") {
+					return fmt.Errorf("role_sets name %q must not contain a dot", name)
+				}
+			}
+		}
+		if section, _, ok := strings.Cut(lower, "."); ok && (section == "role_mappings" || section == "role_groups") && hasEmptyValue(val) {
+			return fmt.Errorf("%q holds an empty value that would be ignored; write it under %q", k, section)
+		}
+	}
+	return nil
+}
+
+// hasEmptyValue reports a null or empty map in v, outside lists.
+func hasEmptyValue(v any) bool {
+	if n, ok := v.(map[any]any); ok {
+		v, _ = stringKeys(n)
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v == nil
+	}
+	for _, e := range m {
+		if hasEmptyValue(e) {
+			return true
+		}
+	}
+	return len(m) == 0
 }
 
 // caseVariants finds two keys of one map, at any depth, that are equal when lower-cased, and the path of that map.
