@@ -104,7 +104,7 @@ func fetchResult(r singleflight.Result) (*types.JWKS, error) {
 	return r.Val.(*types.JWKS), nil
 }
 
-// jwksFlight is a forced refetch; jwks and err are readable once done closes.
+// jwksFlight is a forced refetch; jwks and err are readable once done closes, and both are set when only the follow-up fetch failed.
 type jwksFlight struct {
 	done chan struct{}
 	jwks *types.JWKS
@@ -159,7 +159,10 @@ func (t *TokenValidator) forceRefetch(ctx context.Context, spec *issuerSpec, kid
 		// A joined fetch may predate kid's publication.
 		if err == nil && !*started && !hasKid(jwks, kid) {
 			if ch, _, err = t.startFetch(context.WithoutCancel(ctx), spec, true); err == nil {
-				jwks, err = fetchResult(<-ch)
+				var next *types.JWKS
+				if next, err = fetchResult(<-ch); err == nil {
+					jwks = next
+				}
 			}
 		}
 		t.endFlight(spec, flight, jwks, err)
@@ -240,6 +243,8 @@ func (t *TokenValidator) fetchAndCacheJWKS(ctx context.Context, spec *issuerSpec
 				jwksURI = newURI
 				memoized = false
 			}
+		} else if errors.Is(derr, ErrJWKSUnavailable) {
+			err = derr
 		}
 	}
 	if err != nil {

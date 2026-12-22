@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An overlay that writes `issuers`, `role_mappings`, `role_groups`, `config_fragment_checksums` or `idp.signing_keys` as a single map no longer inherits fields such as `roles` or `jwks_uri` from the base entry it replaces; `{}` now clears the list like `[]`.
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 - An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
+- A `jwks_uri` that returns 404 while re-discovery is down now returns a retryable `503 issuer_keys_unavailable` instead of a 401.
 
 ## [5.1.0] - 2026-12-18
 
