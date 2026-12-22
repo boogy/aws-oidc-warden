@@ -204,20 +204,18 @@ changelog:
   sort: asc
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
-      - "^ci:"
-      - "^build:"
+      # A breaking change ("ci!:") stays listed.
+      - "^(docs|test|ci|build)(\\([^)]*\\))?:"
 
   groups:
     - title: Features
-      regexp: "^.*feat[(\\w)]*:+.*$"
+      regexp: "^feat(\\([^)]*\\))?!?:"
       order: 0
     - title: "Bug fixes"
-      regexp: "^.*fix[(\\w)]*:+.*$"
+      regexp: "^fix(\\([^)]*\\))?!?:"
       order: 1
     - title: "Security"
-      regexp: "^.*sec[(\\w)]*:+.*$"
+      regexp: "^sec(urity)?(\\([^)]*\\))?!?:"
       order: 2
     - title: Others
       order: 999
