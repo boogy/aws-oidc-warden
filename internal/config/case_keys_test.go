@@ -115,6 +115,9 @@ func TestDottedAndNestedSettingFailsLoad(t *testing.T) {
 		"dotted first":   {"cross_account.enabled: true\ncross_account: {enabled: false}\n", "cross_account.enabled"},
 		"different case": {"tag_auth: {enabled: false}\nTag_Auth.enabled: true\n", "tag_auth.enabled"},
 		"empty map":      {"cross_account: {enabled: false}\ncross_account.enabled: {}\n", "cross_account.enabled"},
+		"number key":     {"cross_account: {enabled: false, 1: ~}\ncross_account.enabled: true\n", "cross_account.enabled"},
+		"scalar parent":  {"cross_account: false\ncross_account.enabled: true\n", "cross_account"},
+		"null parent":    {"cross_account: ~\ncross_account.enabled: true\n", "cross_account"},
 		"dotted alone":   {"cross_account.enabled: false\n", ""},
 		"other setting":  {"tag_auth: {enabled: false}\ntag_auth.tag_prefix: x\n", ""},
 		"dotted claim":   {"  - subject: org/b\n    roles: [\"arn:aws:iam::123456789012:role/R\"]\n    conditions: {repo.x: a, repo: b}\n", ""},
@@ -133,9 +136,16 @@ func TestDottedAndNestedSettingFailsLoad(t *testing.T) {
 	}
 }
 
+func TestMapSplitBetweenDottedAndNestedKeysIsNoConflict(t *testing.T) {
+	require.Empty(t, dottedAndNested(map[string]any{
+		"a.b": map[string]any{"c": 1},
+		"a":   map[string]any{"b": map[string]any{"d": 2}},
+	}))
+}
+
 func FuzzAcceptedKeysKeepTheirValue(f *testing.F) {
 	for _, seed := range []string{
-		`{"a":{"b":1},"a.b":2}`, `{"a.b":1}`, `{"a":{"b":1},"A.c":2}`, `{"a":{"b.c":1},"a.b":{"c":2}}`, `{"a":[{"b":1,"b.c":2}]}`,
+		`{"a":{"b":1},"a.b":2}`, `{"a.b":1}`, `{"a":{"b":1},"A.c":2}`, `{"a":{"b.c":1},"a.b":{"c":2}}`, `{"a":[{"b":1,"b.c":2}]}`, `{"a":1,"a.b":2}`, `{"a":null,"a.b":2}`,
 	} {
 		f.Add([]byte(seed))
 	}
@@ -146,18 +156,34 @@ func FuzzAcceptedKeysKeepTheirValue(f *testing.F) {
 		if v.ReadConfig(bytes.NewReader(data)) != nil || json.Unmarshal(data, &m) != nil {
 			return
 		}
-		requireLeaves(t, v, m, "")
+		// viper drops an empty top-level key from the paths below it.
+		if _, ok := m[""]; ok {
+			return
+		}
+		loaded := map[string]any{}
+		flatten(loaded, v.AllSettings(), "")
+		requireLeaves(t, loaded, m, "")
 	})
 }
 
-func requireLeaves(t *testing.T, v *viper.Viper, m map[string]any, prefix string) {
+func flatten(into, m map[string]any, prefix string) {
+	for k, v := range m {
+		if sub, ok := v.(map[string]any); ok {
+			flatten(into, sub, prefix+k+".")
+		} else {
+			into[prefix+k] = v
+		}
+	}
+}
+
+func requireLeaves(t *testing.T, loaded, m map[string]any, prefix string) {
 	t.Helper()
 	for k, want := range m {
 		switch want := want.(type) {
 		case map[string]any:
-			requireLeaves(t, v, want, prefix+k+".")
+			requireLeaves(t, loaded, want, prefix+k+".")
 		case string, float64, bool:
-			require.Equal(t, want, v.Get(prefix+k), prefix+k)
+			require.Equal(t, want, loaded[strings.ToLower(prefix+k)], prefix+k)
 		}
 	}
 }
