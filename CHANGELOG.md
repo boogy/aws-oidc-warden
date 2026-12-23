@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A stalled STS or IAM call that several requests share (hub identity, spoke role, role tags) is dropped after 15s instead of 30s, so later requests recover sooner.
 - `policy.s3_owner_unpinned` is also logged when a reload sets or changes `session_policy_bucket` without `session_policy_bucket_owner`; only startup logged it.
 - `docs/LOGGING.md` now says `matchedVia` also appears on requests denied after authorization; an alert on tag-auth credentials must also filter on `decision = "allow"`.
 - The split-config example said to drop the `idp` block when running without AWS access, which fails to load; it now says to keep it.
