@@ -176,7 +176,11 @@ func TestUseConfigFileReturnsUnsearchableDirError(t *testing.T) {
 	t.Setenv("CONFIG_NAME", "config")
 
 	logs := captureUnknownKeyWarnings(t)
-	require.ErrorIs(t, UseConfigFile(dir), fs.ErrPermission)
+	err := UseConfigFile(dir)
+	require.ErrorIs(t, err, fs.ErrPermission)
+	var pathErr *fs.PathError
+	require.ErrorAs(t, err, &pathErr)
+	assert.Contains(t, configExts, strings.TrimPrefix(filepath.Ext(pathErr.Path), "."), "the error must name a file the service can load")
 	assert.Empty(t, logs.String())
 }
 

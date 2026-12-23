@@ -60,7 +60,7 @@ func findConfigFile(dirs []string, name string, onSkip func(dir string, err erro
 			st, err := os.Stat(f)
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
-					statErr = err
+					statErr = cmp.Or(statErr, err)
 				}
 				continue
 			}
