@@ -218,7 +218,7 @@ Everything above (the values, not the synthesized `matchedRole`), plus fields th
 | -------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `requestedRole`            | **Allow and deny**                     | Set at record construction, before any stage runs, so even an `extract`-stage deny carries it                                                 |
 | `grantedRole`              | Allow only                             | Equal to `requestedRole` once granted                                                                                                         |
-| `matchedVia`               | Allow only                             | `explicit` or `tag-auth`. **The field to check for "credential issued via tag-auth fallback"** — a question CloudWatch cannot answer, only S3 |
+| `matchedVia`               | Once authorized, later denies included | `explicit` or `tag-auth`. **With `decision = "allow"`, answers "credential issued via tag-auth fallback"**; not on CloudWatch decision lines  |
 | `sessionTagKeys`           | Once a role is granted                 | Names of the session tags actually attached; present regardless of `log_claim_values`                                                         |
 | `sessionTags`              | When `log_claim_values=true`           | Resolved session-tag _values_                                                                                                                 |
 | `requestedDurationSeconds` | When the caller sent `durationSeconds` | The raw requested value, before resolution                                                                                                    |
@@ -352,4 +352,4 @@ CloudWatch Logs Insights queries, filtered on `eventType` (and `outcome` where r
 | `filter eventType = "sts.assume_role.failure"`                                     | A target role's trust policy is refusing, or the execution role is missing `sts:AssumeRole`/`sts:TagSession`. Carries `stsErrorCode` |
 | `filter eventType = "jwks.refetch.forced"` (rate of occurrence, rising)            | Possible bogus-`kid` flooding                                                                                                        |
 
-`matchedVia = "tag-auth"` (credentials issued through the tag-auth fallback) is S3-record-only — it is not on the CloudWatch decision line — so alert on it against the durable trail (e.g. Athena over the S3 objects), not Logs Insights.
+`matchedVia` is S3-record-only — it is not on the CloudWatch decision line — so alert on `decision = "allow"` with `matchedVia = "tag-auth"` (credentials issued through the tag-auth fallback) against the durable trail (e.g. Athena over the S3 objects), not Logs Insights.

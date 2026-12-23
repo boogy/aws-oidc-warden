@@ -446,41 +446,51 @@ func TestProcessRequest_TagAuthUnknownKeyLogsKey(t *testing.T) {
 	assert.Equal(t, "tag-auth role carries a tag key that names no dimension", sink.last(t)["reason"])
 }
 
-// The audit record must attribute a tag-authorized grant to tag-auth, not to an
-// explicit mapping: it is the only signal that a grant came from a role tag
-// rather than from config, and tag-auth carries no session policy.
 func TestProcessRequest_TagAuthAuditRecordsMatchedVia(t *testing.T) {
-	cfg := baseTagCfg(t)
-	claims := &types.Claims{
-		Issuer: testIssuer, Subject: "acme/api",
-		Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
-		Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+	const role = "arn:aws:iam::111111111111:role/app"
+	for _, tt := range []struct {
+		name         string
+		assumeErr    error
+		wantDecision string
+		wantGranted  any
+	}{
+		{"allow", nil, "allow", role},
+		{"denied after authorization", errors.New("sts refused"), "deny", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := baseTagCfg(t)
+			claims := &types.Claims{
+				Issuer: testIssuer, Subject: "acme/api",
+				Repository: "acme/api", RepositoryOwner: "acme", Ref: "refs/heads/main",
+				Raw: map[string]any{"repository": "acme/api", "repository_owner": "acme", "ref": "refs/heads/main"},
+			}
+			exp := time.Now()
+			fc := &fakeConsumer{
+				tags:         map[string]string{"aow/repo": "acme/api"},
+				assumeOut:    &ststypes.Credentials{AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"), SessionToken: aws.String("ST"), Expiration: &exp},
+				assumeErr:    tt.assumeErr,
+				allowAccount: true,
+			}
+			sink := &fakeAuditSink{}
+
+			var buf bytes.Buffer
+			log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+			proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
+			_, err := proc.ProcessRequest(context.Background(),
+				&handler.RequestData{Token: "t", Role: role},
+				validator.ExtractionInput{Token: "t"},
+				"rid-tagauth", log)
+			require.Equal(t, tt.assumeErr != nil, err != nil, "err = %v", err)
+
+			rec := sink.last(t)
+			assert.Equal(t, tt.wantDecision, rec["decision"])
+			assert.Equal(t, "tag-auth", rec["matchedVia"])
+			assert.Equal(t, "rid-tagauth", rec["requestId"])
+			assert.Equal(t, tt.wantGranted, rec["grantedRole"])
+			assert.Contains(t, buf.String(), `"eventType":"authz.tag_auth.success"`)
+		})
 	}
-	exp := time.Now()
-	fc := &fakeConsumer{
-		tags:         map[string]string{"aow/repo": "acme/api"},
-		assumeOut:    &ststypes.Credentials{AccessKeyId: aws.String("AK"), SecretAccessKey: aws.String("SK"), SessionToken: aws.String("ST"), Expiration: &exp},
-		allowAccount: true,
-	}
-	sink := &fakeAuditSink{}
-
-	var buf bytes.Buffer
-	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-
-	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), fc, &tagModeExtractor{claims}, sink, "test")
-	_, err := proc.ProcessRequest(context.Background(),
-		&handler.RequestData{Token: "t", Role: "arn:aws:iam::111111111111:role/app"},
-		validator.ExtractionInput{Token: "t"},
-		"rid-tagauth", log)
-	require.NoError(t, err)
-
-	rec := sink.last(t)
-	assert.Equal(t, "allow", rec["decision"])
-	assert.Equal(t, "tag-auth", rec["matchedVia"])
-	assert.Equal(t, "rid-tagauth", rec["requestId"])
-	assert.Equal(t, "arn:aws:iam::111111111111:role/app", rec["grantedRole"])
-	assert.True(t, strings.Contains(buf.String(), `"eventType":"authz.tag_auth.success"`),
-		"the tag-auth grant must be distinguishable in the log stream too")
 }
 
 func TestProcessRequest_AccountNotAllowed(t *testing.T) {

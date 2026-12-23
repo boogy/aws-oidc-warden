@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `docs/LOGGING.md` now says `matchedVia` also appears on requests denied after authorization; an alert on tag-auth credentials must also filter on `decision = "allow"`.
 - The split-config example said to drop the `idp` block when running without AWS access, which fails to load; it now says to keep it.
 - Release zips hold one root-level binary; the binary was packed twice (`bootstrap/bootstrap` and `bootstrap`), so `unzip` failed.
 - Tokens carrying a JWS `crit` header are denied in `self` and `alb` modes, as RFC 7515 requires of a recipient that understands no extensions.

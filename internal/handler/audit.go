@@ -47,7 +47,7 @@ type auditRecord struct {
 	Subject  string   `json:"subject,omitempty"` // canonical identity (types.Claims.Subject)
 	Audience []string `json:"audience,omitempty"`
 
-	// MatchedVia: "explicit" (role_mappings/role_groups) or "tag-auth". Allow only.
+	// MatchedVia: "explicit" (role_mappings/role_groups) or "tag-auth". Set once authorized, so later denies carry it.
 	MatchedVia    string `json:"matchedVia,omitempty"`
 	RequestedRole string `json:"requestedRole,omitempty"`
 	GrantedRole   string `json:"grantedRole,omitempty"` // allow only
