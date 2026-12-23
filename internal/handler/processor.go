@@ -436,7 +436,11 @@ func (r *RequestProcessor) getSessionPolicy(ctx context.Context, cfg *config.Con
 		policyBytes, failMsg, err := r.readSessionPolicyObject(ctx, log, cfg, *sessionPolicyFile)
 		if err != nil {
 			logPolicyErr(failMsg, err)
-			return nil, "", fmt.Errorf("%s: %w", failMsg, ErrSessionPolicyAccess)
+			sentinel := ErrSessionPolicyAccess
+			if aws.IsTransient(err) {
+				sentinel = ErrSessionPolicyUnavailable
+			}
+			return nil, "", fmt.Errorf("%s: %w", failMsg, sentinel)
 		}
 
 		if !config.IsJSONObject(policyBytes) {

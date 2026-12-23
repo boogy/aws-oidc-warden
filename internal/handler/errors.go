@@ -49,6 +49,10 @@ func classifyError(err error, statusCode *int) (errCode, errMsg string) {
 		errCode = "role_tags_unavailable"
 		errMsg = "Role tags could not be read; try again later"
 		*statusCode = http.StatusServiceUnavailable
+	case errors.Is(err, ErrSessionPolicyUnavailable):
+		errCode = "session_policy_unavailable"
+		errMsg = "Session policy could not be read; try again later"
+		*statusCode = http.StatusServiceUnavailable
 	case errors.Is(err, ErrSessionPolicyAccess):
 		errCode = "policy_error"
 		errMsg = "Error accessing policy information"

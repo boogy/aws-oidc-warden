@@ -93,12 +93,13 @@ The status code tells your client whether retrying is worth anything:
 | `503 idp_exchange_unavailable`    | STS could not reach the IdP discovery or JWKS document, or reported the minted token expired                   | **Yes** — transient³                                 |
 | `503 config_stale`                | Role mappings are older than `mappings_max_stale`                                                              | **Yes** — transient, retry with backoff or fail over |
 | `503 role_tags_unavailable`       | Tag-auth could not read the role's IAM tags (throttling, the warden's read budget, AWS server fault, network error or timeout)           | **Yes** — transient                                  |
+| `503 session_policy_unavailable`  | S3 could not serve the mapping's session policy (throttling, AWS server fault, network error or timeout)                                 | **Yes** — transient                                  |
 | `503 replay_check_unavailable`    | `jti_replay_protection` could not write its DynamoDB item; the write may have landed                           | **Yes, with a fresh token** — transient              |
 | `502` / `503` / timeout           | The endpoint is unhealthy or unreachable                                                                       | **Yes**                                              |
 
 ¹ Unless it persists: a malformed session policy fails the same way in every region — the log's `stsErrorCode` is `MalformedPolicyDocument`.
 
-² A missing S3 object or IAM grant (`s3:GetObject`; `s3:PutObject` + `s3:PutObjectTagging` on the audit bucket). Transient S3 errors are already retried server-side, and an `audit_write_failed` retry mints and discards real credentials.
+² A missing S3 object or IAM grant (`s3:GetObject`; `s3:PutObject` + `s3:PutObjectTagging` on the audit bucket). Transient S3 errors are already retried server-side: one that persists on the session policy answers `503 session_policy_unavailable`, and an `audit_write_failed` retry mints and discards real credentials.
 
 ³ Under `jti_replay_protection` the token's `jti` is spent before the STS call, so retry with a fresh token.
 
