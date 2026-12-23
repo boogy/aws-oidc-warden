@@ -22,6 +22,8 @@ All output is JSON (`slog.NewJSONHandler` is the only handler constructed anywhe
 
 ## Log schema
 
+An `error` or `reason` value over 8192 bytes is cut and ends with `...[truncated N bytes]`.
+
 Every log line carries a base set of keys (from `internal/logevent.Setup` and the request context) plus the event's own attrs.
 
 | Key                                                          | Source                                   | Notes                                                                                                                   |
@@ -196,7 +198,7 @@ Added by `auditLogAttrs` for the decision itself:
 | `accessKeyId`                                                    | Allow only                                     | STS access key ID of the issued credentials, to correlate CloudTrail with this record                                                                                                                                           |
 | `durationSeconds`                                                | Once the duration resolves                     | Effective session length; on a later deny, the value refused                                                                                                                                                                    |
 | `sessionNameSource`, `requestedSessionName`                      | Once the session name resolves                 | Source is `mapping`, `request` or `default`; `requestedSessionName` is the caller's `sessionName`, kept even when ignored (an STS-invalid value is sanitized and capped at 64 characters); only when `log_claim_values` is true |
-| `reason`                                                         | Deny only                                      | Unverified token or request values quoted in it (`iss`, `kid`, `signer`, role ARN) are cut to 256 bytes with a `...[truncated N bytes]` marker                                                                                  |
+| `reason`                                                         | Deny only                                      | Unverified token or request values quoted in it (`iss`, `kid`, `signer`, role ARN) are cut to 256 bytes with a `...[truncated N bytes]` marker; a reason taken from an error is cut to 1024 bytes                                                                                  |
 | `jwtSub`, `subject`, `audience`, `claims`                        | When `log_claim_values=true` **and** non-empty | Suppressed entirely, not blanked, when the gate is off                                                                                                                                                                          |
 
 A transient tag-auth read failure at `authorize` answers `503 role_tags_unavailable`; a transient S3 session policy read failure answers `503 session_policy_unavailable`.

@@ -270,7 +270,7 @@ Every key under `conditions:` other than the three boolean groups names a raw ve
 - Patterns listed for ONE claim are OR-ed; separate claims are AND-ed — including a named field and a `claims:` entry naming the same claim; both apply and both must match. `all_of` / `any_of` / `none_of` groups nest inside for richer logic, and on a single node the flat fields and all three groups are AND-ed together, so the top level of a `conditions:` block stays an implicit AND. Nesting is capped at 5 levels and one mapping's tree at 64 nodes, both rejected in `Validate()`.
 - Every pattern is auto-anchored (`^(?:pattern)$`) and regex-capable.
 - Claims are extracted from the validated JWT token and matched on their **value**, not their Go type. A scalar claim — string, bool, or number — is compared through its canonical text, the same rendering used for audit records and session tags, so `email_verified: "true"` matches whether the issuer mints `true` or `"true"` and `run_id: "42"` matches the JSON number `42`. A **list** claim matches when any element does, each element read the same way (GitLab/Okta/Entra group, scope, and role lists). Only a shape with no readable text denies outright: absent, `null`, and objects.
-- Leaf matching is polarity-aware, but both polarities decide on the same reading of the value. In positive polarity a leaf matches when the claim's text satisfies a pattern. Under an odd number of `none_of` groups the veto fires when it matches — and _also_ when the claim has no readable text at all, since a non-answer would otherwise disarm the veto and authorize exactly the caller the operator wrote it to refuse. So `none_of: [{email_verified: "false"}]` vetoes the JSON bool `false` and does not veto `true`, while an object-valued claim vetoes because it cannot be judged. Absence keeps `none_of`'s exact-negation meaning and is not affected. Because the two polarities read the value identically, they are exact complements on any readable claim: `none_of` nested in a `none_of` is positive again, and means what the bare predicate means.
+- Leaf matching is polarity-aware, but both polarities decide on the same reading of the value. In positive polarity a leaf matches when the claim's text satisfies a pattern. Under an odd number of `none_of` groups the veto fires when it matches — and _also_ when the claim has no readable text at all, since a non-answer would otherwise disarm the veto and authorize exactly the caller the operator wrote it to refuse. So `none_of: [{email_verified: "false"}]` vetoes the JSON bool `false` and does not veto `true`, while an object-valued claim vetoes because it cannot be judged. Absence, a `null` claim included, keeps `none_of`'s exact-negation meaning and is not affected. Because the two polarities read the value identically, they are exact complements on any readable claim: `none_of` nested in a `none_of` is positive again, and means what the bare predicate means.
 - Condition compilation happens once, in `Validate()`, never per request. `Validate()` additionally emits an advisory warning, on a `provider: github` issuer, for a claim name GitHub does not issue — a typo that would otherwise deny silently.
 - An empty pattern or an empty pattern list is rejected: both read as a predicate but gate nothing.
 
@@ -504,6 +504,11 @@ The Lambda execution role requires the following IAM permissions:
     },
     {
       "Effect": "Allow",
+      "Action": ["sts:AssumeRole"],
+      "Resource": ["arn:aws:iam::*:role/aow-spoke"]
+    },
+    {
+      "Effect": "Allow",
       "Action": ["iam:GetRole"],
       "Resource": ["arn:aws:iam::*:role/*"]
     },
@@ -529,6 +534,11 @@ The Lambda execution role requires the following IAM permissions:
     },
     {
       "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::aws-oidc-warden-cache"]
+    },
+    {
+      "Effect": "Allow",
       "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
       "Resource": ["arn:aws:logs:*:*:log-group:*", "arn:aws:logs:*:*:log-group:*:log-stream:*"]
     }
@@ -536,9 +546,11 @@ The Lambda execution role requires the following IAM permissions:
 }
 ```
 
-> Drop the statements for features you don't enable. The audit bucket (`log_bucket`) needs **both** `s3:PutObject` and `s3:PutObjectTagging` — every record is written with object tags, and with `audit_required` on a missing grant fails every allowed request with `500 audit_write_failed`. Set `log_bucket_owner` so audit records are never written to a re-registered bucket in another account. `s3:DeleteObject` on the cache bucket is only used with `cache.s3_cleanup`. Add `kms:GenerateDataKey`/`kms:Decrypt` if a bucket uses SSE-KMS.
+> Drop the statements for features you don't enable. The audit bucket (`log_bucket`) needs **both** `s3:PutObject` and `s3:PutObjectTagging` — every record is written with object tags, and with `audit_required` on a missing grant fails every allowed request with `500 audit_write_failed`. Set `log_bucket_owner` so audit records are never written to a re-registered bucket in another account. `s3:DeleteObject` on the cache bucket is only used with `cache.s3_cleanup`. Without `s3:ListBucket` on the cache bucket, S3 answers a missing key with `AccessDenied`, logged as `cache.read.failure` instead of a miss. Add `kms:GenerateDataKey`/`kms:Decrypt` if a bucket uses SSE-KMS.
 
 > The JWKS cache table and bucket are a trust boundary. In `self` mode the warden verifies signatures with the keys it reads there, checking only size, expiry, `cache.ttl` and key count, with no integrity check. Write access to the store (`dynamodb:PutItem`/`UpdateItem`/`BatchWriteItem` on the table, `s3:PutObject` on the cache prefix) therefore lets a principal forge tokens for every configured issuer. Grant those writes only to the warden's execution role and its operators, and never share the table or bucket with other workloads.
+
+> `sts:AssumeRole` on `aow-spoke` (`cross_account.spoke_role_name`) is only needed when `tag_auth` reads role tags cross-account.
 
 > `iam:GetRole` is only needed when `tag_auth` is enabled (role-tag reads via `GetRoleTags`; performed with spoke credentials only when the role is cross-account — the target `AssumeRole` itself is always direct with the hub's own credentials).
 

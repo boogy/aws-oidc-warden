@@ -312,6 +312,9 @@ func parseCliFlags() (ServerSettings, error) {
 
 	flag.Parse()
 
+	if err := utils.RejectArgs(flag.Args()); err != nil {
+		return settings, err
+	}
 	if _, err := utils.ParseLogLevel(settings.LogLevel); err != nil {
 		return settings, err
 	}

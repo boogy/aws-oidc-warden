@@ -8,8 +8,11 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"flag"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -153,5 +156,22 @@ func TestRunWritesOnlyPublicMaterial(t *testing.T) {
 				t.Errorf("%s contains private material %q", name, bad)
 			}
 		}
+	}
+}
+
+func TestMainRejectsPositionalArgument(t *testing.T) {
+	if args := os.Getenv("TEST_MAIN_ARGS"); args != "" {
+		os.Args = append([]string{"idp-export"}, strings.Split(args, "\n")...)
+		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+		main()
+		return
+	}
+	args := []string{"-out", t.TempDir(), "stray", "-config", "idp.yaml"}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMainRejectsPositionalArgument$")
+	cmd.Env = append(os.Environ(), "TEST_MAIN_ARGS="+strings.Join(args, "\n"))
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), "unexpected argument") {
+		t.Fatalf("err = %v, want exit 1 for the positional argument; output:\n%s", err, out)
 	}
 }

@@ -237,6 +237,17 @@ func TestPipeline_PolicyFileFailureDenies(t *testing.T) {
 		t.Error("CRITICAL: role assumed unscoped after invalid policy JSON")
 	}
 
+	// Oversized policy -> deny, no assumption.
+	capped := *cfg
+	capped.MaxConfigBytes = 16
+	big := &vRecorder{allowAccount: true, s3Body: `{"Version":"2012-10-17"}`}
+	if _, err := vRun(t, &capped, big, vE2EClaims("myorg/repo", "refs/heads/main"), role); !errors.Is(err, handler.ErrSessionPolicyAccess) {
+		t.Errorf("oversized policy file: err = %v", err)
+	}
+	if big.assumeCalls != 0 {
+		t.Error("CRITICAL: role assumed after an oversized policy read")
+	}
+
 	// Valid policy -> allowed and forwarded.
 	rec3 := &vRecorder{allowAccount: true, s3Body: `{"Version":"2012-10-17"}`}
 	if _, err := vRun(t, cfg, rec3, vE2EClaims("myorg/repo", "refs/heads/main"), role); err != nil {

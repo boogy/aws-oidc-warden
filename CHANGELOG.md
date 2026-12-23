@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A `role_sets` member that is not a role ARN now logs a `role_set_not_arn` warning, which catches a setting indented under `role_sets` and fails `validate -strict`.
 - `session_policy`, `session_policy_file`, `session_duration`, `max_session_duration`, `role_session_name`, `allow_session_name`, `idp_token` and `allowed_accounts` are now rejected as per-mapping `session_tags` keys; a mis-indented one dropped its setting.
+- An audit deny reason taken from an error is now cut to 1024 bytes; an unauthenticated token could add many kilobytes to its log line and S3 record.
+- The `error` and `reason` log attributes are now cut to 8 KiB; an issuer's oversized `jwks_uri` or redirect could write megabytes per request.
 - `default_issuer`, `role_sets`, `idp.paths` and other file-only settings can no longer be overridden by an undocumented `AOW_*` variable: `AOW_ROLE_SETS_<NAME>` replaced a role set's grants. Setting one now logs a `file_only_env` warning, which fails `validate -strict`; move its value into the config file before upgrading. `AOW_IDP_SIGN_TIMEOUT`, `AOW_IDP_JWKS_CACHE_MAX_AGE` and `AOW_IDP_KMS_ALLOWED_REGIONS` are now documented and also win over the S3 overlay.
 - A `role_mappings` or `role_groups` entry written as a single map (a missing `-`) no longer drops an empty `conditions`, or an empty predicate inside it, and grants without that check. It now fails to load like the list form, as does any other empty or unknown field the list form rejects; run `validate` before upgrading.
 - Two keys of one map that differ only in case, such as `conditions` and `Conditions`, now fail the load, as does a key repeated in a JSON config or a dotted key (`cross_account.enabled`) that conflicts with its parent. One was silently dropped, along with the restriction it held.
@@ -17,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An empty value in a role entry written only with dotted keys, such as `role_mappings.conditions: {}`, now fails the load; an empty condition was dropped and the role granted without it.
 - After a failed config load, a second load in the same process returns the error again instead of the rejected config; no shipped binary makes that second call.
 - `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS` or `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS` holding only commas or spaces can no longer clear the list an S3 overlay sets, which for the allow-list admitted any account; the refresh is refused.
+- An `all_of`, `any_of`, `none_of` or `claims` key written with no value now fails the load; it was dropped, so the role was granted without that check. Run `validate` before upgrading.
 - An unquoted `true` or `false` in a condition now matches the claim; it was read as `1` or `0`, so `none_of: [{ref_protected: false}]` never blocked anything.
 
 ### Changed
@@ -45,7 +48,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An audit write to S3 whose connection hangs is retried the same way; it used up its whole 10s and, with `audit_required`, denied the request.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
+- A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
 - Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, which limits how long a suspended host can keep them past their limit.
+- `validate`, `idp-export` and the local server now exit with an error on a stray argument; every flag after it was ignored, so `validate -offline true -strict` never applied `-strict`.
+- `validate` rejects an empty `-mappings` or `-sources`, such as an unset CI variable; it checked the deployed S3 files instead of the local ones.
 - A session policy that S3 could not serve because of throttling, a server fault or the network now answers `503 session_policy_unavailable`, which clients may retry, instead of `500 policy_error`, which they treat as final.
 - Config fragments are fetched up to 16 at a time instead of one after another, so many fragments or a slow S3 no longer keep a refresh from finishing until every request gets `503 config_stale`.
 - A stalled STS or IAM call that several requests share (hub identity, spoke role, role tags) is dropped after 15s instead of 30s, so later requests recover sooner.
@@ -92,6 +98,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Go module bumps.**
   - `github.com/go-viper/mapstructure/v2` 2.5.0 → 2.6.0
   - `github.com/rogpeppe/go-internal` 1.14.1 → 1.16.0 (tests only)
+  - `github.com/spf13/cast` 1.10.0 → 1.11.0
   - `github.com/stretchr/objx` 0.5.3 → 0.9.0 (tests only)
 - golangci-lint (CI) 2.14.0 → 2.16.0, pinned by commit SHA.
 - **Docs site build bumps.**

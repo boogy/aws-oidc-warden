@@ -60,6 +60,7 @@ func TestRolePatternAuthorize(t *testing.T) {
 		{"suffix junk", "arn:aws:iam::999988887777:role/ci-build:x", false},
 		{"short account", "arn:aws:iam::99998888777:role/ci-build", false},
 		{"region set", "arn:aws:iam:us-east-1:999988887777:role/ci-build", false},
+		{"service other than iam", "arn:aws:sts::999988887777:role/ci-build", false},
 		{"not a role", "arn:aws:iam::999988887777:user/ci-build", false},
 		{"invalid ARN", "ci-build", false},
 	}
