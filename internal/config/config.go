@@ -52,6 +52,7 @@ var (
 	defaultJWKSRefetchCooldown = 60 * time.Second  // Default minimum interval between forced JWKS refetches per (issuer,kid)
 	defaultLogLevel            = "info"            // Default slog level name
 	minTokenLimit              = time.Second       // Smallest accepted max_token_age and max_token_lifetime
+	maxQuietJWKSMaxAge         = 24 * time.Hour    // A longer idp.jwks_cache_max_age logs a warning
 	minUnitlessWarning         = time.Millisecond  // A smaller non-zero duration is almost surely a number without a unit
 	minConfigReloadInterval    = time.Second       // Smallest accepted non-zero config_reload_interval
 
@@ -1549,6 +1550,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 	c.warnTinyDurations()
+	c.warnLongJWKSMaxAge()
 
 	if c.JWTValidation.Mode == "" {
 		c.JWTValidation.Mode = "self"
@@ -1595,6 +1597,18 @@ func (c *Config) warnTinyDurations() {
 				slog.String("value", s.value.String()))
 		}
 	}
+}
+
+// warnLongJWKSMaxAge warns when a removed signing key would stay cached for more than a day.
+func (c *Config) warnLongJWKSMaxAge() {
+	if c.IdP == nil || c.IdP.JWKSCacheMaxAge <= maxQuietJWKSMaxAge {
+		return
+	}
+	logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+		"idp.jwks_cache_max_age is over 24h; caches may keep serving a removed signing key for that long",
+		slog.String("warning", "jwks_cache_max_age_long"),
+		slog.String("key", "idp.jwks_cache_max_age"),
+		slog.String("value", c.IdP.JWKSCacheMaxAge.String()))
 }
 
 // warnUnfetchableIssuers warns per issuer whose key URL the JWKS fetch will refuse.
