@@ -34,10 +34,15 @@ const MaxUntrustedValueBytes = 256
 
 // TruncateUntrusted caps an unverified, caller-controlled value for error and log text; never use it on values that drive decisions.
 func TruncateUntrusted(s string) string {
-	if len(s) <= MaxUntrustedValueBytes {
+	return Truncate(s, MaxUntrustedValueBytes)
+}
+
+// Truncate cuts s to at most limit bytes on a rune boundary, then appends the original length.
+func Truncate(s string, limit int) string {
+	if len(s) <= limit {
 		return s
 	}
-	n := MaxUntrustedValueBytes
+	n := limit
 	for i := 0; i < utf8.UTFMax-1 && !utf8.RuneStart(s[n]); i++ {
 		n--
 	}
