@@ -30,6 +30,7 @@ type fakeKMS struct {
 	spec        kmstypes.KeySpec
 	algs        []kmstypes.SigningAlgorithmSpec
 	enabled     bool
+	state       kmstypes.KeyState
 	multiRegion bool
 	describeErr error
 	getPubErr   error
@@ -76,6 +77,7 @@ func (f *fakeKMS) DescribeKey(_ context.Context, in *kms.DescribeKeyInput, _ ...
 		Arn:                      aws.String(arn),
 		MultiRegionConfiguration: f.mrc,
 		Enabled:                  f.enabled,
+		KeyState:                 f.state,
 		KeyUsage:                 f.usage,
 		MultiRegion:              aws.Bool(f.multiRegion),
 		KeySpec:                  f.spec,
@@ -140,6 +142,8 @@ func TestKMSSigner(t *testing.T) {
 		{"key id mismatch", func(f *fakeKMS) { f.keyID = otherARN }, "ec", "ES256", "KeyId"},
 		{"key id empty", func(f *fakeKMS) { f.keyID = "" }, "ec", "ES256", "KeyId"},
 		{"disabled", func(f *fakeKMS) { f.enabled = false }, "ec", "ES256", "Enabled"},
+		{"disabled state", func(f *fakeKMS) { f.enabled, f.state = false, kmstypes.KeyStateDisabled }, "ec", "ES256", "Enabled"},
+		{"pending deletion", func(f *fakeKMS) { f.enabled, f.state = false, kmstypes.KeyStatePendingDeletion }, "ec", "ES256", "Enabled"},
 		{"multi-region on single-region arn", func(f *fakeKMS) { f.multiRegion = true }, "ec", "ES256", "MultiRegion"},
 		{"describe arn mismatch", func(f *fakeKMS) { f.mdArn = otherARN }, "ec", "ES256", "Arn"},
 		{"describe error", func(f *fakeKMS) { f.describeErr = errors.New("denied") }, "ec", "ES256", "DescribeKey"},
@@ -278,6 +282,7 @@ func TestKMSSignerMultiRegion(t *testing.T) {
 	}{
 		{"rewrites to local replica", "us-east-1", false, nil, allowed, ""},
 		{"configured region is local", "eu-west-1", false, nil, allowed, ""},
+		{"primary region being changed", "us-east-1", false, func(f *fakeKMS) { f.enabled, f.state = false, kmstypes.KeyStateUpdating }, allowed, ""},
 		{"rogue replica region", "us-east-1", false, func(f *fakeKMS) { f.mrc = mrc("eu-west-1", "us-east-1", "ap-south-1") }, allowed, "ap-south-1"},
 		{"rogue primary region", "us-east-1", false, func(f *fakeKMS) { f.mrc = mrc("ap-south-1", "us-east-1") }, allowed, "ap-south-1"},
 		{"nil multi-region configuration", "us-east-1", false, func(f *fakeKMS) { f.mrc = nil }, allowed, "MultiRegionConfiguration"},
