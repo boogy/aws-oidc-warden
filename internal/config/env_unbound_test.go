@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,39 @@ func TestKMSRegionsEnvCannotEmptyAnOverlayRestriction(t *testing.T) {
 			p := NewProvider(base, time.Minute, "yaml", func(context.Context) ([]byte, error) { return []byte(overlay), nil })
 			require.ErrorContains(t, p.Refresh(t.Context()), tc.wantErr)
 		})
+	}
+}
+
+func TestAccountListEnvCannotEmptyAnOverlayRestriction(t *testing.T) {
+	const listed = "111111111111"
+	for _, list := range []string{"allowed_accounts", "denied_accounts"} {
+		overlay := []byte("cross_account:\n  enabled: true\n  " + list + ": [\"" + listed + "\"]\n")
+		for _, tc := range []struct {
+			env     string
+			refused bool
+		}{
+			{"", false},
+			{listed + ",", false},
+			{",", true},
+			{" ", true},
+			{" , ", true},
+		} {
+			t.Run(list+"="+tc.env, func(t *testing.T) {
+				t.Setenv("AOW_CROSS_ACCOUNT_"+strings.ToUpper(list), tc.env)
+				base, err := loadIdPYAML(t, envStructuredConfig+"cross_account:\n  enabled: false\n")
+				require.NoError(t, err)
+				t.Cleanup(viper.Reset)
+				p := NewProvider(base, time.Minute, "yaml", func(context.Context) ([]byte, error) { return overlay, nil })
+				err = p.Refresh(t.Context())
+				if tc.refused {
+					require.ErrorContains(t, err, "cross_account."+list)
+					return
+				}
+				require.NoError(t, err)
+				ca := p.Get().CrossAccount
+				assert.Equal(t, []string{listed}, append(slices.Clone(ca.AllowedAccounts), ca.DeniedAccounts...))
+			})
+		}
 	}
 }
 
