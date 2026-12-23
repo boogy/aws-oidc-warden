@@ -199,7 +199,7 @@ Added by `auditLogAttrs` for the decision itself:
 | `reason`                                                         | Deny only                                      | Unverified token or request values quoted in it (`iss`, `kid`, `signer`, role ARN) are cut to 256 bytes with a `...[truncated N bytes]` marker                                                                                  |
 | `jwtSub`, `subject`, `audience`, `claims`                        | When `log_claim_values=true` **and** non-empty | Suppressed entirely, not blanked, when the gate is off                                                                                                                                                                          |
 
-A transient tag-auth read failure at `authorize` answers `503 role_tags_unavailable`.
+A transient tag-auth read failure at `authorize` answers `503 role_tags_unavailable`; a transient S3 session policy read failure answers `503 session_policy_unavailable`.
 
 Under `jti_replay_protection`, a `replay` deny is a token without a `jti` (`401 token_invalid`), a reused one (`401 token_replayed`) or a store failure (`503 replay_check_unavailable`).
 

@@ -35,6 +35,7 @@ func TestClassifyError(t *testing.T) {
 		{ErrRoleNotPermitted, "permission_denied", http.StatusForbidden},
 		{ErrAccountNotAllowed, "permission_denied", http.StatusForbidden},
 		{ErrSessionPolicyAccess, "policy_error", http.StatusInternalServerError},
+		{ErrSessionPolicyUnavailable, "session_policy_unavailable", http.StatusServiceUnavailable},
 		{ErrAssumeRoleDenied, "assume_role_denied", http.StatusForbidden},
 		{ErrAssumeRoleFailed, "assume_role_failed", http.StatusInternalServerError},
 		{ErrAuditWriteFailed, "audit_write_failed", http.StatusInternalServerError},

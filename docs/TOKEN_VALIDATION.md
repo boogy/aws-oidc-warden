@@ -250,6 +250,7 @@ Validation failures propagate as sentinel errors mapped to HTTP status by the fr
 | Issuer discovery, JWKS or ALB key endpoint unreachable, interrupted mid-response or answering 429/5xx (retryable)        | `ErrIssuerKeysUnavailable`    | 503  | `issuer_keys_unavailable`     |
 | Role not permitted / account not allowed                                                                                 | `ErrRoleNotPermitted`         | 403  | `permission_denied`           |
 | Session policy read error                                                                                                | `ErrSessionPolicyAccess`      | 500  | `policy_error`                |
+| Session policy not readable because of S3 throttling, a server fault or the network (retryable)                          | `ErrSessionPolicyUnavailable` | 503  | `session_policy_unavailable`  |
 | AssumeRole refused by AWS (`AccessDenied`)                                                                               | `ErrAssumeRoleDenied`         | 403  | `assume_role_denied`          |
 | A present claim mapped to a session tag holds a value STS cannot accept (charset, length, list, 2^53+ number)            | `ErrSessionTagInvalid`        | 403  | `session_tag_invalid`         |
 | AssumeRole failed for any other reason                                                                                   | `ErrAssumeRoleFailed`         | 500  | `assume_role_failed`          |
