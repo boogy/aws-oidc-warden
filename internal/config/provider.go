@@ -423,10 +423,16 @@ type fetchedFragment struct {
 	err  error
 }
 
-// fetchFragments reads uris concurrently; after a failure it starts no more, so read results in list order and stop at the first error.
+// fetchFragments reads uris concurrently; a failure cancels every later uri, so read results in list order and stop at the first error.
 func (p *Provider) fetchFragments(ctx context.Context, uris []string, owner string) map[string]fetchedFragment {
 	results := make([]fetchedFragment, len(uris))
 	slots := make(chan struct{}, fragmentFetchLimit)
+	ctxs := make([]context.Context, len(uris))
+	cancels := make([]context.CancelFunc, len(uris))
+	for i := range uris {
+		ctxs[i], cancels[i] = context.WithCancel(ctx)
+		defer cancels[i]()
+	}
 	var failed atomic.Bool
 	var wg sync.WaitGroup
 	started := 0
@@ -443,8 +449,11 @@ func (p *Provider) fetchFragments(ctx context.Context, uris []string, owner stri
 		wg.Go(func() {
 			defer func() { <-slots }()
 			r := &results[i]
-			if r.data, r.etag, r.err = p.fetchFragment(ctx, uri, prevETag, owner); r.err != nil {
+			if r.data, r.etag, r.err = p.fetchFragment(ctxs[i], uri, prevETag, owner); r.err != nil {
 				failed.Store(true)
+				for _, cancel := range cancels[i+1:] {
+					cancel()
+				}
 			}
 		})
 	}

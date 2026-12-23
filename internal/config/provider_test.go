@@ -1772,3 +1772,34 @@ func TestProvider_FragmentFetchErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestProvider_FragmentFailureDoesNotWaitForHungFetch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		base := baseConfig(t)
+		base.ConfigFragments = []string{"s3://bucket/slow.yaml", "s3://bucket/bad.yaml", "s3://bucket/hung.yaml"}
+		require.NoError(t, base.Validate())
+		fetch := func(ctx context.Context, uri, _, _ string) ([]byte, string, error) {
+			switch uri {
+			case "s3://bucket/slow.yaml":
+				select {
+				case <-time.After(time.Second):
+					return []byte(`role_mappings: []`), "sha256:x", nil
+				case <-ctx.Done():
+					return nil, "", ctx.Err()
+				}
+			case "s3://bucket/bad.yaml":
+				return nil, "", errors.New("boom")
+			}
+			<-ctx.Done()
+			return nil, "", ctx.Err()
+		}
+		p := NewProvider(base, time.Minute, "yaml", nil, WithFragmentFetcher(fetch))
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		require.ErrorContains(t, p.Refresh(ctx), "boom")
+		assert.Equal(t, time.Second, time.Since(start))
+		assert.Equal(t, int32(1), p.failures.Load(), "the failure must count toward backoff")
+	})
+}
