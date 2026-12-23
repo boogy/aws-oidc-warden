@@ -73,7 +73,7 @@ func NewKMSSigner(ctx context.Context, api KMSAPI, configuredARN, alg string, al
 	if md == nil {
 		return nil, fmt.Errorf("kms key %s: DescribeKey returned no metadata", keyID)
 	}
-	if !md.Enabled {
+	if !md.Enabled && md.KeyState != kmstypes.KeyStateUpdating { // Updating: primary region change; KMS still signs.
 		return nil, fmt.Errorf("kms key %s: key must be Enabled", keyID)
 	}
 	if md.KeyUsage != kmstypes.KeyUsageTypeSignVerify {
