@@ -93,10 +93,13 @@ func (rec *auditRecord) redact(logClaimValues bool) {
 	rec.reasonFromError = false
 }
 
+// maxErrorReasonBytes bounds a reason taken from an error, which may quote unverified token text.
+const maxErrorReasonBytes = 1024
+
 // setErrorReason records an error-derived deny reason; assigning rec.Reason directly escapes the log_claim_values gate.
 func (rec *auditRecord) setErrorReason(stage string, err error) {
 	rec.Stage = stage
-	rec.Reason = err.Error()
+	rec.Reason = utils.Truncate(err.Error(), maxErrorReasonBytes)
 	rec.reasonFromError = true
 }
 
