@@ -19,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	gtvaws "github.com/boogy/aws-oidc-warden/internal/aws"
 	gtvcfg "github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/google/uuid"
@@ -158,7 +159,10 @@ func (l *S3Logger) targetPrefix() string {
 
 // loadS3Client is the production clientFactory.
 func (l *S3Logger) loadS3Client(ctx context.Context) (s3ClientInterface, error) {
-	awsConfig, err := config.LoadDefaultConfig(ctx, config.WithRetryMaxAttempts(l.s3Config.MaxRetries))
+	awsConfig, err := config.LoadDefaultConfig(ctx,
+		config.WithRetryMaxAttempts(l.s3Config.MaxRetries),
+		config.WithHTTPClient(gtvaws.NewHTTPClient()),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load AWS config for S3 logger: %w", err)
 	}
