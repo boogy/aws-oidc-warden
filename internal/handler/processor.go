@@ -145,7 +145,8 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	}
 
 	// Stale is gated only after authentication so anonymous callers cannot wait on a refresh or trigger the Error log.
-	if _, _, stale := r.provider.Stale(); stale {
+	// A refresh that lands during Extract clears Stale but leaves cfg out of date.
+	if _, _, stale := r.provider.Stale(); stale || r.provider.Get() != cfg {
 		r.provider.MaybeRefresh(ctx)
 		if age, limit, stale := r.provider.Stale(); stale {
 			rec.setIdentity(cfg, claims)

@@ -133,6 +133,9 @@ func TestReplayProtectionAssumeRole(t *testing.T) {
 			}
 			if tt.guard != nil {
 				assert.Equal(t, tt.wantCalls, tt.guard.calls, "store calls")
+				for k := range tt.guard.seen {
+					assert.Equal(t, testIssuer, k[0], "jti is spent per issuer")
+				}
 			}
 			assert.Equal(t, tt.wantAssume, cons.assumeCalls, "AssumeRole calls")
 			if tt.wantReason != "" {

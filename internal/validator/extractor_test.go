@@ -3,6 +3,7 @@ package validator_test
 // Claim extraction per front-end: the shared interface, the self-validating
 // extractor, and the delegated ALB / API Gateway extractors.
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -848,23 +849,32 @@ func TestAPIGWExtractor_MultiIssuer_RoutesToOwnSpec(t *testing.T) {
 
 // A token whose iss has no config entry must be denied, even though some other
 // configured issuer would have accepted its audience.
-func TestAPIGWExtractor_MultiIssuer_UnknownIssuerDenied(t *testing.T) {
+func TestAPIGWExtractor_UnknownIssuerDenied(t *testing.T) {
 	gh := githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com")
 	gl := gitlabIssuerConfig("https://gitlab.com", "aws-oidc-warden")
-	ex := newTestAPIGWExtractorMulti(*gh, *gl)
-	now := time.Now()
-
-	_, err := ex.Extract(context.Background(), validator.ExtractionInput{
-		AuthorizerClaims: map[string]string{
-			"iss":        "https://evil.example.com",
-			"sub":        "repo:org/repo",
-			"aud":        "sts.amazonaws.com",
-			"exp":        unixStr(now.Add(time.Hour)),
-			"iat":        unixStr(now),
-			"repository": "org/repo",
-		},
-	})
-	require.ErrorIs(t, err, validator.ErrUnknownIssuer)
+	tests := []struct {
+		name    string
+		issuers []config.IssuerConfig
+	}{
+		{"single issuer", []config.IssuerConfig{*gh}},
+		{"multiple issuers", []config.IssuerConfig{*gh, *gl}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			now := time.Now()
+			_, err := newTestAPIGWExtractorMulti(tt.issuers...).Extract(context.Background(), validator.ExtractionInput{
+				AuthorizerClaims: map[string]string{
+					"iss":        "https://evil.example.com",
+					"sub":        "repo:org/repo",
+					"aud":        "sts.amazonaws.com",
+					"exp":        unixStr(now.Add(time.Hour)),
+					"iat":        unixStr(now),
+					"repository": "org/repo",
+				},
+			})
+			require.ErrorIs(t, err, validator.ErrUnknownIssuer)
+		})
+	}
 }
 
 // No cross-issuer audience leakage: issuer A's token carrying issuer B's
@@ -947,4 +957,24 @@ func TestALBExtractor_HonorsConfiguredLeeway(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestALBExtractor_KeyResponseReadIsBounded(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	require.NoError(t, err)
+	body := append(bytes.Repeat([]byte("\n"), 4096), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})...)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+
+	const iss = "https://idp.example.com"
+	token := makeALBJWT(t, priv, "big-kid", testALBSigner, map[string]any{
+		"iss": iss, "sub": "repo:org/repo", "aud": "sts.amazonaws.com", "repository": "org/repo",
+		"exp": time.Now().Add(time.Minute).Unix(),
+	})
+	ex := newTestALBExtractor(testALBSigner, githubIssuerConfig(iss, "sts.amazonaws.com"), time.Second, 0, 0,
+		validator.WithALBKeyEndpoint(srv.URL+"/%s"), validator.WithALBHTTPClient(srv.Client()))
+	_, err = ex.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: token, AWSRegion: "us-east-1"})
+	require.ErrorContains(t, err, "PEM")
 }

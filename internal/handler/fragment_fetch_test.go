@@ -152,6 +152,21 @@ func TestFragmentFetchDigestETag(t *testing.T) {
 	}
 }
 
+func TestFragmentFetchRefetchesAfterUnappliedChange(t *testing.T) {
+	f := &s3Fake{body: fetchMappings, etag: `"a"`}
+	fetch := s3FragmentFetcher(f)
+	_, applied, err := fetch(context.Background(), "s3://b/k.yaml", "", fetchOwner)
+	require.NoError(t, err)
+
+	f.body, f.etag = "role_mappings: [", `"b"`
+	for range 2 {
+		data, digest, err := fetch(context.Background(), "s3://b/k.yaml", applied, fetchOwner)
+		require.NoError(t, err)
+		assert.Equal(t, f.body, string(data))
+		assert.Equal(t, digestOf(f.body), digest)
+	}
+}
+
 func TestFragmentFetchPassesOwner(t *testing.T) {
 	f := &s3Fake{body: fetchMappings, etag: `"e"`}
 	_, _, err := s3FragmentFetcher(f)(context.Background(), "s3://bkt/dir/k.yaml", "", fetchOwner)

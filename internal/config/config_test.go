@@ -205,8 +205,8 @@ func TestValidate(t *testing.T) {
 			name: "duplicate issuer",
 			config: Config{
 				Issuers: []IssuerConfig{
-					{Issuer: "https://issuer.com", Audiences: []string{"audience"}},
-					{Issuer: "https://issuer.com", Audiences: []string{"other"}},
+					{Issuer: "https://issuer.com", Provider: "github", Audiences: []string{"audience"}},
+					{Issuer: "https://issuer.com", Provider: "github", Audiences: []string{"other"}},
 				},
 				RoleSessionName: "session",
 			},
@@ -223,8 +223,44 @@ func TestValidate(t *testing.T) {
 		{
 			name: "empty-string audience element is rejected",
 			config: Config{
-				Issuers:         []IssuerConfig{{Issuer: "https://issuer.com", Audiences: []string{""}}},
+				Issuers:         []IssuerConfig{{Issuer: "https://issuer.com", Provider: "github", Audiences: []string{""}}},
 				RoleSessionName: "session",
+			},
+			expectErr: true,
+		},
+		{
+			name: "subject mapped to exp",
+			config: Config{
+				Issuers: []IssuerConfig{{Issuer: "https://issuer.com", Audiences: []string{"audience"},
+					ClaimMappings: map[string]string{"subject": "exp"}}},
+				RoleSessionName: "session",
+			},
+			expectErr: true,
+		},
+		{
+			name: "subject mapped to nbf",
+			config: Config{
+				Issuers: []IssuerConfig{{Issuer: "https://issuer.com", Audiences: []string{"audience"},
+					ClaimMappings: map[string]string{"subject": "nbf"}}},
+				RoleSessionName: "session",
+			},
+			expectErr: true,
+		},
+		{
+			name: "subject mapped to iat",
+			config: Config{
+				Issuers: []IssuerConfig{{Issuer: "https://issuer.com", Audiences: []string{"audience"},
+					ClaimMappings: map[string]string{"subject": "iat"}}},
+				RoleSessionName: "session",
+			},
+			expectErr: true,
+		},
+		{
+			name: "negative jwks refetch cooldown",
+			config: Config{
+				Issuers:             singleIssuer("https://issuer.com", "audience"),
+				RoleSessionName:     "session",
+				JWKSRefetchCooldown: -time.Second,
 			},
 			expectErr: true,
 		},

@@ -585,6 +585,11 @@ func TestConfigSource_ReflectsLiveConfig(t *testing.T) {
 	ok, err = c.IsTargetAccountAllowed(context.Background(), nil, member)
 	require.NoError(t, err)
 	assert.False(t, ok, "live config removed the member account; must be rejected")
+
+	m.On("GetCallerIdentityInfo", mock.Anything).Return("111111111111", false, nil)
+	_, err = c.AssumeRole(context.Background(), member, "s", nil, nil, nil, false)
+	require.ErrorIs(t, err, ErrAccountNotAllowed)
+	m.AssertNotCalled(t, "AssumeRole", mock.Anything, mock.Anything)
 }
 
 // TestConfigSource_ToggleEnabled verifies enabling/disabling cross-account via

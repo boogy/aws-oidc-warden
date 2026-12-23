@@ -5,7 +5,12 @@ import (
 	"log/slog"
 	"runtime"
 	"time"
+
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
+
+// maxErrorAttrBytes bounds error text, which can quote an upstream response of many megabytes.
+const maxErrorAttrBytes = 8192
 
 // Debug logs e at Debug level; eventType, eventCategory and outcome precede attrs.
 func Debug(ctx context.Context, l *slog.Logger, e Event, msg string, attrs ...slog.Attr) {
@@ -44,7 +49,12 @@ func logEvent(ctx context.Context, l *slog.Logger, level slog.Level, e Event, ms
 	if e.outcome != "" {
 		r.AddAttrs(slog.String(keyOutcome, e.outcome))
 	}
-	r.AddAttrs(attrs...)
+	for _, a := range attrs {
+		if (a.Key == "error" || a.Key == "reason") && a.Value.Kind() == slog.KindString {
+			a.Value = slog.StringValue(utils.Truncate(a.Value.String(), maxErrorAttrBytes))
+		}
+		r.AddAttrs(a)
+	}
 
 	_ = l.Handler().Handle(ctx, r)
 }

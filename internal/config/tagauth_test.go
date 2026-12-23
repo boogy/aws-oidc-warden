@@ -68,6 +68,8 @@ func TestTagAuth_Authorize(t *testing.T) {
 		{"owner match", map[string]string{"aow/repo-owner": "acme"}, true},
 		{"no identity tag -> deny", map[string]string{"aow/branch": "refs/heads/main"}, false},
 		{"wrong repo -> deny", map[string]string{"aow/repo": "acme/web"}, false},
+		{"repo differing only in case -> deny", map[string]string{"aow/repo": "Acme/API"}, false},
+		{"actor differing only in case -> deny", map[string]string{"aow/repo": "acme/api", "aow/actor": "Deploy-Bot"}, false},
 		{"repo + branch short name", map[string]string{"aow/repo": "acme/api", "aow/branch": "main"}, true},
 		{"repo + branch full ref", map[string]string{"aow/repo": "acme/api", "aow/branch": "refs/heads/main"}, true},
 		{"repo + wrong branch -> deny", map[string]string{"aow/repo": "acme/api", "aow/branch": "dev"}, false},

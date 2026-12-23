@@ -275,6 +275,17 @@ config_fragment_checksums:
 	require.Contains(t, err.Error(), "not listed in config_fragments")
 }
 
+func TestFragmentChecksumRejectsDuplicatePin(t *testing.T) {
+	cfg := baseConfig(t)
+	src := `
+config_fragments: ["/etc/aws-oidc-warden/fragments/a.yaml"]
+config_fragment_checksums:
+  - {uri: "/etc/aws-oidc-warden/fragments/a.yaml", checksum: "sha256:a1b2c3"}
+  - {uri: "/etc/aws-oidc-warden/fragments/a.yaml", checksum: "sha256:d4e5f6"}
+`
+	require.ErrorContains(t, cfg.MergeBytes([]byte(src), "yaml"), "duplicate pin")
+}
+
 // TestRoleSetReferenceIsCaseInsensitive: a role_set NAME is a config key and
 // is folded on load; the "@name" reference is a config value and is not. A
 // mixed-case name therefore could not be referenced from the same file that
