@@ -479,7 +479,7 @@ func TestTimeBounds(t *testing.T) {
 			"iat": now.Unix()},
 		"lifetime over cap": {"iss": a.url, "aud": "aud-a", "sub": "s", "repository": "myorg/repo",
 			"iat": now.Unix(), "exp": now.Add(6 * time.Hour).Unix()},
-		"too old": {"iss": a.url, "aud": "aud-a", "sub": "s", "repository": "myorg/repo",
+		"lifetime over cap from a past iat": {"iss": a.url, "aud": "aud-a", "sub": "s", "repository": "myorg/repo",
 			"iat": now.Add(-3 * time.Hour).Unix(), "exp": now.Add(1 * time.Hour).Unix()},
 		"empty sub": {"iss": a.url, "aud": "aud-a", "sub": "", "repository": "myorg/repo",
 			"iat": now.Unix(), "exp": now.Add(10 * time.Minute).Unix()},
@@ -490,6 +490,35 @@ func TestTimeBounds(t *testing.T) {
 		if _, err := v.Validate(context.Background(), a.sign(t, c)); err == nil {
 			t.Errorf("FAIL-OPEN: %q token accepted", name)
 		}
+	}
+}
+
+func TestSelfModeEnforcesMaxTokenAge(t *testing.T) {
+	a := newVIssuer(t, "kid-a")
+	cfg := &config.Config{
+		Issuers:         []config.IssuerConfig{{Issuer: a.url, Provider: "github", Audiences: []string{"aud-a"}}},
+		RoleSessionName: "aow", AllowInsecureIssuers: true, MaxTokenAge: 5 * time.Minute,
+		Cache: &config.Cache{Type: "memory", TTL: time.Minute, MaxLocalSize: 10},
+	}
+	require.NoError(t, cfg.Validate())
+	ch, err := cache.NewCache(cfg)
+	require.NoError(t, err)
+	v := validator.NewTokenValidator(config.NewStaticProvider(cfg), ch)
+
+	for _, tt := range []struct {
+		name    string
+		age     time.Duration
+		wantErr error
+	}{
+		{"under the cap", 2 * time.Minute, nil},
+		{"unexpired but over the cap", 10 * time.Minute, validator.ErrTokenTooOld},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := vclaims(a.url, "aud-a", "s")
+			c["iat"] = time.Now().Add(-tt.age).Unix()
+			_, err := v.Validate(context.Background(), a.sign(t, c))
+			require.ErrorIs(t, err, tt.wantErr)
+		})
 	}
 }
 
