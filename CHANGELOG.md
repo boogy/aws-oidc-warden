@@ -43,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An audit write to S3 whose connection hangs is retried the same way; it used up its whole 10s and, with `audit_required`, denied the request.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
-- Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, so a host that is suspended cannot keep them past their limit.
+- Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, which limits how long a suspended host can keep them past their limit.
 - A session policy that S3 could not serve because of throttling, a server fault or the network now answers `503 session_policy_unavailable`, which clients may retry, instead of `500 policy_error`, which they treat as final.
 - Config fragments are fetched up to 16 at a time instead of one after another, so many fragments or a slow S3 no longer keep a refresh from finishing until every request gets `503 config_stale`.
 - A stalled STS or IAM call that several requests share (hub identity, spoke role, role tags) is dropped after 15s instead of 30s, so later requests recover sooner.
