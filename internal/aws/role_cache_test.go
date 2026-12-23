@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/boogy/aws-oidc-warden/internal/utils/clocktest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -142,4 +143,12 @@ func TestRoleCacheKey(t *testing.T) {
 			assert.Equal(t, tt.same, ka == kb)
 		})
 	}
+}
+
+func TestTTLCacheExpiresByWallClockWhenMonotonicStops(t *testing.T) {
+	var c ttlCache[int]
+	now := time.Now()
+	c.put("role", 1, now.Add(time.Minute), now, 10)
+	_, ok := c.get("role", clocktest.ShiftWall(t, now, time.Hour))
+	assert.False(t, ok, "role tags served past their wall-clock expiry")
 }

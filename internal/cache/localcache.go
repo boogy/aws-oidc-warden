@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/types"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
 // localEntry is one item in a localCache.
@@ -77,7 +78,7 @@ func (c *localCache) getLocked(key string) (*types.JWKS, localLookup) {
 	}
 
 	now := time.Now()
-	if now.After(entry.expiration) || (c.liveTTL != nil && c.beyondTTL(entry.expiration)) {
+	if utils.PastDeadline(now, entry.expiration) || (c.liveTTL != nil && c.beyondTTL(entry.expiration)) {
 		delete(c.entries, key)
 		return nil, localExpired
 	}

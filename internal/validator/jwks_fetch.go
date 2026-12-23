@@ -17,6 +17,7 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/cache"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/types"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -220,7 +221,7 @@ func (t *TokenValidator) fetchAndCacheJWKS(ctx context.Context, spec *issuerSpec
 	if discoveryDriven {
 		// Trusted for one cache TTL, including on forced refetches.
 		if cached, ok := t.jwksURICache.Load(spec.Issuer); ok &&
-			t.timeNow().Sub(cached.(discoveredURI).storedAt) < cache.GetConfiguredTTL(t.currentConfig()) {
+			!utils.PastDeadline(t.timeNow(), cached.(discoveredURI).storedAt.Add(cache.GetConfiguredTTL(t.currentConfig()))) {
 			jwksURI = cached.(discoveredURI).uri
 			memoized = true
 		} else {

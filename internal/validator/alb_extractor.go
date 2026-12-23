@@ -108,10 +108,10 @@ func (c *albKeyCache) get(kid string) (*ecdsa.PublicKey, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	e, ok := c.entries[kid]
-	if !ok || now.After(e.expiresAt.Add(albKeyStaleTTL)) {
+	if !ok || utils.PastDeadline(now, e.expiresAt.Add(albKeyStaleTTL)) {
 		return nil, false
 	}
-	return e.key, !now.After(e.expiresAt)
+	return e.key, !utils.PastDeadline(now, e.expiresAt)
 }
 
 func (c *albKeyCache) set(kid string, key *ecdsa.PublicKey) {

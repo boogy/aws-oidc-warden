@@ -19,6 +19,7 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/cache"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/types"
+	"github.com/boogy/aws-oidc-warden/internal/utils/clocktest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -504,4 +505,18 @@ func TestFetchJWKS_CompleteDocumentSurvivesLaterReset(t *testing.T) {
 	jwks, err := v.fetchJWKS(context.Background(), newIssuerSpec(&config.IssuerConfig{Issuer: issuer}), false)
 	require.NoError(t, err)
 	assert.Len(t, jwks.Keys, 1)
+}
+
+func TestFetchJWKS_DiscoveredURIMemoExpiresByWallClockWhenMonotonicStops(t *testing.T) {
+	srv := newJWKSTestServer(t)
+	v, now := clockValidator(cache.NewMemoryCache())
+	*now = time.Now()
+	spec := newIssuerSpec(&config.IssuerConfig{Issuer: srv.URL})
+
+	_, err := v.fetchJWKS(t.Context(), spec, true)
+	require.NoError(t, err)
+	*now = clocktest.ShiftWall(t, *now, stateTestTTL+time.Second)
+	_, err = v.fetchJWKS(t.Context(), spec, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, srv.discoveryHits.Load())
 }
