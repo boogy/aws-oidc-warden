@@ -283,7 +283,7 @@ Verifying the JWT does not make that header trustworthy: token verification auth
 
 **The rightmost hop is used, not the leftmost.** ALB appends the TCP peer it actually observed to whatever `X-Forwarded-For` the client already sent. In `1.2.3.4, 203.0.113.7` the client supplied `1.2.3.4` and the load balancer appended `203.0.113.7`. Every entry left of the last is caller-controlled — taking the leftmost would log precisely the value an attacker chose.
 
-**There is no fallback to an earlier field.** Only the last comma-separated field is ever examined; if it is missing, empty, or does not parse as an IP, both `sourceIp` and `sourceIpFrom` are `""`. An earlier implementation fell back to the rightmost _parseable_ field, which let a caller append a trailing empty or malformed entry and get their own earlier entry logged as the source IP. **An absent source IP is strictly better than one fabricated by the caller.**
+**There is no fallback to an earlier field.** Only the last comma-separated field is ever examined; if it is missing, empty, or does not parse as an IP, both `sourceIp` and `sourceIpFrom` are `""`. A client port that the ALB adds (`203.0.113.7:51234` or `[2001:db8::1]:51234`, with `routing.http.xff_client_port.enabled`) is dropped. An earlier implementation fell back to the rightmost _parseable_ field, which let a caller append a trailing empty or malformed entry and get their own earlier entry logged as the source IP. **An absent source IP is strictly better than one fabricated by the caller.**
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
