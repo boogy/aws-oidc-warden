@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -37,7 +38,12 @@ func clientIP(directIP string, headers map[string]string) (ip, source string) {
 		return "", ""
 	}
 	hops := strings.Split(value, ",")
-	if parsed := net.ParseIP(strings.TrimSpace(hops[len(hops)-1])); parsed != nil {
+	last := strings.TrimSpace(hops[len(hops)-1])
+	// ALB appends "ip:port" or "[ipv6]:port" when xff_client_port is enabled.
+	if addrPort, err := netip.ParseAddrPort(last); err == nil {
+		last = addrPort.Addr().String()
+	}
+	if parsed := net.ParseIP(last); parsed != nil {
 		return parsed.String(), ipSourceForwardedFor
 	}
 	return "", ""
