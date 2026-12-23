@@ -87,6 +87,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `github.com/go-viper/mapstructure/v2` 2.5.0 → 2.6.0
   - `github.com/rogpeppe/go-internal` 1.14.1 → 1.16.0 (tests only)
   - `github.com/stretchr/objx` 0.5.3 → 0.9.0 (tests only)
+- golangci-lint (CI) 2.14.0 → 2.16.0, pinned by commit SHA.
 - **Docs site build bumps.**
   - `pygments` 2.21.0 → 2.21.1
   - `pymdown-extensions` 14.0 → 14.0.1
