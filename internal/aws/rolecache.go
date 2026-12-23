@@ -38,7 +38,7 @@ func (c *ttlCache[V]) get(key string, now time.Time) (V, bool) {
 		var zero V
 		return zero, false
 	}
-	if !now.Before(e.expires) {
+	if utils.PastDeadline(now, e.expires) {
 		delete(c.m, key)
 		var zero V
 		return zero, false
@@ -53,7 +53,7 @@ func (c *ttlCache[V]) put(key string, val V, expires, now time.Time, maxEntries 
 	}
 	if _, ok := c.m[key]; !ok && len(c.m) >= maxEntries {
 		for k, e := range c.m {
-			if !now.Before(e.expires) {
+			if utils.PastDeadline(now, e.expires) {
 				delete(c.m, k)
 			}
 		}

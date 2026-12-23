@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/utils/clocktest"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -528,5 +529,22 @@ func TestALBKeyURLByRegion(t *testing.T) {
 				t.Fatalf("keyURL(%q) = %q, %v; want %q", tt.region, got, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestALBKeyExpiresByWallClockWhenMonotonicStops(t *testing.T) {
+	priv, _ := newTestKeyPEM(t)
+	start := time.Now()
+	now := start
+	c := albKeyCache{now: func() time.Time { return now }}
+	c.set("kid", &priv.PublicKey)
+
+	now = clocktest.ShiftWall(t, start, albKeyCacheTTL+time.Second)
+	if key, fresh := c.get("kid"); key == nil || fresh {
+		t.Fatalf("key past its TTL: cached = %v, fresh = %v; want stale", key != nil, fresh)
+	}
+	now = clocktest.ShiftWall(t, start, albKeyCacheTTL+albKeyStaleTTL+time.Second)
+	if key, _ := c.get("kid"); key != nil {
+		t.Fatal("key served past its stale window")
 	}
 }

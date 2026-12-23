@@ -13,6 +13,7 @@ import (
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/types"
+	"github.com/boogy/aws-oidc-warden/internal/utils/clocktest"
 )
 
 func testJWKS(kid string) *types.JWKS {
@@ -236,5 +237,15 @@ func TestLocalTierHonorsLiveTTL(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestLocalEntryExpiresByWallClockWhenMonotonicStops(t *testing.T) {
+	c := NewMemoryCache().(*memoryCache)
+	c.Set(t.Context(), "iss", testJWKS("withdrawn"), time.Hour)
+	e := c.local.entries["iss"]
+	e.expiration = clocktest.ShiftWall(t, e.expiration, -2*time.Hour)
+	if _, ok := c.Get(t.Context(), "iss"); ok {
+		t.Fatal("key set served past its wall-clock expiry")
 	}
 }
