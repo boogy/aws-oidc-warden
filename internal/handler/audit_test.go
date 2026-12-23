@@ -1509,3 +1509,24 @@ func TestAudit_Required_PreAuthDenyIgnoresSinkFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestAudit_Required_FailedWriteBuffersDenyOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, subject string
+		buffers       int
+	}{
+		{"deny is queued for retry", "org/other", 1},
+		{"unissued allow is not", "org/repo", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &fakeAuditSink{err: errors.New("s3 unavailable")}
+			proc := handler.NewRequestProcessor(config.NewStaticProvider(auditTestCfg(t, true, true)), mockConsumer(t),
+				&fixedExtractor{claims: allowClaims(tc.subject)}, sink, "test")
+			_, err := proc.ProcessRequest(context.Background(),
+				&handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"},
+				validator.ExtractionInput{Token: "t"}, "req", slog.Default())
+			require.ErrorIs(t, err, handler.ErrAuditWriteFailed)
+			assert.Equal(t, tc.buffers, sink.buffers)
+		})
+	}
+}
