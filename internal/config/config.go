@@ -452,7 +452,7 @@ func trimEach(list []string) {
 }
 
 // splitCommaList splits v on "," trimming whitespace and dropping empty
-// entries; used by every comma-separated list env knob.
+// entries.
 func splitCommaList(v string) []string {
 	parts := strings.Split(v, ",")
 	out := make([]string, 0, len(parts))
@@ -462,6 +462,15 @@ func splitCommaList(v string) []string {
 		}
 	}
 	return out
+}
+
+// splitAccountList is splitCommaList for account lists; a value naming no account stays
+// invalid, because an empty list means no restriction.
+func splitAccountList(v string) []string {
+	if ids := splitCommaList(v); len(ids) > 0 {
+		return ids
+	}
+	return []string{""}
 }
 
 // warnInvalidEnv logs the standard "invalid env var, skipping" warning shared
@@ -574,8 +583,8 @@ var envBindings = []envBinding{
 	}},
 	{"cross_account.spoke_role_name", func(c *Config, v string) { ensureCrossAccount(c).SpokeRoleName = v }},
 	{"cross_account.external_id", func(c *Config, v string) { ensureCrossAccount(c).ExternalID = v }},
-	{"cross_account.allowed_accounts", func(c *Config, v string) { ensureCrossAccount(c).AllowedAccounts = splitCommaList(v) }},
-	{"cross_account.denied_accounts", func(c *Config, v string) { ensureCrossAccount(c).DeniedAccounts = splitCommaList(v) }},
+	{"cross_account.allowed_accounts", func(c *Config, v string) { ensureCrossAccount(c).AllowedAccounts = splitAccountList(v) }},
+	{"cross_account.denied_accounts", func(c *Config, v string) { ensureCrossAccount(c).DeniedAccounts = splitAccountList(v) }},
 	{"cross_account.spoke_session_duration", func(c *Config, v string) {
 		envDuration("cross_account.spoke_session_duration", v, func(d time.Duration) { ensureCrossAccount(c).SpokeSessionDuration = d })
 	}},
