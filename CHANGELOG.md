@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - A release now publishes only after the full CI run passes, and an image gets its version tag only once it is scanned, signed and attested. `latest` moves only for the highest version.
+- The release workflow passes the tag name to its scripts as a variable, so a crafted tag name can no longer run commands in them.
 - `.ko.yaml` names the container base image, `cgr.dev/chainguard/static:latest-tzdata`; it named `provided:al2023` under a key ko ignores, so the ko version chose the base. The published base does not change.
 - Releases build from the committed `go.mod` and `go.sum`: CI now fails when they are not tidy, and the release no longer rewrites them. The Makefile installs `ko` and `goreleaser` by commit SHA.
 - Container images are stamped with the commit date instead of the build time, so rebuilding a commit with the same base and toolchain gives the same digest, and the GHCR and Docker Hub images of a release now match.

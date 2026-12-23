@@ -131,10 +131,11 @@ jobs:
         id: ghcr
         env:
           KO_DOCKER_REPO: ${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}
+          VERSION: ${{ github.ref_name }}
         run: |
           echo "Building and pushing ${{ matrix.module }} to GHCR..."
           echo "KO_DOCKER_REPO: $KO_DOCKER_REPO"
-          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="candidate-${{ matrix.module }}-${{ github.ref_name }}")
+          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="candidate-${{ matrix.module }}-$VERSION")
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "digest=${IMAGE##*@}" >> "$GITHUB_OUTPUT"
         timeout-minutes: 15
@@ -143,10 +144,11 @@ jobs:
         id: dockerhub
         env:
           KO_DOCKER_REPO: ${{ env.DOCKERHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}
+          VERSION: ${{ github.ref_name }}
         run: |
           echo "Building and pushing ${{ matrix.module }} to Docker Hub..."
           echo "KO_DOCKER_REPO: $KO_DOCKER_REPO"
-          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="candidate-${{ matrix.module }}-${{ github.ref_name }}")
+          IMAGE=$(ko publish ./cmd/${{ matrix.module }}/ --bare --tags="candidate-${{ matrix.module }}-$VERSION")
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "digest=${IMAGE##*@}" >> "$GITHUB_OUTPUT"
         timeout-minutes: 15
@@ -280,6 +282,7 @@ jobs:
       - name: Generate deployment info
         env:
           PROMOTED: ${{ needs.promote.result == 'success' && needs.promote.outputs.moved == 'true' }}
+          VERSION: ${{ github.ref_name }}
         run: |
           echo "## Container Images" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -289,19 +292,19 @@ jobs:
             echo "### $( [[ $registry == "${{ env.GHCR_REGISTRY }}" ]] && echo "GitHub Container Registry" || echo "Docker Hub" )" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**API Gateway module:**" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-$VERSION\`" >> $GITHUB_STEP_SUMMARY
             if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**API Gateway v2 module:**" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-$VERSION\`" >> $GITHUB_STEP_SUMMARY
             if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**ALB module:**" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-$VERSION\`" >> $GITHUB_STEP_SUMMARY
             if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**Lambda URL module:**" >> $GITHUB_STEP_SUMMARY
-            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-$VERSION\`" >> $GITHUB_STEP_SUMMARY
             if [ "$PROMOTED" = "true" ]; then echo "- \`$registry/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-latest\`" >> $GITHUB_STEP_SUMMARY; fi
             echo "" >> $GITHUB_STEP_SUMMARY
           done
@@ -315,20 +318,20 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**API Gateway:**" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigateway-$VERSION" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**API Gateway v2:**" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:apigatewayv2-$VERSION" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Application Load Balancer:**" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:alb-$VERSION" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Lambda URL:**" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ env.REPO_NAME }}:lambdaurl-$VERSION" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
