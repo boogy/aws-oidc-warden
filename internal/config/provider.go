@@ -327,7 +327,8 @@ func (p *Provider) refreshLocked(ctx context.Context) error {
 		cfg.ConfigReloadInterval = time.Duration(p.interval.Load())
 	}
 
-	prevIdP := p.current.Load().IdP
+	prev, reload := p.current.Load(), p.lastRefresh.Load() != 0
+	prevIdP := prev.IdP
 	prevOnly, only := prevIdP != nil && prevIdP.Only, cfg.IdP != nil && cfg.IdP.Only
 	if prevOnly && cfg.IdP == nil {
 		return errors.New("reload removes the idp block while idp.only is true: set only: false first")
@@ -351,6 +352,10 @@ func (p *Provider) refreshLocked(ctx context.Context) error {
 	if reloadedMode != cfg.JWTValidation.Mode {
 		logevent.Warn(ctx, nil, logevent.ConfigJWTValidationReloadIgnored, "jwt_validation.mode changed on reload; frozen value kept",
 			slog.String("mode", reloadedMode), slog.String("frozenMode", p.frozenMode))
+	}
+	if b := cfg.S3SessionPolicyBucket; reload && b != "" && b != prev.S3SessionPolicyBucket && cfg.SessionPolicyBucketOwner == "" {
+		logevent.Warn(ctx, nil, logevent.PolicyS3OwnerUnpinned, "session policy bucket read without owner pin",
+			slog.String("bucket", b))
 	}
 	prevEnabled, enabled := prevIdP != nil && prevIdP.Enabled, cfg.IdP != nil && cfg.IdP.Enabled
 	if p.frozenIdP != nil && prevEnabled != enabled {

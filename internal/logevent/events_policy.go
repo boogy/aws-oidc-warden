@@ -8,5 +8,5 @@ var PolicySessionLoaded = newEvent("policy.session.loaded")
 // (Error).
 var PolicySessionLoadFailure = newEvent("policy.session.load.failure")
 
-// PolicyS3OwnerUnpinned is emitted once at startup when session_policy_bucket is set without session_policy_bucket_owner (Warn).
+// PolicyS3OwnerUnpinned is emitted at startup, and when a reload changes the bucket, if session_policy_bucket is set without session_policy_bucket_owner (Warn).
 var PolicyS3OwnerUnpinned = newEvent("policy.s3_owner_unpinned")

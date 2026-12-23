@@ -510,6 +510,41 @@ func TestProvider_OverlaySessionPolicyBucketOwner(t *testing.T) {
 	}
 }
 
+func TestProvider_ReloadWarnsOnUnpinnedPolicyBucket(t *testing.T) {
+	const first, second = "session_policy_bucket: \"first\"\n", "session_policy_bucket: \"second\"\n"
+	tests := []struct {
+		name     string
+		owner    string
+		overlays []string
+		want     []int
+	}{
+		{"startup is left to bootstrap", "", []string{first}, []int{0}},
+		{"bucket added", "", []string{"log_level: info\n", first}, []int{0, 1}},
+		{"bucket changed", "", []string{first, second}, []int{0, 1}},
+		{"bucket kept", "", []string{first, second, second + "log_level: debug\n"}, []int{0, 1, 1}},
+		{"bucket removed", "", []string{first, "log_level: info\n"}, []int{0, 0}},
+		{"owner pinned", "111122223333", []string{first, second}, []int{0, 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := captureUnknownKeyWarnings(t)
+			base := baseConfig(t)
+			base.SessionPolicyBucketOwner = tt.owner
+			require.NoError(t, base.Validate())
+			var overlay string
+			p := NewProvider(base, time.Minute, "yaml", func(context.Context) ([]byte, error) { return []byte(overlay), nil })
+			for i, next := range tt.overlays {
+				overlay = next
+				require.NoError(t, p.Refresh(context.Background()))
+				assert.Equal(t, tt.want[i], strings.Count(logs.String(), "policy.s3_owner_unpinned"), "after refresh %d", i)
+				if i == 0 {
+					p.FreezeIdP(nil)
+				}
+			}
+		})
+	}
+}
+
 func TestProvider_ChangedFragmentTriggersReload(t *testing.T) {
 	const uri = "s3://bucket/frag.yaml"
 	store := newFakeFragmentStore()

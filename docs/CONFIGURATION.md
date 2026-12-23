@@ -740,7 +740,7 @@ The mappings file is a layer beside the base config and the S3 overlay (`s3_conf
 
 ### Session policy bucket owner
 
-`session_policy_bucket_owner` pins `session_policy_file` reads the same way, as a separate key because the policy bucket may live in another account. Exactly 12 digits; service config only (env or file), never an S3 overlay or fragment. Unset, the read is unpinned and startup logs `policy.s3_owner_unpinned` (Warn) when `session_policy_bucket` is set.
+`session_policy_bucket_owner` pins `session_policy_file` reads the same way, as a separate key because the policy bucket may live in another account. Exactly 12 digits; service config only (env or file), never an S3 overlay or fragment. Unset, the read is unpinned and `policy.s3_owner_unpinned` (Warn) is logged at startup, and when a reload changes the bucket, if `session_policy_bucket` is set.
 
 ### Reload
 
