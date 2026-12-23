@@ -136,7 +136,9 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 		if ok && c.key == key && a.now().Before(c.expires) {
 			return c.provider, nil
 		}
-		return a.assumeSpoke(flightCtx, cfg, partition, account, key)
+		assumeCtx, cancel := context.WithTimeout(flightCtx, sharedCallTimeout)
+		defer cancel()
+		return a.assumeSpoke(assumeCtx, cfg, partition, account, key)
 	})
 	select {
 	case res := <-ch:
@@ -511,6 +513,10 @@ const (
 	roleReadInterval = 200 * time.Millisecond
 )
 
+// sharedCallTimeout bounds one AWS call that several requests wait on; it stays above the
+// handler's 10s request budget so a slow but healthy call can still fill the cache.
+const sharedCallTimeout = 15 * time.Second
+
 // ErrRoleReadLimited reports that the per-instance budget for uncached role tag reads is spent.
 var ErrRoleReadLimited = errors.New("role tag read rate-limited")
 
@@ -615,6 +621,8 @@ func (a *AwsConsumer) readRoleTags(ctx context.Context, key, roleARN string) (ma
 	}
 
 	input := &iam.GetRoleInput{RoleName: aws.String(roleName)}
+	ctx, cancel := context.WithTimeout(ctx, sharedCallTimeout)
+	defer cancel()
 	var out *iam.GetRoleOutput
 	if creds == nil {
 		out, err = a.AWS.GetRole(ctx, input)

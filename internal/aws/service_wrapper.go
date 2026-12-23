@@ -328,7 +328,7 @@ func (s *AwsServiceWrapper) GetCallerIdentityInfo(ctx context.Context) (account 
 }
 
 func (s *AwsServiceWrapper) fetchCallerIdentity(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, s.defaultTimeout)
+	ctx, cancel := context.WithTimeout(ctx, min(s.defaultTimeout, sharedCallTimeout))
 	defer cancel()
 
 	fetch := s.getCallerIdentityFn
