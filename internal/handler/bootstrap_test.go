@@ -202,10 +202,14 @@ func TestWarmJWKSCache_NilValidatorIsSafe(t *testing.T) {
 	})
 }
 
-type countingS3 struct{ puts atomic.Int32 }
+type countingS3 struct {
+	puts   atomic.Int32
+	bucket string
+}
 
-func (c *countingS3) PutObject(_ context.Context, _ *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+func (c *countingS3) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
 	c.puts.Add(1)
+	c.bucket = *in.Bucket
 	return &s3.PutObjectOutput{}, nil
 }
 
@@ -383,6 +387,27 @@ func TestReloadRejectsReplayProtectionWithoutReplayStore(t *testing.T) {
 	require.False(t, b.Provider.Get().JTIReplayProtection)
 }
 
+func TestReloadMovesAuditRecordsToTheNewLogBucket(t *testing.T) {
+	base := bootstrapBaseConfig(t, nil)
+	base.JWTValidation.Mode = "apigw"
+	base.Cache = &config.Cache{Type: "memory", TTL: time.Hour}
+	base.S3ConfigBucket, base.S3ConfigPath = "bucket", "config.yaml"
+	consumer := &overlayConsumer{overlay: []byte("{}")}
+
+	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
+	b, err := newBootstrap("test", logger, base, consumer, nil, false)
+	require.NoError(t, err)
+	spy := &countingS3{}
+	b.S3Logger.SetS3Client(spy)
+
+	for _, bucket := range []string{"audit-one", "audit-two"} {
+		consumer.overlay = []byte("log_to_s3: true\nlog_bucket: " + bucket + "\n")
+		require.NoError(t, b.Provider.Refresh(context.Background()))
+		require.NoError(t, b.S3Logger.WriteRecord(context.Background(), []byte(`{"decision":"allow"}`)))
+		require.Equal(t, bucket, spy.bucket)
+	}
+}
+
 func TestBootstrapWarmCallerIdentityNeverFailsBootstrap(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -456,7 +481,7 @@ func TestBootstrapWarmUpsRunConcurrently(t *testing.T) {
 	})
 }
 
-func TestBootstrapAdaptersAttachIdP(t *testing.T) {
+func TestBootstrapAdaptersAttachIdPAndAuditSink(t *testing.T) {
 	svc := idp.NewService(*bootstrapIdPConfig("https://idp.example.com", false), nil)
 	tests := []struct {
 		name  string
@@ -472,11 +497,13 @@ func TestBootstrapAdaptersAttachIdP(t *testing.T) {
 		for _, withIdP := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/idp=%t", tt.name, withIdP), func(t *testing.T) {
 				cfg := &config.Config{JWTValidation: config.JWTValidation{Mode: tt.mode}}
-				b := &Bootstrap{Provider: config.NewStaticProvider(cfg), Adapter: tt.name}
+				b := &Bootstrap{Provider: config.NewStaticProvider(cfg), Adapter: tt.name, S3Logger: s3logger.NewS3Logger(cfg)}
 				if withIdP {
 					b.IdP = svc
 				}
-				got := tt.build(b).idp
+				proc := tt.build(b)
+				require.Same(t, b.S3Logger, proc.audit)
+				got := proc.idp
 				if withIdP {
 					require.Same(t, svc, got)
 				} else {

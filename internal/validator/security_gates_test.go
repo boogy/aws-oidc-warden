@@ -342,3 +342,48 @@ func TestECCoordinateWidth(t *testing.T) {
 		})
 	}
 }
+
+func TestDelegatedExtractorsAreDecidedByThePinnedConfig(t *testing.T) {
+	priv, pubPEM := newTestKeyPEM(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(pubPEM) }))
+	defer srv.Close()
+
+	leeway := 30 * time.Second
+	cfgFor := func(issuer string) *config.Config {
+		return &config.Config{
+			Issuers:       []config.IssuerConfig{{Issuer: issuer, Provider: "github", Audiences: []string{"sts.amazonaws.com"}}},
+			JWTLeeway:     &leeway,
+			JWTValidation: config.JWTValidation{ALBExpectedSigner: gateALBSigner},
+		}
+	}
+	const issuer = "https://token.actions.githubusercontent.com"
+	trusted, other := cfgFor(issuer), cfgFor("https://other.example")
+	now := time.Now()
+
+	for _, mode := range []struct {
+		name  string
+		build func(*config.Provider) ClaimsExtractorInterface
+		input ExtractionInput
+	}{
+		{"apigw", func(p *config.Provider) ClaimsExtractorInterface { return NewAPIGWExtractor(p) },
+			ExtractionInput{AuthorizerClaims: map[string]string{
+				"iss": issuer, "aud": "sts.amazonaws.com", "sub": "s", "repository": "org/repo",
+				"iat": fmt.Sprint(now.Unix()), "exp": fmt.Sprint(now.Add(10 * time.Minute).Unix()),
+			}}},
+		{"alb", func(p *config.Provider) ClaimsExtractorInterface {
+			return NewALBExtractor(p, WithALBKeyEndpoint(srv.URL+"/%s"), WithALBHTTPClient(srv.Client()))
+		}, ExtractionInput{ALBOIDCData: albGateToken(t, jwt.SigningMethodES256, priv, "kid-1"), AWSRegion: "us-east-1"}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			in := mode.input
+			in.Config = trusted
+			if _, err := mode.build(config.NewStaticProvider(other)).Extract(context.Background(), in); err != nil {
+				t.Errorf("pinned config trusts the issuer, got %v", err)
+			}
+			in.Config = other
+			if _, err := mode.build(config.NewStaticProvider(trusted)).Extract(context.Background(), in); err == nil {
+				t.Error("accepted an issuer the pinned config does not trust")
+			}
+		})
+	}
+}

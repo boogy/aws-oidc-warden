@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -112,19 +111,6 @@ func (c *driftConsumer) AssumeRole(_ context.Context, roleARN, _ string, _ *stri
 	}, nil
 }
 
-// gatedValidator parks Validate (the unpinned path) until the test has hot-reloaded the config.
-type gatedValidator struct {
-	*validator.TokenValidator
-	entered chan struct{}
-	proceed chan struct{}
-}
-
-func (g *gatedValidator) Validate(ctx context.Context, token string) (*types.Claims, error) {
-	g.entered <- struct{}{}
-	<-g.proceed
-	return g.TokenValidator.Validate(ctx, token)
-}
-
 // driftGenA is the pristine base: audience aud-v1, role mapping present.
 func driftGenA(issuer string) *config.Config {
 	return &config.Config{
@@ -163,47 +149,104 @@ func TestProcessRequestNeverAuthorizesAcrossGenerations(t *testing.T) {
 	require.NoError(t, err)
 	srv := driftOIDCServer(t, &types.JWKS{Keys: []types.JSONWebKey{driftJWK("k1", &key.PublicKey)}})
 
-	base := driftGenA(srv.URL)
-	require.NoError(t, base.Validate())
+	for _, tt := range []struct {
+		audience    string
+		extractions int
+	}{
+		{"aud-v1", 2},
+		{"aud-v2", 1},
+	} {
+		t.Run(tt.audience, func(t *testing.T) {
+			base := driftGenA(srv.URL)
+			require.NoError(t, base.Validate())
+			overlay := driftGenAJSON(srv.URL)
+			provider := config.NewProvider(base, time.Hour, "json", func(context.Context) ([]byte, error) {
+				return overlay, nil
+			})
+			require.NoError(t, provider.Refresh(t.Context()))
 
-	var overlay atomic.Pointer[[]byte]
-	genA := driftGenAJSON(srv.URL)
-	overlay.Store(&genA)
-	provider := config.NewProvider(base, time.Hour, "json", func(context.Context) ([]byte, error) {
-		return *overlay.Load(), nil
-	})
+			before := provider.Get()
+			ext := &duringExtract{
+				ClaimsExtractorInterface: validator.NewSelfExtractor(validator.NewTokenValidator(provider, cache.NewMemoryCache())),
+				hook: func() {
+					overlay = driftGenBJSON(srv.URL)
+					require.NoError(t, provider.Refresh(t.Context()))
+				},
+			}
+			consumer := &driftConsumer{}
+			proc := handler.NewRequestProcessor(provider, consumer, ext, nil, "test")
 
-	gv := &gatedValidator{
-		TokenValidator: validator.NewTokenValidator(provider, cache.NewMemoryCache()),
-		entered:        make(chan struct{}),
-		proceed:        make(chan struct{}),
+			token := driftSignToken(t, key, "k1", srv.URL, tt.audience)
+			_, err := proc.ProcessRequest(t.Context(), &handler.RequestData{Token: token, Role: driftAllowedRole},
+				validator.ExtractionInput{Token: token}, "req", noopLogger())
+			require.ErrorIs(t, err, handler.ErrTokenValidationFailed)
+			require.Empty(t, consumer.calls)
+
+			require.NotSame(t, before, provider.Get(), "the reload must land mid-request")
+			want := []*config.Config{before, provider.Get()}[:tt.extractions]
+			require.Len(t, ext.seen, len(want))
+			for i := range want {
+				require.Same(t, want[i], ext.seen[i])
+			}
+		})
 	}
-	consumer := &driftConsumer{}
-	proc := handler.NewRequestProcessor(provider, consumer, validator.NewSelfExtractor(gv), nil, "test")
+}
 
-	token := driftSignToken(t, key, "k1", srv.URL, "aud-v2")
-	done := make(chan error, 1)
-	go func() {
-		_, err := proc.ProcessRequest(context.Background(),
-			&handler.RequestData{Token: token, Role: driftAllowedRole},
-			validator.ExtractionInput{Token: token}, "req", noopLogger())
-		done <- err
-	}()
+type reloadOnAccountCheck struct {
+	driftConsumer
+	reload func()
+	cfg    *config.Config
+}
 
-	select {
-	case <-gv.entered:
-		genB := driftGenBJSON(srv.URL)
-		overlay.Store(&genB)
-		require.NoError(t, provider.Refresh(context.Background()))
-		close(gv.proceed)
-		err = <-done
-	case err = <-done:
+func (c *reloadOnAccountCheck) IsTargetAccountAllowed(_ context.Context, cfg *config.Config, _ string) (bool, error) {
+	c.cfg = cfg
+	c.reload()
+	return true, nil
+}
+
+func TestAuthorizationUsesTheConfigThatValidatedTheToken(t *testing.T) {
+	silenceDefaultLogger(t)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	srv := driftOIDCServer(t, &types.JWKS{Keys: []types.JSONWebKey{driftJWK("k1", &key.PublicKey)}})
+	granted, revoked := driftGenAJSON(srv.URL), driftGenBJSON(srv.URL)
+
+	for _, tt := range []struct {
+		name          string
+		first, second []byte
+		wantErr       error
+		wantCalls     []driftCall
+	}{
+		{"grant added mid-request", revoked, granted, handler.ErrRoleNotPermitted, nil},
+		{"grant retired mid-request", granted, revoked, nil, []driftCall{{role: driftAllowedRole}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			base := driftGenA(srv.URL)
+			base.RoleMappings = nil
+			require.NoError(t, base.Validate())
+			overlay := tt.first
+			provider := config.NewProvider(base, time.Hour, "json", func(context.Context) ([]byte, error) {
+				return overlay, nil
+			})
+			require.NoError(t, provider.Refresh(t.Context()))
+
+			before := provider.Get()
+			consumer := &reloadOnAccountCheck{reload: func() {
+				overlay = tt.second
+				require.NoError(t, provider.Refresh(t.Context()))
+			}}
+			ext := validator.NewSelfExtractor(validator.NewTokenValidator(provider, cache.NewMemoryCache()))
+			proc := handler.NewRequestProcessor(provider, consumer, ext, nil, "test")
+
+			token := driftSignToken(t, key, "k1", srv.URL, before.Issuers[0].Audiences[0])
+			_, err := proc.ProcessRequest(t.Context(), &handler.RequestData{Token: token, Role: driftAllowedRole},
+				validator.ExtractionInput{Token: token}, "req", noopLogger())
+			require.ErrorIs(t, err, tt.wantErr)
+			require.Equal(t, tt.wantCalls, consumer.calls)
+			require.NotSame(t, before, provider.Get(), "the reload must land mid-request")
+			require.Same(t, before, consumer.cfg)
+		})
 	}
-
-	require.Error(t, err, "aud-v2 token requesting the gen-A-only role must be denied")
-	consumer.mu.Lock()
-	defer consumer.mu.Unlock()
-	require.Empty(t, consumer.calls, "cross-generation drift authorized %q", driftAllowedRole)
 }
 
 func noopLogger() *slog.Logger {

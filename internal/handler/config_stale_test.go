@@ -349,7 +349,7 @@ func TestInvalidRoleDeniedBeforeRefreshOrExtract(t *testing.T) {
 type duringExtract struct {
 	validator.ClaimsExtractorInterface
 	hook func()
-	last *config.Config
+	seen []*config.Config
 }
 
 func (d *duringExtract) Extract(ctx context.Context, in validator.ExtractionInput) (*types.Claims, error) {
@@ -357,7 +357,7 @@ func (d *duringExtract) Extract(ctx context.Context, in validator.ExtractionInpu
 		d.hook = nil
 		hook()
 	}
-	d.last = in.Config
+	d.seen = append(d.seen, in.Config)
 	return d.ClaimsExtractorInterface.Extract(ctx, in)
 }
 
@@ -393,7 +393,7 @@ func TestConfigReplacedDuringExtractIsNotUsed(t *testing.T) {
 	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
 	assert.Zero(t, cons.wiCalls)
 	assert.Equal(t, "deny", sink.last(t)["decision"])
-	assert.Same(t, p.Get(), ext.last, "claims are re-extracted under the current config")
+	assert.Same(t, p.Get(), ext.seen[len(ext.seen)-1], "claims are re-extracted under the current config")
 }
 
 func TestConfigTurningStaleDuringExtractDenies(t *testing.T) {
