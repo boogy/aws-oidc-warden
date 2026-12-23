@@ -255,15 +255,23 @@ func (r *RequestProcessor) recordDecision(ctx context.Context, log *slog.Logger,
 		defer cancel()
 		if werr := r.audit.WriteRecord(wctx, data); werr != nil {
 			logevent.Error(ctx, log, logevent.AuditWriteFailure, "failed to write audit record", slog.String("error", werr.Error()))
+			// Never an allow: its credentials are withheld.
+			if rec.Decision == "deny" {
+				r.bufferRecord(ctx, log, data)
+			}
 			return fmt.Errorf("%w: %w", ErrAuditWriteFailed, werr)
 		}
 		return nil
 	}
 
-	if werr := r.audit.BufferRecord(data); werr != nil {
-		logevent.Error(ctx, log, logevent.AuditBufferFailure, "failed to buffer audit record", slog.String("error", werr.Error()))
-	}
+	r.bufferRecord(ctx, log, data)
 	return nil
+}
+
+func (r *RequestProcessor) bufferRecord(ctx context.Context, log *slog.Logger, data []byte) {
+	if err := r.audit.BufferRecord(data); err != nil {
+		logevent.Error(ctx, log, logevent.AuditBufferFailure, "failed to buffer audit record", slog.String("error", err.Error()))
+	}
 }
 
 // finalizeDeny records a deny and returns origErr, joined with ErrAuditWriteFailed if the write failed.
