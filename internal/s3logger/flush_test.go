@@ -271,3 +271,20 @@ func TestGenerateS3Key_UsesUTC(t *testing.T) {
 		assert.Equal(t, tc.want, l.generateS3Key(), "prefix %q", tc.prefix)
 	}
 }
+
+func TestBatchTimerFlushesAgedRecords(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewS3Logger(&gtvcfg.Config{})
+		l.SetConfigSource(func() *gtvcfg.Config { return &gtvcfg.Config{LogToS3: true, LogBucket: "b"} })
+		l.SetS3ConfigOption(WithBatchSize(10))
+		l.SetS3ConfigOption(WithMaxBatchAge(time.Second))
+		f := &slowS3{}
+		l.clientFactory = func(context.Context) (s3ClientInterface, error) { return f, nil }
+
+		require.NoError(t, l.BufferRecord([]byte("r0\n")))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.Len(t, f.bodies, 1)
+		require.NoError(t, l.Close())
+	})
+}

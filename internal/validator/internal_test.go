@@ -777,7 +777,7 @@ func TestIsBlockedAddr_ReservedRanges(t *testing.T) {
 		{"2001:0:4136:e378::1", true}, {"2001:1::1", false},
 		{"2001:db8::1", true}, {"2001:db8:ffff::1", true}, {"2001:db9::1", false},
 		{"fc00::1", true}, {"fd12:3456::1", true}, {"fe00::1", false},
-		{"fec0::1", true}, {"feff::1", true}, {"::ffff:0:a9fe:a9fe", true}, {"::ffff:0:808:808", true},
+		{"fec0::1", true}, {"fec0::1%eth0", true}, {"feff::1", true}, {"::ffff:0:a9fe:a9fe", true}, {"::ffff:0:808:808", true},
 		{"fe80::1", true}, {"ff02::1", true}, {"::", true},
 		{"2606:4700::1111", false},
 		// v4-mapped and v4-compatible carriers of reserved IPv4
@@ -849,10 +849,47 @@ func TestSecureHTTPClient_NeverUsesEnvironmentProxy(t *testing.T) {
 }
 
 func TestSecureHTTPClient_RequiresTLS12(t *testing.T) {
-	tr, ok := newSecureHTTPClient(false, time.Second).Transport.(*http.Transport)
+	client := newSecureHTTPClient(false, time.Second)
+	assert.Equal(t, time.Second, client.Timeout)
+	tr, ok := client.Transport.(*http.Transport)
 	require.True(t, ok)
 	require.NotNil(t, tr.TLSClientConfig)
 	assert.GreaterOrEqual(t, tr.TLSClientConfig.MinVersion, uint16(tls.VersionTLS12))
+}
+
+func TestSecureHTTPClient_VerifiesCertificates(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+
+	resp, err := newSecureHTTPClient(true, 2*time.Second).Get(srv.URL)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	var certErr *tls.CertificateVerificationError
+	require.ErrorAs(t, err, &certErr)
+}
+
+func TestOutboundClientsRefuseLoopbackByDefault(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	provider := config.NewStaticProvider(&config.Config{})
+
+	tests := []struct {
+		name   string
+		client *http.Client
+	}{
+		{"token validator", NewTokenValidator(provider, nil).httpc},
+		{"ALB extractor", NewALBExtractor(provider).httpClient},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp, err := tt.client.Get(srv.URL)
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			require.ErrorContains(t, err, "blocked")
+		})
+	}
 }
 
 // Hostname targets are vetted after resolution, not by name.
