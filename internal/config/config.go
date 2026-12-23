@@ -1072,6 +1072,12 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("issuers[%d] (%s): audiences[%d] must not be empty", i, iss.Issuer, j)
 			}
 		}
+		if slices.Contains(iss.RequiredClaims, "") {
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				"required_claims has an empty name, so every token from this issuer is denied; remove it",
+				slog.String("warning", "required_claim_empty"),
+				slog.String("issuer", iss.Issuer))
+		}
 
 		switch iss.Provider {
 		case "":
@@ -1099,6 +1105,7 @@ func (c *Config) Validate() error {
 		if err := checkSessionTagSet(iss.SessionTags); err != nil {
 			return fmt.Errorf("issuers[%d] (%s): session_tags: %w", i, iss.Issuer, err)
 		}
+		warnEmptySessionTagClaims(iss.SessionTags, fmt.Sprintf("issuers[%d] (%s)", i, iss.Issuer))
 
 		if iss.TagPrefix != "" && !tagPrefixPattern.MatchString(iss.TagPrefix) {
 			return fmt.Errorf("issuers[%d] (%s): tag_prefix %q is not a valid IAM tag key prefix (charset [A-Za-z0-9_.:/=+@-], max 64 chars); the trailing separator is part of the value, e.g. \"gh/\"", i, iss.Issuer, iss.TagPrefix)
@@ -1390,6 +1397,7 @@ func (c *Config) Validate() error {
 		if err != nil {
 			return err
 		}
+		warnEmptyPieceTags(pieces, source, i)
 		for _, subject := range m.Subject {
 			for _, piece := range pieces {
 				if err := appendOne(piece, subject, source, i); err != nil {
@@ -1431,6 +1439,7 @@ func (c *Config) Validate() error {
 		if err != nil {
 			return err
 		}
+		warnEmptyPieceTags(pieces, "role_groups", gi)
 		source := fmt.Sprintf("role_groups[%d].subjects", gi)
 		for si, subject := range group.Subjects {
 			for _, piece := range pieces {
@@ -1897,6 +1906,29 @@ func validateSessionTagKeys(tags map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// warnEmptySessionTagClaims warns per tag that names no claim and so is never attached.
+func warnEmptySessionTagClaims(tags map[string]string, source string) {
+	for _, key := range utils.SortedKeys(tags) {
+		if tags[key] == "" {
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				"session tag names no claim, so sessions never carry it; set the claim or remove the tag",
+				slog.String("warning", "session_tag_without_claim"),
+				slog.String("key", "session_tags."+key),
+				slog.String("source", source))
+		}
+	}
+}
+
+func warnEmptyPieceTags(pieces []RoleMapping, source string, i int) {
+	for _, m := range pieces {
+		label := fmt.Sprintf("%s[%d]", source, i)
+		if m.roleLabel != "" {
+			label += " role " + m.roleLabel
+		}
+		warnEmptySessionTagClaims(m.SessionTags, label)
+	}
 }
 
 // checkSessionTagSet rejects case-insensitive key collisions and unions over maxSessionTags.
