@@ -78,6 +78,7 @@ func NewAwsServiceWrapper() *AwsServiceWrapper {
 	initOnce.Do(func() {
 		cfg, err := config.LoadDefaultConfig(context.Background(),
 			config.WithRetryMaxAttempts(3),
+			config.WithHTTPClient(newHTTPClient()),
 		)
 		if err != nil {
 			logevent.Error(context.Background(), nil, logevent.AppInitFailure, "failed to load AWS config",
