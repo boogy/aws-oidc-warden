@@ -1684,3 +1684,122 @@ func TestProviderRefreshLogsIdPEnabledFlip(t *testing.T) {
 		})
 	}
 }
+
+func TestProvider_ManySlowFragmentsRefreshWithinRequestDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		base := baseConfig(t)
+		for i := range 40 {
+			base.ConfigFragments = append(base.ConfigFragments, fmt.Sprintf("s3://bucket/frag-%d.yaml", i))
+		}
+		require.NoError(t, base.Validate())
+
+		var inFlight, peak atomic.Int32
+		fetch := func(ctx context.Context, _, prevETag, _ string) ([]byte, string, error) {
+			n := inFlight.Add(1)
+			defer inFlight.Add(-1)
+			for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
+			}
+			select {
+			case <-time.After(260 * time.Millisecond):
+			case <-ctx.Done():
+				return nil, "", ctx.Err()
+			}
+			if prevETag != "" {
+				return nil, prevETag, nil
+			}
+			return []byte(`role_mappings: []`), "sha256:x", nil
+		}
+		p := NewProvider(base, time.Minute, "yaml", nil, WithFragmentFetcher(fetch))
+
+		for _, pass := range []string{"first load", "unchanged"} {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			require.NoError(t, p.Refresh(ctx), pass)
+			cancel()
+		}
+		assert.LessOrEqual(t, peak.Load(), int32(fragmentFetchLimit))
+	})
+}
+
+func TestProvider_FragmentFetchErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		failing map[int]time.Duration // fragment index -> delay before it fails
+		wantErr string
+	}{
+		{"first in list order wins", map[int]time.Duration{3: 2 * time.Second, 5: time.Second}, "boom s3://bucket/frag-3.yaml"},
+		{"late failure", map[int]time.Duration{59: time.Second}, "boom s3://bucket/frag-59.yaml"},
+	}
+	for _, tt := range tests {
+		for _, reload := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/reload=%t", tt.name, reload), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					base := baseConfig(t)
+					index := map[string]int{}
+					for i := range 60 {
+						uri := fmt.Sprintf("s3://bucket/frag-%d.yaml", i)
+						index[uri] = i
+						base.ConfigFragments = append(base.ConfigFragments, uri)
+					}
+					require.NoError(t, base.Validate())
+
+					var fail atomic.Bool
+					var calls atomic.Int32
+					fetch := func(_ context.Context, uri, _, _ string) ([]byte, string, error) {
+						calls.Add(1)
+						d, bad := tt.failing[index[uri]]
+						if !bad || !fail.Load() {
+							time.Sleep(3 * time.Second)
+							return []byte(`role_mappings: []`), "sha256:x", nil
+						}
+						time.Sleep(d)
+						return nil, "", fmt.Errorf("boom %s", uri)
+					}
+					p := NewProvider(base, time.Minute, "yaml", nil, WithFragmentFetcher(fetch))
+					if reload {
+						require.NoError(t, p.Refresh(t.Context()))
+					}
+					last := p.Get()
+					fail.Store(true)
+					calls.Store(0)
+
+					require.ErrorContains(t, p.Refresh(t.Context()), tt.wantErr)
+					assert.Same(t, last, p.Get())
+					if len(tt.failing) > 1 {
+						assert.LessOrEqual(t, calls.Load(), int32(fragmentFetchLimit), "a failure must stop further fetches")
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestProvider_FragmentFailureDoesNotWaitForHungFetch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		base := baseConfig(t)
+		base.ConfigFragments = []string{"s3://bucket/slow.yaml", "s3://bucket/bad.yaml", "s3://bucket/hung.yaml"}
+		require.NoError(t, base.Validate())
+		fetch := func(ctx context.Context, uri, _, _ string) ([]byte, string, error) {
+			switch uri {
+			case "s3://bucket/slow.yaml":
+				select {
+				case <-time.After(time.Second):
+					return []byte(`role_mappings: []`), "sha256:x", nil
+				case <-ctx.Done():
+					return nil, "", ctx.Err()
+				}
+			case "s3://bucket/bad.yaml":
+				return nil, "", errors.New("boom")
+			}
+			<-ctx.Done()
+			return nil, "", ctx.Err()
+		}
+		p := NewProvider(base, time.Minute, "yaml", nil, WithFragmentFetcher(fetch))
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		require.ErrorContains(t, p.Refresh(ctx), "boom")
+		assert.Equal(t, time.Second, time.Since(start))
+		assert.Equal(t, int32(1), p.failures.Load(), "the failure must count toward backoff")
+	})
+}

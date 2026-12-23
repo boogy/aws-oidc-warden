@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/boogy/aws-oidc-warden/internal/aws"
@@ -160,7 +161,8 @@ type localSources struct {
 	files                    overrides
 	dir                      string // read s3://BUCKET/KEY from dir/KEY when set
 	limit                    int
-	used                     map[string]bool
+	mu                       sync.Mutex
+	used                     map[string]bool // guarded by mu while the provider fetches
 }
 
 func (l *localSources) read(bucket, key string) (data []byte, ok bool, err error) {
@@ -182,7 +184,9 @@ func (l *localSources) read(bucket, key string) (data []byte, ok bool, err error
 		}
 		return nil, false, nil
 	}
+	l.mu.Lock()
 	l.used[uri] = true
+	l.mu.Unlock()
 	data, err = readCapped(path, l.limit)
 	if err != nil {
 		return nil, true, fmt.Errorf("override %s: %w", uri, err)
