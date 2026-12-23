@@ -202,10 +202,14 @@ func TestWarmJWKSCache_NilValidatorIsSafe(t *testing.T) {
 	})
 }
 
-type countingS3 struct{ puts atomic.Int32 }
+type countingS3 struct {
+	puts   atomic.Int32
+	bucket string
+}
 
-func (c *countingS3) PutObject(_ context.Context, _ *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+func (c *countingS3) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
 	c.puts.Add(1)
+	c.bucket = *in.Bucket
 	return &s3.PutObjectOutput{}, nil
 }
 
@@ -245,14 +249,14 @@ func bootstrapBaseConfig(t *testing.T, idpCfg *config.IdPConfig) *config.Config 
 
 func TestBootstrapIdPAbsent(t *testing.T) {
 	provider := config.NewStaticProvider(bootstrapBaseConfig(t, nil))
-	svc := NewIdPService(provider, func() idp.KMSAPI { t.Fatal("kms must not be used"); return nil }, nil)
+	svc := NewIdPService(provider, func(time.Duration) idp.KMSAPI { t.Fatal("kms must not be used"); return nil }, nil)
 	require.Nil(t, svc)
 }
 
 func TestBootstrapIdPDisabledNoKeyLoad(t *testing.T) {
 	provider := config.NewStaticProvider(bootstrapBaseConfig(t, bootstrapIdPConfig("https://idp.example.com", false)))
 	calls := 0
-	svc := NewIdPService(provider, func() idp.KMSAPI { calls++; return nil }, nil)
+	svc := NewIdPService(provider, func(time.Duration) idp.KMSAPI { calls++; return nil }, nil)
 	require.NotNil(t, svc)
 	require.Equal(t, 0, calls)
 }
@@ -289,7 +293,7 @@ func TestBootstrapIdPUsesOverlay(t *testing.T) {
 
 	var buf bytes.Buffer
 	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(&buf, nil)))
-	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, true)
+	b, err := newBootstrap("test", logger, base, consumer, func(time.Duration) idp.KMSAPI { return nil }, true)
 	require.NoError(t, err)
 	require.NotNil(t, b.IdP)
 	require.Equal(t, "https://b.example.com", b.IdP.Config().Issuer)
@@ -316,7 +320,7 @@ func TestBootstrapCapsUnpinnedConfigOverlay(t *testing.T) {
 	consumer := &overlayConsumer{overlay: []byte("idp:\n  issuer: https://b.example.com\n")}
 
 	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
-	_, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, false)
+	_, err := newBootstrap("test", logger, base, consumer, func(time.Duration) idp.KMSAPI { return nil }, false)
 	require.ErrorContains(t, err, "s3://bucket/config.yaml")
 }
 
@@ -328,7 +332,7 @@ func TestBootstrapFreezesJWTMode(t *testing.T) {
 	consumer := &overlayConsumer{overlay: []byte("{}")}
 
 	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
-	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, true)
+	b, err := newBootstrap("test", logger, base, consumer, func(time.Duration) idp.KMSAPI { return nil }, true)
 	require.NoError(t, err)
 
 	consumer.overlay = []byte("jwt_validation:\n  mode: self\n")
@@ -356,7 +360,7 @@ func TestBootstrapRejectsReplayProtectionWithoutColdStartDynamoDB(t *testing.T) 
 			consumer := &overlayConsumer{overlay: []byte(tt.overlay)}
 
 			logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
-			b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, false)
+			b, err := newBootstrap("test", logger, base, consumer, func(time.Duration) idp.KMSAPI { return nil }, false)
 			if tt.wantErr {
 				require.ErrorContains(t, err, "jti_replay_protection")
 				return
@@ -375,12 +379,33 @@ func TestReloadRejectsReplayProtectionWithoutReplayStore(t *testing.T) {
 	consumer := &overlayConsumer{overlay: []byte("{}")}
 
 	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
-	b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, false)
+	b, err := newBootstrap("test", logger, base, consumer, func(time.Duration) idp.KMSAPI { return nil }, false)
 	require.NoError(t, err)
 
 	consumer.overlay = []byte("cache:\n  type: dynamodb\n  dynamodb_table: jwks\n  ttl: 1h\njti_replay_protection: true\n")
 	require.ErrorContains(t, b.Provider.Refresh(context.Background()), "jti_replay_protection")
 	require.False(t, b.Provider.Get().JTIReplayProtection)
+}
+
+func TestReloadMovesAuditRecordsToTheNewLogBucket(t *testing.T) {
+	base := bootstrapBaseConfig(t, nil)
+	base.JWTValidation.Mode = "apigw"
+	base.Cache = &config.Cache{Type: "memory", TTL: time.Hour}
+	base.S3ConfigBucket, base.S3ConfigPath = "bucket", "config.yaml"
+	consumer := &overlayConsumer{overlay: []byte("{}")}
+
+	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
+	b, err := newBootstrap("test", logger, base, consumer, nil, false)
+	require.NoError(t, err)
+	spy := &countingS3{}
+	b.S3Logger.SetS3Client(spy)
+
+	for _, bucket := range []string{"audit-one", "audit-two"} {
+		consumer.overlay = []byte("log_to_s3: true\nlog_bucket: " + bucket + "\n")
+		require.NoError(t, b.Provider.Refresh(context.Background()))
+		require.NoError(t, b.S3Logger.WriteRecord(context.Background(), []byte(`{"decision":"allow"}`)))
+		require.Equal(t, bucket, spy.bucket)
+	}
 }
 
 func TestBootstrapWarmCallerIdentityNeverFailsBootstrap(t *testing.T) {
@@ -402,7 +427,7 @@ func TestBootstrapWarmCallerIdentityNeverFailsBootstrap(t *testing.T) {
 
 			var buf bytes.Buffer
 			logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(&buf, nil)))
-			b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, true)
+			b, err := newBootstrap("test", logger, base, consumer, func(time.Duration) idp.KMSAPI { return nil }, true)
 			require.NoError(t, err)
 			require.NotNil(t, b)
 			assert.Equal(t, 1, consumer.warmCalls)
@@ -449,14 +474,14 @@ func TestBootstrapWarmUpsRunConcurrently(t *testing.T) {
 		warmJWKS = func(string, jwksWarmer) bool { return warmJWKSCache("self", &fakeWarmer{block: time.Minute}) }
 
 		start := time.Now()
-		b, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return stalledKMS{} }, true)
+		b, err := newBootstrap("test", logger, base, consumer, func(time.Duration) idp.KMSAPI { return stalledKMS{} }, true)
 		require.NoError(t, err)
 		require.NotNil(t, b.IdP)
 		assert.LessOrEqual(t, time.Since(start), max(callerWarmTimeout, jwksWarmPrefetchTimeout))
 	})
 }
 
-func TestBootstrapAdaptersAttachIdP(t *testing.T) {
+func TestBootstrapAdaptersAttachIdPAndAuditSink(t *testing.T) {
 	svc := idp.NewService(*bootstrapIdPConfig("https://idp.example.com", false), nil)
 	tests := []struct {
 		name  string
@@ -472,11 +497,13 @@ func TestBootstrapAdaptersAttachIdP(t *testing.T) {
 		for _, withIdP := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/idp=%t", tt.name, withIdP), func(t *testing.T) {
 				cfg := &config.Config{JWTValidation: config.JWTValidation{Mode: tt.mode}}
-				b := &Bootstrap{Provider: config.NewStaticProvider(cfg), Adapter: tt.name}
+				b := &Bootstrap{Provider: config.NewStaticProvider(cfg), Adapter: tt.name, S3Logger: s3logger.NewS3Logger(cfg)}
 				if withIdP {
 					b.IdP = svc
 				}
-				got := tt.build(b).idp
+				proc := tt.build(b)
+				require.Same(t, b.S3Logger, proc.audit)
+				got := proc.idp
 				if withIdP {
 					require.Same(t, svc, got)
 				} else {
@@ -518,7 +545,7 @@ func TestNewIdPServiceWithoutIdPWarnsWhenReloadAddsBlock(t *testing.T) {
 	overlay := []byte("log_level: info\n")
 	p := config.NewProvider(bootstrapBaseConfig(t, nil), time.Minute, "yaml", func(context.Context) ([]byte, error) { return overlay, nil })
 	require.NoError(t, p.Refresh(context.Background()))
-	require.Nil(t, NewIdPService(p, func() idp.KMSAPI { return nil }, slog.Default()))
+	require.Nil(t, NewIdPService(p, func(time.Duration) idp.KMSAPI { return nil }, slog.Default()))
 
 	overlay = fmt.Appendf(nil, "idp:\n  issuer: https://b.example.com\n  audience: sts.amazonaws.com\n  signing_keys:\n    - kms_key_id: %q\n      algorithm: RS256\n      status: active\n", bootstrapKMSARN)
 	require.NoError(t, p.Refresh(context.Background()))

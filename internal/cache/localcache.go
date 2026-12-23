@@ -147,10 +147,8 @@ func (c *localCache) evictLRU(ctx context.Context) {
 }
 
 // loadAWSConfig loads the default AWS config; backend labels errors.
-func loadAWSConfig(ctx context.Context, backend string) (aws.Config, error) {
-	cfg, err := config.LoadDefaultConfig(ctx,
-		config.WithRetryMaxAttempts(Defaults.MaxRetries),
-	)
+func loadAWSConfig(ctx context.Context, backend string, opts ...func(*config.LoadOptions) error) (aws.Config, error) {
+	cfg, err := config.LoadDefaultConfig(ctx, append(opts, config.WithRetryMaxAttempts(Defaults.MaxRetries))...)
 	if err != nil {
 		logevent.Error(ctx, nil, logevent.AppInitFailure, "failed to load AWS config",
 			slog.String("component", "aws_config"), backendAttr(backend), slog.String("error", err.Error()))

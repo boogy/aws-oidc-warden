@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 )
 
@@ -27,4 +28,12 @@ func NewHTTPClient() *awshttp.BuildableClient {
 			// Not WithReadTimeout: it also counts a pooled connection's idle time and resends healthy requests.
 			tr.ResponseHeaderTimeout = awsResponseHeaderTimeout
 		})
+}
+
+// WithHeaderTimeout returns cfg with its own wait for response headers; cfg must be loaded with NewHTTPClient.
+func WithHeaderTimeout(cfg aws.Config, wait time.Duration) aws.Config {
+	// Derived, not new: the SDK added the AWS_CA_BUNDLE roots to this client.
+	cfg.HTTPClient = cfg.HTTPClient.(*awshttp.BuildableClient).
+		WithTransportOptions(func(tr *http.Transport) { tr.ResponseHeaderTimeout = wait })
+	return cfg
 }
