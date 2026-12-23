@@ -101,7 +101,7 @@ func NewAwsServiceWrapper() *AwsServiceWrapper {
 // KMS returns a KMS client that can retry a hung connection within signTimeout, when that is over 1s.
 func (s *AwsServiceWrapper) KMS(signTimeout time.Duration) *kms.Client {
 	wait := min(max(signTimeout/2, time.Second), awsResponseHeaderTimeout)
-	return kms.NewFromConfig(s.cfg, func(o *kms.Options) { o.HTTPClient = NewHTTPClientWithHeaderTimeout(wait) })
+	return kms.NewFromConfig(WithHeaderTimeout(s.cfg, wait))
 }
 
 func (s *AwsServiceWrapper) GetS3Object(ctx context.Context, bucket, key string, maxBytes int) (io.ReadCloser, error) {

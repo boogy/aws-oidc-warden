@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	gtvaws "github.com/boogy/aws-oidc-warden/internal/aws"
@@ -64,15 +65,13 @@ func NewDynamoDBCache(tableName string, opts ...DynamoDBCacheOption) (Cache, err
 		opt(options)
 	}
 
-	cfg, err := loadAWSConfig(context.Background(), backendDynamoDB)
+	cfg, err := loadAWSConfig(context.Background(), backendDynamoDB, config.WithHTTPClient(gtvaws.NewHTTPClient()))
 	if err != nil {
 		return nil, err
 	}
 
 	return &dynamoDBCache{
-		client: dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
-			o.HTTPClient = gtvaws.NewHTTPClientWithHeaderTimeout(Defaults.Timeout / 2) // Leaves room for a retry.
-		}),
+		client:    dynamodb.NewFromConfig(gtvaws.WithHeaderTimeout(cfg, Defaults.Timeout/2)), // Leaves room for a retry.
 		tableName: tableName,
 		local:     newLocalCache(options.maxLocalSize, options.defaultTTL, backendLocal),
 	}, nil

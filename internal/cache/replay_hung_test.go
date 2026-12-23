@@ -2,9 +2,12 @@ package cache
 
 import (
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -47,4 +50,27 @@ func TestReplayGuard_RetriesHungWriteThatLanded(t *testing.T) {
 	require.NoError(t, guard.Consume(t.Context(), "https://iss", "jti", expires))
 	require.EqualValues(t, 2, sends.Load())
 	require.ErrorIs(t, guard.Consume(t.Context(), "https://iss", "jti", expires), ErrTokenReplayed)
+}
+
+func TestReplayGuard_TrustsCABundle(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	bundle := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600))
+	t.Setenv("AWS_CA_BUNDLE", bundle)
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("AWS_ACCESS_KEY_ID", "a")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "b")
+	t.Setenv("AWS_ENDPOINT_URL_DYNAMODB", srv.URL)
+
+	c, err := NewDynamoDBCache("t")
+	require.NoError(t, err)
+	err = NewReplayGuard(c).Consume(t.Context(), "https://iss", "jti", time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, calls.Load())
 }
