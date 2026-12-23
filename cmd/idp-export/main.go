@@ -15,6 +15,7 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/handler"
 	"github.com/boogy/aws-oidc-warden/internal/idp"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
 func main() {
@@ -31,6 +32,9 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := utils.RejectArgs(flag.Args()); err != nil {
+		fail("flags", err)
+	}
 	if *outDir == "" {
 		fail("flags", errors.New("-out is required"))
 	}

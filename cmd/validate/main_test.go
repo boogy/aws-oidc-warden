@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -575,6 +578,36 @@ func TestRunMappingsFlag(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestMainRejectsIgnoredFlags(t *testing.T) {
+	if args := os.Getenv("TEST_MAIN_ARGS"); args != "" {
+		os.Args = append([]string{"validate"}, strings.Split(args, "\n")...)
+		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+		main()
+		return
+	}
+	base, _, _ := strings.Cut(baseYAML, "s3_config_bucket_owner")
+	cfg := writeFile(t, t.TempDir(), "config.yaml", base+goodFragment+"unknown_key: 1\n")
+	for _, tc := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"flag after a positional argument", "unexpected argument", []string{"-offline", "true", "-strict"}},
+		{"empty -mappings", "-mappings is empty", []string{"-mappings", ""}},
+		{"empty -sources", "-sources is empty", []string{"-sources", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"-config", cfg}, tc.args...)
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMainRejectsIgnoredFlags$")
+			cmd.Env = append(os.Environ(), "TEST_MAIN_ARGS="+strings.Join(args, "\n"))
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), tc.want) {
+				t.Fatalf("err = %v, want exit 1 with %q; output:\n%s", err, tc.want, out)
+			}
 		})
 	}
 }

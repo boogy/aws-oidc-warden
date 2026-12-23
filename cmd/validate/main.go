@@ -66,6 +66,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := utils.RejectArgs(flag.Args()); err != nil {
+		fail("flags", err)
+	}
+	flag.Visit(func(f *flag.Flag) {
+		if f.Value.String() == "" {
+			fail("flags", fmt.Errorf("-%s is empty", f.Name))
+		}
+	})
 	if *configPath == "" {
 		fail("flags", errors.New("-config is required"))
 	}

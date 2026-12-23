@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +55,15 @@ func TestParseCliFlagsMappings(t *testing.T) {
 	}
 	if got := os.Getenv("AOW_MAPPINGS_FILE"); got != "s3://b/k" {
 		t.Errorf("AOW_MAPPINGS_FILE = %q, want %q", got, "s3://b/k")
+	}
+}
+
+func TestParseCliFlagsRejectsPositionalArgument(t *testing.T) {
+	oldFlags, oldArgs := flag.CommandLine, os.Args
+	t.Cleanup(func() { flag.CommandLine, os.Args = oldFlags, oldArgs })
+	flag.CommandLine = flag.NewFlagSet("x", flag.ContinueOnError)
+	os.Args = []string{"x", "-port", "0", "stray", "-config", "config.yaml"}
+	if _, err := parseCliFlags(); err == nil || !strings.Contains(err.Error(), "stray") {
+		t.Fatalf("err = %v, want the positional argument rejected", err)
 	}
 }
