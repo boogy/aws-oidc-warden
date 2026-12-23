@@ -19,6 +19,10 @@ func newHTTPClient() *awshttp.BuildableClient {
 	return awshttp.NewBuildableClient().
 		WithDialerOptions(func(d *net.Dialer) { d.Timeout = awsConnectTimeout }).
 		WithTransportOptions(func(tr *http.Transport) {
+			// A timed-out HTTP/2 connection stays pooled, so the retry would reuse the dead one.
+			tr.Protocols = new(http.Protocols)
+			tr.Protocols.SetHTTP1(true)
+			tr.TLSClientConfig.NextProtos = []string{"http/1.1"} // The SDK's transport already offers h2.
 			tr.TLSHandshakeTimeout = awsConnectTimeout
 			// Not WithReadTimeout: it also counts a pooled connection's idle time and resends healthy requests.
 			tr.ResponseHeaderTimeout = awsResponseHeaderTimeout

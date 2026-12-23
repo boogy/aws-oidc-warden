@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -17,6 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const callerIdentityXML = `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>111122223333</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`
 
 type pipeListener struct {
 	conns chan net.Conn
@@ -35,7 +38,6 @@ func (l *pipeListener) Close() error   { close(l.done); return nil }
 func (l *pipeListener) Addr() net.Addr { return &net.UnixAddr{Name: "pipe"} }
 
 func TestHTTPClient_SlowResponses(t *testing.T) {
-	const body = `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>111122223333</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`
 	for _, tc := range []struct {
 		name      string
 		delays    []time.Duration // per attempt after the warm-up call
@@ -58,7 +60,7 @@ func TestHTTPClient_SlowResponses(t *testing.T) {
 						}
 					}
 					w.Header().Set("Content-Type", "text/xml")
-					_, _ = io.WriteString(w, body)
+					_, _ = io.WriteString(w, callerIdentityXML)
 				})}
 				go func() { _ = srv.Serve(ln) }()
 
@@ -89,6 +91,28 @@ func TestHTTPClient_SlowResponses(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestHTTPClient_StaysOnHTTP1(t *testing.T) {
+	var proto atomic.Value
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proto.Store(r.Proto)
+		w.Header().Set("Content-Type", "text/xml")
+		_, _ = io.WriteString(w, callerIdentityXML)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	client := sts.NewFromConfig(awsv2.Config{
+		Region: "us-east-1", RetryMaxAttempts: 1,
+		Credentials: credentials.NewStaticCredentialsProvider("a", "b", ""),
+		HTTPClient: newHTTPClient().WithTransportOptions(func(tr *http.Transport) {
+			tr.TLSClientConfig.RootCAs = srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+		}),
+	}, func(o *sts.Options) { o.BaseEndpoint = &srv.URL })
+	_, err := client.GetCallerIdentity(t.Context(), &sts.GetCallerIdentityInput{})
+	require.NoError(t, err)
+	assert.Equal(t, "HTTP/1.1", proto.Load())
 }
 
 func TestNewAwsServiceWrapper_BoundsConnections(t *testing.T) {
