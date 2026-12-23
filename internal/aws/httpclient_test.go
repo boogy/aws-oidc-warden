@@ -64,7 +64,7 @@ func TestHTTPClient_SlowResponses(t *testing.T) {
 				})}
 				go func() { _ = srv.Serve(ln) }()
 
-				tr := newHTTPClient().WithTransportOptions(func(t *http.Transport) {
+				tr := NewHTTPClient().WithTransportOptions(func(t *http.Transport) {
 					t.Proxy = nil
 					t.DialContext = func(context.Context, string, string) (net.Conn, error) {
 						client, server := net.Pipe()
@@ -106,7 +106,7 @@ func TestHTTPClient_StaysOnHTTP1(t *testing.T) {
 	client := sts.NewFromConfig(awsv2.Config{
 		Region: "us-east-1", RetryMaxAttempts: 1,
 		Credentials: credentials.NewStaticCredentialsProvider("a", "b", ""),
-		HTTPClient: newHTTPClient().WithTransportOptions(func(tr *http.Transport) {
+		HTTPClient: NewHTTPClient().WithTransportOptions(func(tr *http.Transport) {
 			tr.TLSClientConfig.RootCAs = srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 		}),
 	}, func(o *sts.Options) { o.BaseEndpoint = &srv.URL })

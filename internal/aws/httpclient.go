@@ -14,8 +14,8 @@ const (
 	awsResponseHeaderTimeout = 4 * time.Second
 )
 
-// newHTTPClient returns the SDK HTTP client with bounded connection setup and wait for response headers.
-func newHTTPClient() *awshttp.BuildableClient {
+// NewHTTPClient returns the SDK HTTP client with bounded connection setup and wait for response headers.
+func NewHTTPClient() *awshttp.BuildableClient {
 	return awshttp.NewBuildableClient().
 		WithDialerOptions(func(d *net.Dialer) { d.Timeout = awsConnectTimeout }).
 		WithTransportOptions(func(tr *http.Transport) {
