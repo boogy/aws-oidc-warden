@@ -444,7 +444,8 @@ func TestMaxStaleMaybeRefreshWaitsOnInFlightRefresh(t *testing.T) {
 	}
 	p := NewProvider(c, time.Minute, "", nil, WithFragmentFetcher(fetch))
 
-	go p.MaybeRefresh(context.Background())
+	var first sync.WaitGroup
+	first.Go(func() { p.MaybeRefresh(context.Background()) })
 	<-entered
 
 	done := make(chan struct{})
@@ -457,6 +458,7 @@ func TestMaxStaleMaybeRefreshWaitsOnInFlightRefresh(t *testing.T) {
 
 	close(release)
 	<-done
+	first.Wait()
 	_, _, stale := p.Stale()
 	require.False(t, stale)
 }
@@ -474,7 +476,9 @@ func TestMaxStaleMaybeRefreshWaitHonoursContext(t *testing.T) {
 	}
 	p := NewProvider(c, time.Minute, "", nil, WithFragmentFetcher(fetch))
 
-	go p.MaybeRefresh(context.Background())
+	var first sync.WaitGroup
+	first.Go(func() { p.MaybeRefresh(context.Background()) })
+	defer first.Wait()
 	<-entered
 	defer close(release)
 
