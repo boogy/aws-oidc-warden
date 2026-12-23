@@ -16,6 +16,11 @@ const (
 
 // NewHTTPClient returns the SDK HTTP client with bounded connection setup and wait for response headers.
 func NewHTTPClient() *awshttp.BuildableClient {
+	return NewHTTPClientWithHeaderTimeout(awsResponseHeaderTimeout)
+}
+
+// NewHTTPClientWithHeaderTimeout is NewHTTPClient with its own wait for response headers, for calls with a budget under 10s.
+func NewHTTPClientWithHeaderTimeout(headerTimeout time.Duration) *awshttp.BuildableClient {
 	return awshttp.NewBuildableClient().
 		WithDialerOptions(func(d *net.Dialer) { d.Timeout = awsConnectTimeout }).
 		WithTransportOptions(func(tr *http.Transport) {
@@ -25,6 +30,6 @@ func NewHTTPClient() *awshttp.BuildableClient {
 			tr.TLSClientConfig.NextProtos = []string{"http/1.1"} // The SDK's transport already offers h2.
 			tr.TLSHandshakeTimeout = awsConnectTimeout
 			// Not WithReadTimeout: it also counts a pooled connection's idle time and resends healthy requests.
-			tr.ResponseHeaderTimeout = awsResponseHeaderTimeout
+			tr.ResponseHeaderTimeout = headerTimeout
 		})
 }

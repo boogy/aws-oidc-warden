@@ -123,3 +123,23 @@ func TestNewAwsServiceWrapper_BoundsConnections(t *testing.T) {
 	assert.Equal(t, awsConnectTimeout, hc.GetTransport().TLSHandshakeTimeout)
 	assert.Equal(t, awsResponseHeaderTimeout, hc.GetTransport().ResponseHeaderTimeout)
 }
+
+func TestKMS_HeaderTimeoutFollowsSignTimeout(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	for _, tc := range []struct{ signTimeout, want time.Duration }{
+		{500 * time.Millisecond, time.Second},
+		{2 * time.Second, time.Second},
+		{5 * time.Second, 2500 * time.Millisecond},
+		{time.Minute, awsResponseHeaderTimeout},
+	} {
+		t.Run(tc.signTimeout.String(), func(t *testing.T) {
+			w := NewAwsServiceWrapper()
+			hc, ok := w.KMS(tc.signTimeout).Options().HTTPClient.(*awshttp.BuildableClient)
+			require.True(t, ok)
+			assert.Equal(t, tc.want, hc.GetTransport().ResponseHeaderTimeout)
+			assert.Equal(t, awsConnectTimeout, hc.GetDialer().Timeout)
+			shared := w.cfg.HTTPClient.(*awshttp.BuildableClient)
+			assert.Equal(t, awsResponseHeaderTimeout, shared.GetTransport().ResponseHeaderTimeout)
+		})
+	}
+}

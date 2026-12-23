@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/config"
@@ -58,7 +59,7 @@ func main() {
 }
 
 // run writes the discovery and JWKS documents under outDir at the configured IdP paths, whether or not idp.enabled is set.
-func run(ctx context.Context, cfg *config.Config, kmsAPI func() idp.KMSAPI, log *slog.Logger, outDir string) error {
+func run(ctx context.Context, cfg *config.Config, kmsAPI func(time.Duration) idp.KMSAPI, log *slog.Logger, outDir string) error {
 	if cfg.IdP == nil {
 		return errors.New("config has no idp block")
 	}
