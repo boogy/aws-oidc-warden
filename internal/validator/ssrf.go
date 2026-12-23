@@ -14,6 +14,9 @@ import (
 // maxJWKSRedirects caps redirects followed by the JWKS/discovery client.
 const maxJWKSRedirects = 5
 
+// jwksIdleConnTimeout drops pooled connections before a NAT or firewall silently does.
+const jwksIdleConnTimeout = 90 * time.Second
+
 // blockedPrefixes are ranges never dialed, beyond the netip.Addr classifiers.
 var blockedPrefixes = mustParsePrefixes(
 	"0.0.0.0/8",       // "this network"
@@ -55,6 +58,7 @@ func newSecureHTTPClient(allowInsecureIssuers bool, timeout time.Duration) *http
 			Proxy:           nil, // never honor HTTP(S)_PROXY: a proxy would dial the target itself, unchecked
 			DialContext:     dialer.DialContext,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+			IdleConnTimeout: jwksIdleConnTimeout,
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxJWKSRedirects {
