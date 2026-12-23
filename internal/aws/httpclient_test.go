@@ -2,10 +2,13 @@ package aws
 
 import (
 	"context"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -13,7 +16,10 @@ import (
 
 	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
+	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -122,4 +128,49 @@ func TestNewAwsServiceWrapper_BoundsConnections(t *testing.T) {
 	assert.Equal(t, awsConnectTimeout, hc.GetDialer().Timeout)
 	assert.Equal(t, awsConnectTimeout, hc.GetTransport().TLSHandshakeTimeout)
 	assert.Equal(t, awsResponseHeaderTimeout, hc.GetTransport().ResponseHeaderTimeout)
+}
+
+func TestKMS_HeaderTimeoutFollowsSignTimeout(t *testing.T) {
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	for _, tc := range []struct{ signTimeout, want time.Duration }{
+		{500 * time.Millisecond, time.Second},
+		{2 * time.Second, time.Second},
+		{5 * time.Second, 2500 * time.Millisecond},
+		{time.Minute, awsResponseHeaderTimeout},
+	} {
+		t.Run(tc.signTimeout.String(), func(t *testing.T) {
+			w := NewAwsServiceWrapper()
+			hc, ok := w.KMS(tc.signTimeout).Options().HTTPClient.(*awshttp.BuildableClient)
+			require.True(t, ok)
+			assert.Equal(t, tc.want, hc.GetTransport().ResponseHeaderTimeout)
+			assert.Equal(t, awsConnectTimeout, hc.GetDialer().Timeout)
+			shared := w.cfg.HTTPClient.(*awshttp.BuildableClient)
+			assert.Equal(t, awsResponseHeaderTimeout, shared.GetTransport().ResponseHeaderTimeout)
+		})
+	}
+}
+
+func TestKMS_TrustsCABundle(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	bundle := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600))
+	t.Setenv("AWS_CA_BUNDLE", bundle)
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("AWS_ACCESS_KEY_ID", "a")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "b")
+	t.Setenv("AWS_ENDPOINT_URL_KMS", srv.URL)
+
+	cfg, err := config.LoadDefaultConfig(t.Context(), config.WithHTTPClient(NewHTTPClient()))
+	require.NoError(t, err)
+	_, err = (&AwsServiceWrapper{cfg: cfg}).KMS(2*time.Second).Sign(t.Context(), &kms.SignInput{
+		KeyId: awsv2.String("k"), Message: []byte("m"), SigningAlgorithm: kmstypes.SigningAlgorithmSpecEcdsaSha256,
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, calls.Load())
 }

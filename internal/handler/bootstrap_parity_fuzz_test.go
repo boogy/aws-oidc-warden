@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/spf13/viper"
@@ -98,7 +99,7 @@ func FuzzBootstrapAcceptsWhatValidateAccepts(f *testing.F) {
 			t.Skip()
 		}
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-		if _, err := newBootstrap("test", logger, cfg, consumer, func() idp.KMSAPI { return failingKMS{} }, true); err != nil {
+		if _, err := newBootstrap("test", logger, cfg, consumer, func(time.Duration) idp.KMSAPI { return failingKMS{} }, true); err != nil {
 			t.Fatalf("cold start rejects a config cmd/validate accepts: %v", err)
 		}
 	})

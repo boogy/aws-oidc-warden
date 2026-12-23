@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // NewLoader builds every configured signer concurrently; any failure fails the whole load.
-func NewLoader(cfg config.IdPConfig, kmsAPI func() KMSAPI, log *slog.Logger) Loader {
+func NewLoader(cfg config.IdPConfig, kmsAPI func(signTimeout time.Duration) KMSAPI, log *slog.Logger) Loader {
 	return func(ctx context.Context) ([]LoadedKey, error) {
 		out := make([]LoadedKey, len(cfg.SigningKeys))
 		g, gctx := errgroup.WithContext(ctx)
@@ -28,7 +29,7 @@ func NewLoader(cfg config.IdPConfig, kmsAPI func() KMSAPI, log *slog.Logger) Loa
 						slog.String("source", k.Source()), slog.Bool("onLambda", utils.OnLambda()))
 					s, err = NewPEMSigner(k.File, k.Algorithm)
 				} else {
-					s, err = NewKMSSigner(gctx, kmsAPI(), k.KMSKeyID, k.Algorithm, cfg.KMSAllowedRegions, cfg.SignTimeout)
+					s, err = NewKMSSigner(gctx, kmsAPI(cfg.SignTimeout), k.KMSKeyID, k.Algorithm, cfg.KMSAllowedRegions, cfg.SignTimeout)
 				}
 				if err != nil {
 					return fmt.Errorf("idp key %s: %w", k.Source(), err)

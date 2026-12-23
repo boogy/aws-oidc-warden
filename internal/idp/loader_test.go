@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -31,7 +32,7 @@ func TestLoaderAllOrNothing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := testCfg()
 			cfg.SigningKeys = tt.keys
-			load := NewLoader(cfg, func() KMSAPI {
+			load := NewLoader(cfg, func(time.Duration) KMSAPI {
 				t.Fatal("kms must not be used for PEM-only config")
 				return nil
 			}, nil)

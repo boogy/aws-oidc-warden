@@ -103,7 +103,7 @@ type bootstrapConsumer interface {
 
 // CheckConfig runs the cold start on cfg without its network warm-ups, which never reject a config, and returns the merged config.
 func CheckConfig(cfg *config.Config, consumer aws.AwsConsumerInterface, opts ...config.ProviderOption) (*config.Config, error) {
-	b, err := newBootstrap("validate", slog.Default(), cfg, sourceless{consumer}, func() idp.KMSAPI { return nil }, false, opts...)
+	b, err := newBootstrap("validate", slog.Default(), cfg, sourceless{consumer}, func(time.Duration) idp.KMSAPI { return nil }, false, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ type sourceless struct{ aws.AwsConsumerInterface }
 func (sourceless) SetConfigSource(func() *config.Config) {}
 
 // newBootstrap wires every component from the already-loaded base config and AWS consumer; warm runs the network warm-ups.
-func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consumer bootstrapConsumer, kms func() idp.KMSAPI, warm bool, opts ...config.ProviderOption) (*Bootstrap, error) {
+func newBootstrap(adapter string, logger *slog.Logger, cfg *config.Config, consumer bootstrapConsumer, kms func(time.Duration) idp.KMSAPI, warm bool, opts ...config.ProviderOption) (*Bootstrap, error) {
 	ctx := context.Background()
 
 	jwksCache, err := cache.NewCache(cfg)
@@ -195,15 +195,17 @@ func ReplayGuardFor(cfg *config.Config, c cache.Cache) (cache.ReplayGuard, error
 	return g, nil
 }
 
-// DefaultIdPKMS returns the shared KMS client for the IdP's KMS signer.
-func DefaultIdPKMS() idp.KMSAPI { return aws.NewAwsServiceWrapper().KMS() }
+// DefaultIdPKMS returns a KMS client for the IdP's KMS signer.
+func DefaultIdPKMS(signTimeout time.Duration) idp.KMSAPI {
+	return aws.NewAwsServiceWrapper().KMS(signTimeout)
+}
 
 // NewIdPService builds the frozen IdP service from the provider's post-Refresh config and warms it.
-func NewIdPService(provider *config.Provider, kms func() idp.KMSAPI, log *slog.Logger) *idp.Service {
+func NewIdPService(provider *config.Provider, kms func(time.Duration) idp.KMSAPI, log *slog.Logger) *idp.Service {
 	return newIdPService(provider, kms, log, true)
 }
 
-func newIdPService(provider *config.Provider, kms func() idp.KMSAPI, log *slog.Logger, warm bool) *idp.Service {
+func newIdPService(provider *config.Provider, kms func(time.Duration) idp.KMSAPI, log *slog.Logger, warm bool) *idp.Service {
 	cfg := provider.Get().IdP
 	if cfg == nil {
 		provider.FreezeIdP(nil)

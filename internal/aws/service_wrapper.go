@@ -54,7 +54,6 @@ type AwsServiceWrapper struct {
 	s3Client  s3GetObjectAPI
 	stsClient *sts.Client
 	iamClient *iam.Client
-	kms       *kms.Client
 
 	defaultTimeout time.Duration
 
@@ -92,7 +91,6 @@ func NewAwsServiceWrapper() *AwsServiceWrapper {
 			s3Client:       s3.NewFromConfig(cfg),
 			stsClient:      sts.NewFromConfig(cfg),
 			iamClient:      iam.NewFromConfig(cfg),
-			kms:            kms.NewFromConfig(cfg),
 			defaultTimeout: 30 * time.Second,
 		}
 	})
@@ -100,8 +98,11 @@ func NewAwsServiceWrapper() *AwsServiceWrapper {
 	return wrapper
 }
 
-// KMS returns the KMS client.
-func (s *AwsServiceWrapper) KMS() *kms.Client { return s.kms }
+// KMS returns a KMS client that can retry a hung connection within signTimeout, when that is over 1s.
+func (s *AwsServiceWrapper) KMS(signTimeout time.Duration) *kms.Client {
+	wait := min(max(signTimeout/2, time.Second), awsResponseHeaderTimeout)
+	return kms.NewFromConfig(WithHeaderTimeout(s.cfg, wait))
+}
 
 func (s *AwsServiceWrapper) GetS3Object(ctx context.Context, bucket, key string, maxBytes int) (io.ReadCloser, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.defaultTimeout)
