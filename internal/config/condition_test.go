@@ -874,6 +874,17 @@ func TestValidate_WarnsOnUnknownGitHubClaim(t *testing.T) {
 		require.True(t, hasWarningCode(t, logs, "condition_none_of_unknown_claim"))
 	})
 
+	t.Run("a typo under a double none_of never matches", func(t *testing.T) {
+		cfg := build(&Condition{NoneOf: []*Condition{{NoneOf: []*Condition{
+			{Claims: map[string]Patterns{"reposiory": {"acme/app"}}},
+		}}}}, github)
+		logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
+		require.True(t, hasWarningCode(t, logs, "condition_unknown_claim"))
+		require.False(t, hasWarningCode(t, logs, "condition_none_of_unknown_claim"))
+		ok, _ := cfg.AuthorizeRoles(ghIss, "acme/app", map[string]any{"repository": "acme/app"})
+		require.False(t, ok)
+	})
+
 	t.Run("nested groups are walked", func(t *testing.T) {
 		cfg := build(&Condition{AnyOf: []*Condition{
 			{Claims: map[string]Patterns{"reposiory": {"acme/app"}}},
