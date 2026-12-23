@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -342,4 +343,69 @@ func TestInvalidRoleDeniedBeforeRefreshOrExtract(t *testing.T) {
 	assert.Equal(t, before, fetches.Load())
 	assert.Zero(t, cons.assumeCalls)
 	assert.Equal(t, "request", sink.last(t)["stage"])
+}
+
+// duringExtract runs hook once, while the first request's claims are being extracted.
+type duringExtract struct {
+	validator.ClaimsExtractorInterface
+	hook func()
+	last *config.Config
+}
+
+func (d *duringExtract) Extract(ctx context.Context, in validator.ExtractionInput) (*types.Claims, error) {
+	if hook := d.hook; hook != nil {
+		d.hook = nil
+		hook()
+	}
+	d.last = in.Config
+	return d.ClaimsExtractorInterface.Extract(ctx, in)
+}
+
+func TestConfigReplacedDuringExtractIsNotUsed(t *testing.T) {
+	cfg := idpConfig(t, true, "", func(c *config.Config) {
+		c.RoleMappings = nil
+		c.MappingsFile = "s3://b/m.yaml"
+		c.S3ConfigBucketOwner = "123456789012"
+		c.ConfigReloadInterval = time.Second
+		c.MappingsMaxStale = new(2 * time.Second)
+	})
+	var revoked atomic.Bool
+	fetch := func(context.Context, string, string, string) ([]byte, string, error) {
+		if !revoked.Load() {
+			return []byte(staleMappingsBody), "sha256:v1", nil
+		}
+		return []byte(strings.Replace(staleMappingsBody, testRoleARN, "arn:aws:iam::123456789012:role/other", 1)), "sha256:v2", nil
+	}
+	clock := &fakeClock{}
+	p := config.NewProvider(cfg, cfg.ConfigReloadInterval, "", nil, config.WithFragmentFetcher(fetch), config.WithClock(clock.now))
+	require.NoError(t, p.Refresh(t.Context()))
+	ext := &duringExtract{ClaimsExtractorInterface: idpClaims(nil)}
+	cons := mockConsumer(t)
+	proc, sink := staleProcessor(t, p, cons, &countingExtractor{inner: ext})
+
+	ext.hook = func() {
+		revoked.Store(true)
+		clock.advance(time.Hour)
+		p.MaybeRefresh(t.Context())
+	}
+
+	_, err := mint(t, proc, handler.RequestData{}, &bytes.Buffer{})
+	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
+	assert.Zero(t, cons.wiCalls)
+	assert.Equal(t, "deny", sink.last(t)["decision"])
+	assert.Same(t, p.Get(), ext.last, "claims are re-extracted under the current config")
+}
+
+func TestConfigTurningStaleDuringExtractDenies(t *testing.T) {
+	p, fail, clock := staleProvider(t, new(2*time.Second))
+	ext := &duringExtract{ClaimsExtractorInterface: idpClaims(nil)}
+	cons := mockConsumer(t)
+	proc, sink := staleProcessor(t, p, cons, &countingExtractor{inner: ext})
+	fail.Store(true)
+	ext.hook = func() { clock.advance(time.Hour) }
+
+	_, err := mint(t, proc, handler.RequestData{}, &bytes.Buffer{})
+	require.ErrorIs(t, err, handler.ErrConfigStale)
+	assert.Zero(t, cons.wiCalls)
+	assert.Equal(t, "deny", sink.last(t)["decision"])
 }
