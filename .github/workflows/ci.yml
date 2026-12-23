@@ -106,7 +106,8 @@ jobs:
         id: golangci-lint
         uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.14.0
+          version: 4142a21e995c290ebc506d2009f7d12be660f01d # v2.16.0
+          install-mode: goinstall # A commit SHA needs a source build.
           args: --timeout=5m
 
       - name: Generate lint summary
