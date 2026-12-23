@@ -94,6 +94,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Go module bumps.**
   - `github.com/go-viper/mapstructure/v2` 2.5.0 → 2.6.0
   - `github.com/rogpeppe/go-internal` 1.14.1 → 1.16.0 (tests only)
+  - `github.com/spf13/cast` 1.10.0 → 1.11.0
   - `github.com/stretchr/objx` 0.5.3 → 0.9.0 (tests only)
 - golangci-lint (CI) 2.14.0 → 2.16.0, pinned by commit SHA.
 - **Docs site build bumps.**
