@@ -324,6 +324,7 @@ func TestProcessMintSessionName(t *testing.T) {
 		{"bad_charset", "", true, "bad name!", "", "", handler.ErrInvalidSessionName},
 		{"too_short", "", true, "a", "", "", handler.ErrInvalidSessionName},
 		{"bad_request_ignored_for_fixed", "fixed", false, "a", "fixed", "mapping", nil},
+		{"ignored_name_is_sanitized_in_audit", "fixed", false, "bad name!", "fixed", "mapping", nil},
 		{"global_default", "", true, "", "test", "default", nil},
 	}
 	for _, tt := range tests {
@@ -350,7 +351,7 @@ func TestProcessMintSessionName(t *testing.T) {
 			if tt.requested == "" {
 				assert.NotContains(t, rec, "requestedSessionName")
 			} else {
-				assert.Equal(t, tt.requested, rec["requestedSessionName"])
+				assert.Equal(t, strings.NewReplacer(" ", "=", "!", "=").Replace(tt.requested), rec["requestedSessionName"])
 			}
 		})
 	}
@@ -396,6 +397,11 @@ func TestProcessMintSourceIdentity(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, res.SourceIdentity)
+			payload, err := base64.RawURLEncoding.DecodeString(strings.Split(cons.lastWI.token, ".")[1])
+			require.NoError(t, err)
+			var minted map[string]any
+			require.NoError(t, json.Unmarshal(payload, &minted))
+			assert.Equal(t, tt.want, minted["https://aws.amazon.com/source_identity"])
 			assert.Equal(t, tt.truncated, sink.last(t)["sourceIdentityTruncated"] == true)
 		})
 	}

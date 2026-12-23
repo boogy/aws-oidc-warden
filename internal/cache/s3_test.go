@@ -158,6 +158,7 @@ func TestS3CacheExpiryBeyondTTL(t *testing.T) {
 }
 
 func TestS3CacheMissAndErrors(t *testing.T) {
+	soon := time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339)
 	tests := []struct {
 		name  string
 		getFn func(*s3.GetObjectInput) (*s3.GetObjectOutput, error)
@@ -169,18 +170,18 @@ func TestS3CacheMissAndErrors(t *testing.T) {
 			return nil, errors.New("access denied")
 		}},
 		{"oversized body", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
-			body := io.NopCloser(strings.NewReader(paddedJSON(`{"value":{"keys":[]},"expiration":"2999-01-01T00:00:00Z","pad":"`, int(Defaults.MaxItemSize)+1)))
+			body := io.NopCloser(strings.NewReader(paddedJSON(`{"value":{"keys":[]},"expiration":"`+soon+`","pad":"`, int(Defaults.MaxItemSize)+1)))
 			return &s3.GetObjectOutput{Body: body}, nil
 		}},
 		{"invalid JSON", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
 			return &s3.GetObjectOutput{Body: io.NopCloser(strings.NewReader("{not json"))}, nil
 		}},
 		{"null value", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
-			body := `{"value":null,"expiration":"2999-01-01T00:00:00Z"}`
+			body := `{"value":null,"expiration":"` + soon + `"}`
 			return &s3.GetObjectOutput{Body: io.NopCloser(strings.NewReader(body))}, nil
 		}},
 		{"missing value", func(*s3.GetObjectInput) (*s3.GetObjectOutput, error) {
-			body := `{"expiration":"2999-01-01T00:00:00Z"}`
+			body := `{"expiration":"` + soon + `"}`
 			return &s3.GetObjectOutput{Body: io.NopCloser(strings.NewReader(body))}, nil
 		}},
 	}

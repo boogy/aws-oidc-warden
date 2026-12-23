@@ -262,6 +262,7 @@ type overlayConsumer struct {
 	overlay   []byte
 	warmCalls int
 	warmErr   error
+	source    func() *config.Config
 }
 
 func (c *overlayConsumer) IsTargetAccountAllowed(context.Context, *config.Config, string) (bool, error) {
@@ -269,7 +270,7 @@ func (c *overlayConsumer) IsTargetAccountAllowed(context.Context, *config.Config
 	return false, c.warmErr
 }
 
-func (c *overlayConsumer) SetConfigSource(func() *config.Config) {}
+func (c *overlayConsumer) SetConfigSource(fn func() *config.Config) { c.source = fn }
 
 func (c *overlayConsumer) GetS3Object(context.Context, string, string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(c.overlay)), nil
@@ -302,6 +303,21 @@ func TestBootstrapIdPUsesOverlay(t *testing.T) {
 	require.Equal(t, reloads+1, strings.Count(buf.String(), "config.reload.success"), "FreezeIdP forces a rebuild")
 	require.Equal(t, 0, strings.Count(buf.String(), "config.idp.reload_ignored"))
 	require.Equal(t, 1, consumer.warmCalls, "STS caller identity is warmed once at cold start")
+	require.NotNil(t, consumer.source, "the consumer follows hot reloads")
+	require.Same(t, b.Provider.Get(), consumer.source())
+}
+
+func TestBootstrapCapsUnpinnedConfigOverlay(t *testing.T) {
+	base := bootstrapBaseConfig(t, bootstrapIdPConfig("https://a.example.com", false))
+	base.JWTValidation.Mode = "apigw"
+	base.Cache = &config.Cache{Type: "memory", TTL: time.Hour}
+	base.S3ConfigBucket, base.S3ConfigPath = "bucket", "config.yaml"
+	base.MaxConfigBytes = 32
+	consumer := &overlayConsumer{overlay: []byte("idp:\n  issuer: https://b.example.com\n")}
+
+	logger := slog.New(logevent.NewHandler(slog.NewJSONHandler(io.Discard, nil)))
+	_, err := newBootstrap("test", logger, base, consumer, func() idp.KMSAPI { return nil }, false)
+	require.ErrorContains(t, err, "s3://bucket/config.yaml")
 }
 
 func TestBootstrapFreezesJWTMode(t *testing.T) {
