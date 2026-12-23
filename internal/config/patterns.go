@@ -95,6 +95,16 @@ func nilConditionHookFunc() mapstructure.DecodeHookFuncType {
 	}
 }
 
+// emptyBoolHookFunc rejects "" for a boolean, which weak decoding reads as false.
+func emptyBoolHookFunc() mapstructure.DecodeHookFuncType {
+	return func(_, to reflect.Type, data any) (any, error) {
+		if to.Kind() == reflect.Bool && data == "" {
+			return nil, errors.New(`must be true or false, not ""; remove the key for its default`)
+		}
+		return data, nil
+	}
+}
+
 var entryPolicyTypes = []reflect.Type{reflect.TypeFor[RoleMapping](), reflect.TypeFor[RoleGroupDefaults]()}
 
 // emptyEntryPolicyHookFunc rejects an empty or whitespace-only session_policy or session_policy_file on a mapping or group defaults.
@@ -119,6 +129,7 @@ func decoderOptions(md *mapstructure.Metadata) []viper.DecoderConfigOption {
 		viper.DecodeHook(mapstructure.ComposeDecodeHookFunc(
 			roleEntryHookFunc(),
 			emptyEntryPolicyHookFunc(),
+			emptyBoolHookFunc(),
 			stringToPatternsHookFunc(),
 			nilConditionHookFunc(),
 			mapstructure.StringToTimeDurationHookFunc(),

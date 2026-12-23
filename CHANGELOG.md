@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- A boolean set to `""`, such as `audit_required: ""` from an unset template variable, now fails the load; it was read as `false`. Run `validate` before upgrading.
 - A `role_sets` member that is not a role ARN now logs a `role_set_not_arn` warning, which catches a setting indented under `role_sets` and fails `validate -strict`.
 - `session_policy`, `session_policy_file`, `session_duration`, `max_session_duration`, `role_session_name`, `allow_session_name`, `idp_token` and `allowed_accounts` are now rejected as per-mapping `session_tags` keys; a mis-indented one dropped its setting.
 - An audit deny reason taken from an error is now cut to 1024 bytes; an unauthenticated token could add many kilobytes to its log line and S3 record.
