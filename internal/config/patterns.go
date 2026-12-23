@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -21,8 +22,12 @@ type Patterns []string
 // patternsType is the decode target the mapstructure hook below keys on.
 var patternsType = reflect.TypeFor[Patterns]()
 
-// conditionPtrType is the decode target nilConditionHookFunc keys on.
-var conditionPtrType = reflect.TypeFor[*Condition]()
+// Decode targets nilConditionHookFunc keys on.
+var (
+	conditionPtrType = reflect.TypeFor[*Condition]()
+	conditionsType   = reflect.TypeFor[[]*Condition]()
+	claimMapType     = reflect.TypeFor[map[string]Patterns]()
+)
 
 // UnmarshalJSON mirrors the mapstructure hook's string-or-list decode: cloneConfig round-trips through encoding/json.
 func (p *Patterns) UnmarshalJSON(data []byte) error {
@@ -69,16 +74,24 @@ func stringToPatternsHookFunc() mapstructure.DecodeHookFuncType {
 	}
 }
 
-// nilConditionHookFunc turns an empty `conditions:` key into a non-nil empty Condition, which fails load instead of passing.
+// nilConditionHookFunc keeps a valueless `conditions:`, group or `claims:` key from passing as an absent one.
 func nilConditionHookFunc() mapstructure.DecodeHookFuncType {
-	return func(from, to reflect.Type, data any) (any, error) {
-		if to != conditionPtrType {
+	return func(_, to reflect.Type, data any) (any, error) {
+		if to != conditionPtrType && to != conditionsType && to != claimMapType {
 			return data, nil
 		}
-		if v := reflect.ValueOf(data); !v.IsValid() || ((v.Kind() == reflect.Slice || v.Kind() == reflect.Map || v.Kind() == reflect.Pointer) && v.IsNil()) {
-			return &Condition{}, nil
+		v := reflect.ValueOf(data)
+		valueless := !v.IsValid() || ((v.Kind() == reflect.Slice || v.Kind() == reflect.Map || v.Kind() == reflect.Pointer) && v.IsNil())
+		if !valueless {
+			return data, nil
 		}
-		return data, nil
+		switch to {
+		case conditionPtrType:
+			return &Condition{}, nil
+		case conditionsType:
+			return []*Condition{}, nil
+		}
+		return nil, errors.New("claims has no value; list at least one claim or remove the key")
 	}
 }
 
