@@ -1324,6 +1324,11 @@ func (c *Config) Validate() error {
 		if err := validateSessionTagKeys(m.SessionTags); err != nil {
 			return fmt.Errorf("%s: session_tags: %w", label, err)
 		}
+		for _, key := range mappingSettingKeys {
+			if _, ok := m.SessionTags[key]; ok {
+				return fmt.Errorf("%s: session_tags key %q is a mapping setting; move it out of session_tags", label, key)
+			}
+		}
 		// Rejected, not ignored: a dropped override reads as applied and feeds ABAC.
 		for tagKey := range m.SessionTags {
 			if _, dup := issuerTags[tagKey]; dup {
@@ -1435,6 +1440,8 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
+
+	warnNonARNRoleSets(c.RoleSets)
 
 	if policyFileNoBucket > 0 {
 		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
@@ -1843,6 +1850,21 @@ func (c *Config) resolveRoleSet(roles []string) ([]string, error) {
 	return out, nil
 }
 
+// warnNonARNRoleSets reports set members that are not role ARNs, which catches a setting indented under role_sets.
+func warnNonARNRoleSets(sets map[string][]string) {
+	for _, name := range utils.SortedKeys(sets) {
+		if slices.ContainsFunc(sets[name], func(r string) bool {
+			_, _, err := utils.ParseRoleARN(r)
+			return err != nil
+		}) {
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				"role_sets entry holds a value that is not a role ARN; check for a setting indented under role_sets",
+				slog.String("warning", "role_set_not_arn"),
+				slog.String("roleSet", name))
+		}
+	}
+}
+
 // compileAnchoredSubject compiles an auto-anchored subject regex, rejecting universal and empty patterns.
 func compileAnchoredSubject(pattern string, rc regexCache) (*matcher, error) {
 	if pattern == "" {
@@ -1853,6 +1875,12 @@ func compileAnchoredSubject(pattern string, rc regexCache) (*matcher, error) {
 		return nil, fmt.Errorf("subject pattern %q is too permissive; it matches every subject for this issuer — use a specific pattern", pattern)
 	}
 	return m, err
+}
+
+// mappingSettingKeys are the restrictions a mis-indent turns into session tags.
+var mappingSettingKeys = []string{
+	"session_policy", "session_policy_file", "session_duration", "max_session_duration",
+	"role_session_name", "allow_session_name", "idp_token", "allowed_accounts",
 }
 
 // maxSessionTags is the STS limit on session tags per AssumeRole call.

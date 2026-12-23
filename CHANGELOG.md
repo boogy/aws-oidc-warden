@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- A `role_sets` member that is not a role ARN now logs a `role_set_not_arn` warning, which catches a setting indented under `role_sets` and fails `validate -strict`.
+- `session_policy`, `session_policy_file`, `session_duration`, `max_session_duration`, `role_session_name`, `allow_session_name`, `idp_token` and `allowed_accounts` are now rejected as per-mapping `session_tags` keys; a mis-indented one dropped its setting.
 - An audit deny reason taken from an error is now cut to 1024 bytes; an unauthenticated token could add many kilobytes to its log line and S3 record.
 - The `error` and `reason` log attributes are now cut to 8 KiB; an issuer's oversized `jwks_uri` or redirect could write megabytes per request.
 - `default_issuer`, `role_sets`, `idp.paths` and other file-only settings can no longer be overridden by an undocumented `AOW_*` variable: `AOW_ROLE_SETS_<NAME>` replaced a role set's grants. Setting one now logs a `file_only_env` warning, which fails `validate -strict`; move its value into the config file before upgrading. `AOW_IDP_SIGN_TIMEOUT`, `AOW_IDP_JWKS_CACHE_MAX_AGE` and `AOW_IDP_KMS_ALLOWED_REGIONS` are now documented and also win over the S3 overlay.

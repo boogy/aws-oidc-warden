@@ -329,7 +329,7 @@ The target account gate runs first: a refused account gets 403 `permission_denie
 
 #### Per-mapping `session_tags`
 
-`role_mappings[].session_tags` and `role_groups[].defaults.session_tags` attach STS session tags **in addition to** the issuer's `session_tags`, for roles granted by that mapping.
+`role_mappings[].session_tags` and `role_groups[].defaults.session_tags` attach STS session tags **in addition to** the issuer's `session_tags`, for roles granted by that mapping. The keys `session_policy`, `session_policy_file`, `session_duration`, `max_session_duration`, `role_session_name`, `allow_session_name`, `idp_token` and `allowed_accounts` are rejected here, because they are mapping or role settings indented one level too deep.
 
 - **Additive only.** A key the issuer already defines is **rejected at boot**, not silently overridden — the tag feeds ABAC conditions in the target role, and an ignored override would read as applied.
 - **No global spec.** Session tags stay per-issuer: different issuers mint different claims, so a global tag spec could not be satisfied by all of them. A mapping adds to whatever its issuer already sets.
