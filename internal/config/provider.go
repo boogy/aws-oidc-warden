@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 // FetchFunc retrieves the raw configuration bytes from a remote source.
 type FetchFunc func(context.Context) ([]byte, error)
 
-// FragmentFetchFunc fetches a fragment; (nil, prevETag, nil) means unchanged, and etag must be content-derived.
+// FragmentFetchFunc fetches a fragment; (nil, prevETag, nil) means unchanged, and etag must be content-derived. It must be safe for concurrent use.
 type FragmentFetchFunc func(ctx context.Context, uri, prevETag, owner string) (data []byte, etag string, err error)
 
 // cachedFragment is the last applied parse of one config_fragments entry.
@@ -27,6 +28,9 @@ type cachedFragment struct {
 
 // fragmentMappingSoftCap: exceeding it only logs a warning, never blocks a reload.
 const fragmentMappingSoftCap = 5000
+
+// fragmentFetchLimit caps concurrent fragment fetches in one refresh.
+const fragmentFetchLimit = 16
 
 // refreshTimeout caps a request-triggered refresh, which outlives its caller's cancellation.
 const refreshTimeout = 30 * time.Second
@@ -376,22 +380,25 @@ func (p *Provider) fragmentsUnchanged(ctx context.Context, cur *Config) (bool, m
 	if len(sources) != len(p.fragments) {
 		return false, nil, nil
 	}
-	unchanged := true
-	fetched := make(map[string]fetchedFragment, len(sources))
 	for _, uri := range sources {
-		prev := p.fragments[uri]
-		if prev == nil {
-			return false, fetched, nil
+		if p.fragments[uri] == nil {
+			return false, nil, nil
 		}
-		data, etag, err := p.fetchFragment(ctx, uri, prev.etag, cur.S3ConfigBucketOwner)
-		if err != nil {
-			return false, nil, fmt.Errorf("config_fragments: %w", err)
+	}
+	unchanged := true
+	fetched := p.fetchFragments(ctx, sources, cur.S3ConfigBucketOwner)
+	for _, uri := range sources {
+		f, ok := fetched[uri]
+		if !ok {
+			return false, nil, fmt.Errorf("config_fragments: %q was not fetched", uri)
 		}
-		if err := cur.checkFragment(uri, data, etag); err != nil {
+		if f.err != nil {
+			return false, nil, fmt.Errorf("config_fragments: %w", f.err)
+		}
+		if err := cur.checkFragment(uri, f.data, f.etag); err != nil {
 			return false, nil, err
 		}
-		fetched[uri] = fetchedFragment{data: data, etag: etag}
-		if etag != prev.etag {
+		if f.etag != p.fragments[uri].etag {
 			unchanged = false
 		}
 	}
@@ -409,10 +416,45 @@ func (c *Config) checkFragment(uri string, data []byte, etag string) error {
 	return nil
 }
 
-// fetchedFragment is one fragment read already made during this refresh.
+// fetchedFragment is the outcome of one fragment read made during this refresh.
 type fetchedFragment struct {
 	data []byte
 	etag string
+	err  error
+}
+
+// fetchFragments reads uris concurrently; after a failure it starts no more, so read results in list order and stop at the first error.
+func (p *Provider) fetchFragments(ctx context.Context, uris []string, owner string) map[string]fetchedFragment {
+	results := make([]fetchedFragment, len(uris))
+	slots := make(chan struct{}, fragmentFetchLimit)
+	var failed atomic.Bool
+	var wg sync.WaitGroup
+	started := 0
+	for i, uri := range uris {
+		slots <- struct{}{}
+		if failed.Load() {
+			break
+		}
+		started++
+		prevETag := ""
+		if prev := p.fragments[uri]; prev != nil {
+			prevETag = prev.etag
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			r := &results[i]
+			if r.data, r.etag, r.err = p.fetchFragment(ctx, uri, prevETag, owner); r.err != nil {
+				failed.Store(true)
+			}
+		})
+	}
+	wg.Wait()
+
+	fetched := make(map[string]fetchedFragment, started)
+	for i, uri := range uris[:started] {
+		fetched[uri] = results[i]
+	}
+	return fetched
 }
 
 // applyFragments merges every fragment onto cfg in list order; the caller commits the returned cache only on success.
@@ -427,6 +469,14 @@ func (p *Provider) applyFragments(ctx context.Context, cfg *Config, probed map[s
 		baseIssuers[iss.Issuer] = true
 	}
 
+	var missing []string
+	for _, uri := range sources {
+		if _, ok := probed[uri]; !ok {
+			missing = append(missing, uri)
+		}
+	}
+	fetched := p.fetchFragments(ctx, missing, cfg.S3ConfigBucketOwner)
+
 	next := make(map[string]*cachedFragment, len(sources))
 	totalMappings := len(cfg.RoleMappings)
 	for _, g := range cfg.RoleGroups {
@@ -440,14 +490,17 @@ func (p *Provider) applyFragments(ctx context.Context, cfg *Config, probed map[s
 			prevETag = prev.etag
 		}
 
-		var data []byte
-		var etag string
-		var err error
-		if f, ok := probed[uri]; ok {
-			data, etag = f.data, f.etag
-		} else if data, etag, err = p.fetchFragment(ctx, uri, prevETag, cfg.S3ConfigBucketOwner); err != nil {
-			return nil, fmt.Errorf("config_fragments: %w", err)
+		f, ok := probed[uri]
+		if !ok {
+			f, ok = fetched[uri]
 		}
+		if !ok {
+			return nil, fmt.Errorf("config_fragments: %q was not fetched", uri)
+		}
+		if f.err != nil {
+			return nil, fmt.Errorf("config_fragments: %w", f.err)
+		}
+		data, etag := f.data, f.etag
 		// Checked every cycle before the cache hit so a rotated pin takes effect immediately.
 		if err := cfg.checkFragment(uri, data, etag); err != nil {
 			return nil, err
@@ -461,8 +514,8 @@ func (p *Provider) applyFragments(ctx context.Context, cfg *Config, probed map[s
 			if len(data) == 0 {
 				return nil, fmt.Errorf("config_fragments: %q is empty (zero bytes)", uri)
 			}
-			frag, err = parseFragment(data, FormatFromPath(uri), uri)
-			if err != nil {
+			var err error
+			if frag, err = parseFragment(data, FormatFromPath(uri), uri); err != nil {
 				return nil, err
 			}
 		}
