@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An empty value in a role entry written only with dotted keys, such as `role_mappings.conditions: {}`, now fails the load; an empty condition was dropped and the role granted without it.
 - After a failed config load, a second load in the same process returns the error again instead of the rejected config; no shipped binary makes that second call.
 - `AOW_CROSS_ACCOUNT_ALLOWED_ACCOUNTS` or `AOW_CROSS_ACCOUNT_DENIED_ACCOUNTS` holding only commas or spaces can no longer clear the list an S3 overlay sets, which for the allow-list admitted any account; the refresh is refused.
+- An `all_of`, `any_of`, `none_of` or `claims` key written with no value now fails the load; it was dropped, so the role was granted without that check. Run `validate` before upgrading.
 - An unquoted `true` or `false` in a condition now matches the claim; it was read as `1` or `0`, so `none_of: [{ref_protected: false}]` never blocked anything.
 
 ### Changed

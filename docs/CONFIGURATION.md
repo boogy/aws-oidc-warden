@@ -260,7 +260,7 @@ There is deliberately no `not`, `xor`, or `n_of` operator: `all_of` / `any_of` /
 
 - Nesting is capped at **5 levels** (the top-level `conditions:` block is level 1).
 - One mapping's condition tree is capped at **64 nodes** total.
-- An empty group (`any_of: []`) is rejected — it reduces the gate to a constant.
+- An empty group (`any_of: []`) is rejected — it reduces the gate to a constant. A group or `claims` key written with no value (`none_of:`) is rejected too, even beside other predicates.
 - A group member that gates nothing (`- {}`) is rejected — an always-true member makes an `any_of` always pass and a `none_of` always fail. The whole block is checked the same way: `conditions: {}`, `conditions:` with nothing under it (an explicit `conditions: null` included — YAML cannot tell the two apart), or a block whose every key was written with no value, is rejected — each would authorize every request that reaches the mapping. Omit `conditions` entirely for an unconditional mapping.
 - The match-everything rejection (`.*`, `.+`, `(?s).*`, `[\s\S]*`, `(.*)`, `^.*$`, `a|.*`) applies at every nesting level, exactly as it does at the top.
 - A key that names no claim (`"": "pattern"`) is rejected — it reads as a gate but can never match any claim.
