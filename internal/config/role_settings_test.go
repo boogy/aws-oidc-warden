@@ -1045,3 +1045,12 @@ func TestRoleARNAliasMessageNamesTheCause(t *testing.T) {
 		})
 	}
 }
+
+func TestMappedUnparseableRoleNeverTagAuthorized(t *testing.T) {
+	cfg, err := rsLoad(t, rsMapping(`    roles: ["arn:aws:iam::111122223333:role/my team/app"]
+`), false)
+	require.NoError(t, err)
+	cfg.TagAuth = &TagAuth{Enabled: true}
+	assert.False(t, cfg.TagAuthMayGrant("arn:aws:iam::111122223333:role/app"))
+	assert.True(t, cfg.TagAuthMayGrant("arn:aws:iam::444455556666:role/app"))
+}

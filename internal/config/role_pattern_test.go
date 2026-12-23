@@ -725,3 +725,12 @@ func TestRoleObjectIgnoresNullRoleKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestSuffixRolePatternNeverTagAuthorized(t *testing.T) {
+	cfg, err := rsLoad(t, rsMapping(`    roles: [{role_pattern: 'arn:aws:iam::\d{12}:role/.*-deployer'}]
+`), false)
+	require.NoError(t, err)
+	cfg.TagAuth = &TagAuth{Enabled: true}
+	assert.False(t, cfg.TagAuthMayGrant("arn:aws:iam::111122223333:role/prod-deployer"))
+	assert.True(t, cfg.TagAuthMayGrant("arn:aws:iam::111122223333:role/prod-reader"))
+}
