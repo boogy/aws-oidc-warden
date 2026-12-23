@@ -13,6 +13,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
+	"github.com/aws/smithy-go"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/handler"
 	"github.com/boogy/aws-oidc-warden/internal/types"
@@ -259,20 +260,25 @@ func TestPipeline_PolicyFileOwnerPin(t *testing.T) {
 		wantPinned []pinnedRead
 		wantPlain  int
 		wantAssume int
+		wantErr    error
 	}{
 		{"owner set uses pinned read", "111122223333", nil, policy,
-			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 1},
-		{"owner unset uses plain read", "", nil, policy, nil, 1, 1},
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 1, nil},
+		{"owner unset uses plain read", "", nil, policy, nil, 1, 1, nil},
 		{"pinned read failure denies", "111122223333", errors.New("AccessDenied"), "",
-			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0, handler.ErrSessionPolicyAccess},
+		{"pinned throttled read is retryable", "111122223333", &smithy.GenericAPIError{Code: "SlowDown"}, "",
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0, handler.ErrSessionPolicyUnavailable},
+		{"plain throttled read is retryable", "", &smithy.GenericAPIError{Code: "SlowDown"}, "", nil, 1, 0, handler.ErrSessionPolicyUnavailable},
+		{"missing object is final", "", &smithy.GenericAPIError{Code: "NoSuchKey", Fault: smithy.FaultClient}, "", nil, 1, 0, handler.ErrSessionPolicyAccess},
 		{"pinned invalid JSON denies", "111122223333", nil, "not json{",
-			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0, handler.ErrSessionPolicyAccess},
 		{"pinned null policy denies", "111122223333", nil, "null",
-			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0, handler.ErrSessionPolicyAccess},
 		{"pinned array policy denies", "111122223333", nil, " []",
-			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0, handler.ErrSessionPolicyAccess},
 		{"pinned string policy denies", "111122223333", nil, `"{}"`,
-			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0},
+			[]pinnedRead{{"policies", "scoped.json", "", "111122223333"}}, 0, 0, handler.ErrSessionPolicyAccess},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -287,8 +293,8 @@ func TestPipeline_PolicyFileOwnerPin(t *testing.T) {
 			assert.Equal(t, tt.wantPinned, rec.pinnedCalls)
 			assert.Equal(t, tt.wantPlain, rec.getS3Called)
 			assert.Equal(t, tt.wantAssume, rec.assumeCalls)
-			if tt.wantAssume == 0 {
-				require.ErrorIs(t, err, handler.ErrSessionPolicyAccess)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
