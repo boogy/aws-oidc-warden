@@ -14,7 +14,7 @@ This file is the map; each package `CLAUDE.md` holds rules code cannot state. Ke
 - `internal/cache/` → [CLAUDE.md](internal/cache/CLAUDE.md) — JWKS cache backends (`memory`/`dynamodb`/`s3`).
 - `internal/aws/` → [CLAUDE.md](internal/aws/CLAUDE.md) — STS/S3/IAM calls, session tags, cross-account.
 - `internal/idp/` → [CLAUDE.md](internal/idp/CLAUDE.md) — warden-as-IdP signer, mint, JWKS/discovery; operator guide `docs/IDP.md`.
-- `internal/utils/` — `FormatClaimValue` is the single formatter for claim values in audit records and session tags. `RedactToken` has no callers by design. `PastDeadline` checks every expiry that extends trust.
+- `internal/utils/` — `FormatClaimValue` is the single formatter for claim values in audit records and session tags. `RedactToken` has no callers by design.
 
 No IaC in this repo; the contract an operator's IaC must meet is in `docs/ARCHITECTURE.md`.
 
