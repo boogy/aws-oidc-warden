@@ -277,6 +277,60 @@ func TestEffectiveSessionTags_ReturnsPrecomputedUnion(t *testing.T) {
 	require.Zero(t, testing.AllocsPerRun(100, func() { cfg.EffectiveSessionTags(tagIssuer, d) }))
 }
 
+func TestSessionTagWithoutClaimWarns(t *testing.T) {
+	const role = "arn:aws:iam::123456789012:role/app"
+	const pattern = `arn:aws:iam::\d{12}:role/ci-.+`
+	subjects := Patterns{"acme/api", "acme/web"}
+	roleTags := func(tags map[string]string) []RoleEntry {
+		return []RoleEntry{{Role: role, SessionTags: tags}}
+	}
+	empty := map[string]string{"tier": ""}
+	tests := []struct {
+		name       string
+		issuerTags map[string]string
+		mapping    RoleMapping
+		group      RoleGroupDefaults
+		want       int
+	}{
+		{name: "every tag names a claim", issuerTags: map[string]string{"repo": "repository"}, mapping: RoleMapping{Roles: roleTags(map[string]string{"tier": "environment"})}},
+		{name: "issuer", issuerTags: map[string]string{"repo": "repository", "ref": ""}, want: 1},
+		{name: "mapping", mapping: RoleMapping{Roles: roleEntries(role), SessionTags: empty}, want: 1},
+		{name: "role", mapping: RoleMapping{Roles: roleTags(empty)}, want: 1},
+		{name: "group", group: RoleGroupDefaults{Roles: roleEntries(role), SessionTags: empty}, want: 1},
+		{name: "second object with the same pattern", mapping: RoleMapping{Roles: []RoleEntry{
+			{RolePattern: pattern, AllowedAccounts: []string{"111111111111"}, SessionTags: map[string]string{"tier": "environment"}},
+			{RolePattern: pattern, AllowedAccounts: []string{"222222222222"}, SessionTags: empty},
+		}}, want: 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := tagCfg()
+			cfg.Issuers[0].SessionTags = tc.issuerTags
+			if tc.mapping.Roles != nil {
+				tc.mapping.Subject = subjects
+				cfg.RoleMappings = []RoleMapping{tc.mapping}
+			}
+			if tc.group.Roles != nil {
+				cfg.RoleGroups = []RoleGroup{{Subjects: subjects, Defaults: tc.group}}
+			}
+			logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
+			require.Equal(t, tc.want, countWarningCode(t, logs, "session_tag_without_claim"))
+		})
+	}
+}
+
+func TestEmptyRequiredClaimWarns(t *testing.T) {
+	for _, tc := range []struct {
+		claims []string
+		want   int
+	}{{[]string{"repository"}, 0}, {[]string{"repository", ""}, 1}} {
+		cfg := tagCfg()
+		cfg.Issuers[0].RequiredClaims = tc.claims
+		logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
+		require.Equal(t, tc.want, countWarningCode(t, logs, "required_claim_empty"))
+	}
+}
+
 func TestAuditableClaims_IsolatedPerIssuer(t *testing.T) {
 	const other = "https://gitlab.example.com"
 	cfg := tagCfg(RoleMapping{
