@@ -566,6 +566,19 @@ func TestProcessMintSessionPolicyReadFailureDeniesBeforeMint(t *testing.T) {
 	assert.Equal(t, "session_policy", rec["stage"])
 }
 
+func TestProcessMintNamesTheSourceIssuer(t *testing.T) {
+	cfg := idpConfig(t, true, "", func(c *config.Config) {
+		c.IdP.SubjectTemplate = "{source_issuer}#{source_subject}#{role_arn}"
+	})
+	proc, _, signer := idpProcessorFor(t, cfg, mockWI(t), idpClaims(nil))
+	var buf bytes.Buffer
+	_, err := mint(t, proc, handler.RequestData{}, &buf)
+	require.NoError(t, err)
+	claims := signer.lastClaims(t)
+	assert.Equal(t, testIssuer+"#org/repo#"+testRoleARN, claims["sub"])
+	assert.Equal(t, testIssuer, claims["src_iss"])
+}
+
 func TestProcessMintSignErrors(t *testing.T) {
 	bigRaw := map[string]any{"repository": "org/repo"}
 	bigSpec := map[string]string{}
