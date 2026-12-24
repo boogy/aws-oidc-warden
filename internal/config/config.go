@@ -748,7 +748,9 @@ func (c *Config) LoadConfig() error {
 	}
 
 	// A bound idp.* key would let env alone create the block.
-	if viper.InConfig("idp") {
+	if viper.InConfig("idp") || slices.ContainsFunc(viper.AllKeys(), func(k string) bool {
+		return strings.HasPrefix(k, "idp.") && viper.InConfig(k)
+	}) {
 		for _, b := range envBindings {
 			if strings.HasPrefix(b.key, "idp.") {
 				_ = viper.BindEnv(b.key)
