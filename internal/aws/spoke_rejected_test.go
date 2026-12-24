@@ -44,6 +44,45 @@ func TestGetRoleTags_RejectedSpokeCredentialsAreReassumedOncePerMinute(t *testin
 	}
 }
 
+func TestGetRoleTags_RejectedSpokeReadIsRetriedOnceWithNewCredentials(t *testing.T) {
+	for code, wantReads := range map[string]int{
+		"AccessDenied":         3,
+		"InvalidClientTokenId": 3,
+		"ExpiredToken":         3,
+		"Throttling":           2,
+	} {
+		t.Run(code, func(t *testing.T) {
+			m := new(MockAwsServiceWrapper)
+			c, clock := newMissConsumer(m)
+			creds := func(id string) *sts.AssumeRoleOutput {
+				return &sts.AssumeRoleOutput{Credentials: &ststypes.Credentials{
+					AccessKeyId: aws.String(id), SecretAccessKey: aws.String("b"), SessionToken: aws.String("c"),
+					Expiration: aws.Time(clock.Add(time.Hour)),
+				}}
+			}
+			usesRevoked := mock.MatchedBy(func(p aws.CredentialsProvider) bool {
+				v, err := p.Retrieve(t.Context())
+				return err == nil && v.AccessKeyID == "revoked"
+			})
+			ok := &iam.GetRoleOutput{Role: &iamtypes.Role{}}
+			m.On("GetCallerPartition", mock.Anything).Return("aws", nil)
+			m.On("AssumeRole", mock.Anything, mock.Anything).Return(creds("revoked"), nil).Once()
+			m.On("AssumeRole", mock.Anything, mock.Anything).Return(creds("fresh"), nil)
+			m.On("GetRoleAs", mock.Anything, mock.Anything, usesRevoked).Return(ok, nil).Once()
+			m.On("GetRoleAs", mock.Anything, mock.Anything, usesRevoked).Return(nil, &smithy.GenericAPIError{Code: code})
+			m.On("GetRoleAs", mock.Anything, mock.Anything, mock.Anything).Return(ok, nil)
+
+			_, err := c.GetRoleTags(t.Context(), "arn:aws:iam::222222222222:role/first")
+			require.NoError(t, err)
+			*clock = clock.Add(2 * time.Minute)
+			_, err = c.GetRoleTags(t.Context(), "arn:aws:iam::222222222222:role/deploy")
+			require.Equal(t, wantReads == 3, err == nil, "%v", err)
+			m.AssertNumberOfCalls(t, "GetRoleAs", wantReads)
+			m.AssertNumberOfCalls(t, "AssumeRole", wantReads-1)
+		})
+	}
+}
+
 func TestRenewRejectedSpoke_KeepsNewerCredentials(t *testing.T) {
 	m := new(MockAwsServiceWrapper)
 	c, clock := newMissConsumer(m)
