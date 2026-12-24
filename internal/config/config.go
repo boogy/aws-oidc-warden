@@ -356,6 +356,11 @@ func envVarName(key string) string {
 	return "AOW_" + strings.ToUpper(envKeyReplacer.Replace(key))
 }
 
+// setByEnv reports whether an environment variable the config honours sets key.
+func setByEnv(key string) bool {
+	return os.Getenv(envVarName(key)) != "" && slices.ContainsFunc(envBindings, func(b envBinding) bool { return b.key == key })
+}
+
 // envFlag reads a boolean env var for a load-failing check; an unparseable value is an error.
 func envFlag(name string) (bool, error) {
 	v := os.Getenv(name)
@@ -968,7 +973,10 @@ func lostFragmentPins(prev, next *Config) []string {
 		if _, pinned := next.fragmentChecksum(p.URI); pinned {
 			continue
 		}
-		if slices.Contains(next.fragmentSources(), p.URI) {
+		if slices.ContainsFunc(next.fragmentSources(), func(src string) bool {
+			_, pinned := next.fragmentChecksum(src)
+			return !pinned && SameSource(src, p.URI)
+		}) {
 			dropped = append(dropped, p.URI)
 		}
 	}

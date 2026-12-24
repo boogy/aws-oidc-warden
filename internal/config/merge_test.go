@@ -721,6 +721,20 @@ func TestLostFragmentPins(t *testing.T) {
 		}
 		assert.Empty(t, lostFragmentPins(prev, next))
 	})
+
+	local := &Config{ConfigFragments: []string{"frag.yaml"}, ConfigFragmentChecksums: []FragmentChecksum{{URI: "frag.yaml", Checksum: "sha256:aaaa"}}}
+
+	t.Run("a dropped pin on a respelled fragment", func(t *testing.T) {
+		assert.Equal(t, []string{"frag.yaml"}, lostFragmentPins(local, &Config{ConfigFragments: []string{"./frag.yaml"}}))
+	})
+
+	t.Run("a pin respelled with its fragment is not a loss", func(t *testing.T) {
+		next := &Config{
+			ConfigFragments:         []string{"./frag.yaml"},
+			ConfigFragmentChecksums: []FragmentChecksum{{URI: "./frag.yaml", Checksum: "sha256:aaaa"}},
+		}
+		assert.Empty(t, lostFragmentPins(local, next))
+	})
 }
 
 func TestMergeBytesRoleSetsMergeByKey(t *testing.T) {

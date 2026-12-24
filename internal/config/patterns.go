@@ -105,6 +105,35 @@ func emptyBoolHookFunc() mapstructure.DecodeHookFuncType {
 	}
 }
 
+// restrictionLists are the lists that restrict nothing when empty, by the block holding them.
+var restrictionLists = map[reflect.Type][]string{
+	reflect.TypeFor[CrossAccount](): {"cross_account.allowed_accounts", "cross_account.denied_accounts"},
+	reflect.TypeFor[IssuerConfig](): {"required_claims"},
+	reflect.TypeFor[IdPConfig]():    {"idp.kms_allowed_regions"},
+}
+
+// emptyRestrictionHookFunc warns about "" for a restriction list that no environment variable sets.
+func emptyRestrictionHookFunc() mapstructure.DecodeHookFuncType {
+	return func(_, to reflect.Type, data any) (any, error) {
+		m, ok := data.(map[string]any)
+		if !ok {
+			return data, nil
+		}
+		for _, key := range restrictionLists[to] {
+			if m[key[strings.LastIndex(key, ".")+1:]] != "" || setByEnv(key) {
+				continue
+			}
+			attrs := []slog.Attr{slog.String("warning", "restriction_list_empty_string"), slog.String("key", key)}
+			if issuer, ok := m["issuer"].(string); ok && to == reflect.TypeFor[IssuerConfig]() {
+				attrs = append(attrs, slog.String("issuer", issuer))
+			}
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				`"" is read as an empty list, which restricts nothing; list the values, or write [] if that is intended`, attrs...)
+		}
+		return data, nil
+	}
+}
+
 var entryPolicyTypes = []reflect.Type{reflect.TypeFor[RoleMapping](), reflect.TypeFor[RoleGroupDefaults]()}
 
 // emptyEntryPolicyHookFunc rejects an empty or whitespace-only session_policy or session_policy_file on a mapping or group defaults.
@@ -130,6 +159,7 @@ func decoderOptions(md *mapstructure.Metadata) []viper.DecoderConfigOption {
 			roleEntryHookFunc(),
 			emptyEntryPolicyHookFunc(),
 			emptyBoolHookFunc(),
+			emptyRestrictionHookFunc(),
 			stringToPatternsHookFunc(),
 			nilConditionHookFunc(),
 			mapstructure.StringToTimeDurationHookFunc(),

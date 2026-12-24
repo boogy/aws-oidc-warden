@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A duration written without a unit, which is read as nanoseconds, now fails the load for `max_token_age` and `max_token_lifetime` (under `1s`); `max_token_age: 3600` rejected nearly every token. For `jwt_leeway`, `jwks_refetch_cooldown`, `cache.ttl` and `idp.sign_timeout` (under `1ms`) it logs the `duration_without_unit` warning, which fails `validate -strict`.
 - An empty name in `required_claims` logs the `required_claim_empty` warning, which fails `validate -strict`; every token of that issuer was already denied.
 - A `session_tags` entry that names no claim, such as `ref:`, logs the `session_tag_without_claim` warning, which fails `validate -strict`; the tag was silently left off.
+- An empty string for `allowed_accounts`, `denied_accounts`, `required_claims` or `kms_allowed_regions` logs the `restriction_list_empty_string` warning, which fails `validate -strict`; it is read as an empty list, which restricts nothing. A list set by its environment variable is not reported.
 - An `idp.jwks_cache_max_age` over `24h` logs the `jwks_cache_max_age_long` warning, which fails `validate -strict`: caches may keep serving a removed signing key for that long.
 - A config directory the service may not search, such as `/etc/aws-oidc-warden/`, logs the `config_dir_unreadable` warning before the next directory is used; it was skipped silently.
 - A `role_sets` name containing a dot, which never worked, now fails with an error that says so.
@@ -91,6 +92,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A discovered `jwks_uri` that returns 403 or 410 is re-discovered once, as on 404, so an issuer that moves its keys is no longer denied for up to `cache.ttl`.
 - A discovered `jwks_uri` whose host cannot be reached is re-discovered on the next fetch, so an issuer that moves its keys and shuts the old host down is no longer denied for up to `cache.ttl`.
 - The warning for a misspelled claim under a `none_of` inside another `none_of` no longer says the mapping over-grants; the misspelled claim can never match, so the mapping grants less.
+- `fragment_checksums_pins_dropped` is now also logged when an overlay drops a pin and spells the fragment path differently, such as `./frag.yaml` for `frag.yaml`.
 - Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.
 - `alb` mode works in AWS China (Beijing) and the EU Sovereign Cloud: `cn-north-1` and `eusc-de-east-1` fetch keys from AWS's documented endpoints instead of failing every request.
 - An S3 read that breaks off mid-body logs `aws.s3.get.failure` instead of `aws.s3.get.success`.
