@@ -95,10 +95,8 @@ jobs:
 
       - name: Check go fix (modernize)
         run: |
-          diff=$(go fix -diff ./...)
-          if [ -n "$diff" ]; then
-            echo "$diff"
-            echo "::error::go fix would rewrite code; run 'make fmt' and commit the result"
+          if ! go fix -diff ./...; then
+            echo "::error::go fix failed or would rewrite code; run 'make fmt' and commit the result"
             exit 1
           fi
 
