@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `FuzzLiteralEdgeComesFromLiterals` keeps its replacement character out of character classes as well as literals, so `make fuzz` no longer fails on a pattern the parser folds into a class (`\x01|0`).
 - `FuzzParseFragmentOnlyAllowedKeys` accepts an object holding only empty objects and a dotted key such as `role_sets.x`, both of which the fragment check allows, so `make fuzz` no longer stops there.
 - `FuzzIsUniversalIsSound` skips patterns with an anchor inside a group or alternative, such as `.|.^.*`, which the universal-pattern check refuses on purpose, so `make fuzz` no longer stops there.
+- `make fuzz` stops with an error when a package's tests do not compile; it skipped that package and exited 0.
 - Release notes leave out scoped `docs`, `test`, `ci` and `build` commits and list breaking `feat!:` and `fix!:` commits under their own headings.
 - A startup still waiting on a remote config source after 5s logs `config.load.waiting`, so a blocked network path is visible before Lambda stops the init.
 - In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
@@ -52,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An instance that starts while a multi-region KMS signing key's primary region is being changed can load the key; it answered 503 on the IdP path until the change finished.
 - With `jti_replay_protection`, a DynamoDB replay write whose connection hangs is retried after 1s; it used up its whole 2s and the request got a 503. Calls to DynamoDB that take over 1s to answer on every attempt now fail.
 - A KMS call for the IdP signing key whose connection hangs is retried after half of `idp.sign_timeout` (at least 1s, at most 4s); at the default it got a 503. Raise `sign_timeout` if KMS regularly takes over 1s to answer; 1s or less leaves no room for a retry.
+- The local server's `app.start` log line has the `version` key once; it was written twice, which strict JSON parsers reject.
 - A JWKS, discovery or ALB key fetch no longer reuses a connection idle for over 90s; one the network had silently dropped made the fetch hang for 5s and answer 503.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.

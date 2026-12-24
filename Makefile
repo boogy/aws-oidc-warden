@@ -193,8 +193,10 @@ FUZZTIME ?= 30s
 
 .PHONY: fuzz
 fuzz:
-	@for pkg in $$(go list ./...); do \
-		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \
+	@pkgs=$$(go list ./...) || exit 1; \
+	for pkg in $$pkgs; do \
+		tests=$$(go test -list '^Fuzz' $$pkg) || exit 1; \
+		for t in $$(echo "$$tests" | grep '^Fuzz'); do \
 			echo "Fuzzing $$pkg $$t for $(FUZZTIME)..."; \
 			go test $$pkg -run '^$$' -fuzz "^$$t$$" -fuzztime $(FUZZTIME) || exit 1; \
 		done; \
