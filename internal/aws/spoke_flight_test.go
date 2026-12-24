@@ -2,6 +2,8 @@ package aws
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/stretchr/testify/assert"
@@ -162,4 +165,21 @@ func TestIAMClientFor_CacheIsBounded(t *testing.T) {
 		w.iamClientFor(&p)
 	}
 	assert.LessOrEqual(t, len(w.iamClients), maxCachedIAMClients)
+}
+
+func TestGetRoleAs_SignsWithTheGivenCredentials(t *testing.T) {
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	w := &AwsServiceWrapper{defaultTimeout: 10 * time.Second, cfg: aws.Config{
+		Region: "us-east-1", BaseEndpoint: aws.String(srv.URL),
+		Credentials: credentials.NewStaticCredentialsProvider("HUBKEY", "s", "t"),
+	}}
+	spoke := credentials.NewStaticCredentialsProvider("SPOKEKEY", "s", "t")
+	_, err := w.GetRoleAs(t.Context(), &iam.GetRoleInput{RoleName: aws.String("deploy")}, &spoke)
+	require.Error(t, err)
+	require.Contains(t, auth, "Credential=SPOKEKEY/")
 }
