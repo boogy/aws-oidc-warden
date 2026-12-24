@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	gtvaws "github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/types"
 )
@@ -94,13 +96,13 @@ func NewS3Cache(bucketName, prefix string, opts ...S3CacheOption) (Cache, error)
 		opt(options)
 	}
 
-	cfg, err := loadAWSConfig(context.Background(), backendS3)
+	cfg, err := loadAWSConfig(context.Background(), backendS3, config.WithHTTPClient(gtvaws.NewHTTPClient()))
 	if err != nil {
 		return nil, err
 	}
 
 	return &s3Cache{
-		client:        s3.NewFromConfig(cfg),
+		client:        s3.NewFromConfig(gtvaws.WithHeaderTimeout(cfg, Defaults.Timeout/2)), // Leaves room for a retry.
 		bucketName:    bucketName,
 		prefix:        prefix,
 		expectedOwner: options.owner,

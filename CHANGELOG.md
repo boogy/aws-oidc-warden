@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An audit write to S3 whose connection hangs is retried the same way; it used up its whole 10s and, with `audit_required`, denied the request.
 - An instance that starts while a multi-region KMS signing key's primary region is being changed can load the key; it answered 503 on the IdP path until the change finished.
 - With `jti_replay_protection`, a DynamoDB replay write whose connection hangs is retried after 1s; it used up its whole 2s and the request got a 503. Calls to DynamoDB that take over 1s to answer on every attempt now fail.
+- An S3 JWKS cache call whose connection hangs is retried after 1s; it used up its whole 2s and counted as a miss. S3 calls that take over 1s to answer on every attempt now count as a miss.
 - A KMS call for the IdP signing key whose connection hangs is retried after half of `idp.sign_timeout` (at least 1s, at most 4s); at the default it got a 503. Raise `sign_timeout` if KMS regularly takes over 1s to answer; 1s or less leaves no room for a retry.
 - With `idp.sign_timeout` at `6s` or more, loading the signing keys also retries a hung KMS connection; the load gave up after 3s and the IdP path answered 503. A load may now take as long as `sign_timeout`, between 3s and 6s.
 - A JWKS, discovery or ALB key fetch no longer reuses a connection idle for over 90s; one the network had silently dropped made the fetch hang for 5s and answer 503.
