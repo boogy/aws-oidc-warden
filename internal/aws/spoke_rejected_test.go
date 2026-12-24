@@ -40,6 +40,7 @@ func TestGetRoleTags_RejectedSpokeCredentialsAreReassumedOncePerMinute(t *testin
 				*clock = clock.Add(10 * time.Second)
 			}
 			m.AssertNumberOfCalls(t, "AssumeRole", wantAssumes)
+			m.AssertNumberOfCalls(t, "GetRoleAs", 5*6+wantAssumes-1)
 		})
 	}
 }
