@@ -1843,3 +1843,23 @@ func TestConditionUnknownClaimWarningFoldsCase(t *testing.T) {
 		})
 	}
 }
+
+func TestUnreadableClaimUnderDoubleNoneOfDenies(t *testing.T) {
+	cfg := condCfg(t, &Condition{NoneOf: []*Condition{{NoneOf: []*Condition{
+		{Claims: map[string]Patterns{"profile": {"gold"}}},
+	}}}})
+	for _, tc := range []struct {
+		name    string
+		profile any
+		want    bool
+	}{
+		{"match", "gold", true},
+		{"no match", "silver", false},
+		{"object", map[string]any{"tier": "gold"}, false},
+		{"newline", "x\ngold", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, authorizes(cfg, map[string]any{"profile": tc.profile}))
+		})
+	}
+}
