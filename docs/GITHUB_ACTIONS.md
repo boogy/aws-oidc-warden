@@ -69,7 +69,7 @@ The status code tells your client whether retrying is worth anything:
 | Status                            | Meaning                                                                                                        | Retry or fail over?                                  |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | `400 invalid_request`             | Malformed body, token over 16384 bytes, or a `role` ARN that IAM cannot hold                                   | **No** — deterministic                               |
-| `401 token_invalid`               | Signature, issuer, audience or time bounds failed                                                              | **No** — deterministic                               |
+| `401 token_invalid`               | Signature, issuer, audience or time bounds failed                                                              | **No** — deterministic⁴                              |
 | `401 token_replayed`              | `jti_replay_protection` is on and this token already obtained credentials                                      | **Only with a fresh token**                          |
 | `503 issuer_keys_unavailable`     | The issuer's discovery, JWKS or ALB key endpoint was unreachable, broke off mid-response or answered 429/5xx   | **Yes** — transient                                  |
 | `403 permission_denied`           | _This service_ refused: no mapping matched, a condition failed, or `cross_account` excludes the role's account | **No** — deterministic                               |
@@ -102,6 +102,8 @@ The status code tells your client whether retrying is worth anything:
 ² A missing S3 object or IAM grant (`s3:GetObject`; `s3:PutObject` + `s3:PutObjectTagging` on the audit bucket). Transient S3 errors are already retried server-side: one that persists on the session policy answers `503 session_policy_unavailable`, and an `audit_write_failed` retry mints and discards real credentials.
 
 ³ Under `jti_replay_protection` the token's `jti` is spent before the STS call, so retry with a fresh token.
+
+⁴ Except behind an ALB with `alb` token validation: a 401 can also mean the signing key's first download was [rate-limited](ARCHITECTURE.md#jwt-validation-modes), and the same request may pass a few seconds later. The log then has `jwks.alb_key.rate_limited`.
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
