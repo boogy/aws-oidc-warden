@@ -94,6 +94,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `jwks_uri` that returns 404 while re-discovery is down now returns a retryable `503 issuer_keys_unavailable` instead of a 401.
 - A discovered `jwks_uri` that returns 403 or 410 is re-discovered once, as on 404, so an issuer that moves its keys is no longer denied for up to `cache.ttl`.
 - A discovered `jwks_uri` whose host cannot be reached is re-discovered on the next fetch, so an issuer that moves its keys and shuts the old host down is no longer denied for up to `cache.ttl`.
+- The same applies to a discovered `jwks_uri` that answers 200 without a usable key set, such as an HTML page or an empty key list.
 - The warning for a misspelled claim under a `none_of` inside another `none_of` no longer says the mapping over-grants; the misspelled claim can never match, so the mapping grants less.
 - `fragment_checksums_pins_dropped` is now also logged when an overlay drops a pin and spells the fragment path differently, such as `./frag.yaml` for `frag.yaml`.
 - Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.

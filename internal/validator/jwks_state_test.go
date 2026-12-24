@@ -449,6 +449,42 @@ func TestFetchJWKS_UnreachableMemoizedURIIsRediscoveredNextFetch(t *testing.T) {
 	assert.True(t, hasKid(jwks, "new.example"))
 }
 
+func TestFetchJWKS_UnusableMemoizedURIIsRediscoveredNextFetch(t *testing.T) {
+	const issuer = "https://issuer.example"
+	for name, oldBody := range map[string]string{
+		"html":          "<html>moved</html>",
+		"empty key set": `{"keys":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			host, moved := "old.example", false
+			now := time.Now()
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body := `{"keys":[{"kty":"RSA","kid":"` + r.URL.Host + `","n":"AQAB","e":"AQAB"}]}`
+				switch {
+				case r.URL.Host == "issuer.example":
+					body = `{"issuer":"` + issuer + `","jwks_uri":"https://` + host + `/jwks"}`
+				case r.URL.Host == "old.example" && moved:
+					body = oldBody
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			v := NewTokenValidator(config.NewStaticProvider(&config.Config{}), cache.NewMemoryCache(), WithHTTPClient(client), WithTimeNow(func() time.Time { return now }))
+			spec := newIssuerSpec(&config.IssuerConfig{Issuer: issuer})
+			_, err := v.fetchJWKS(context.Background(), spec, true)
+			require.NoError(t, err)
+
+			host, moved = "new.example", true
+			_, err = v.fetchJWKS(context.Background(), spec, true)
+			require.Error(t, err)
+
+			now = now.Add(time.Minute)
+			jwks, err := v.fetchJWKS(context.Background(), spec, true)
+			require.NoError(t, err)
+			assert.True(t, hasKid(jwks, "new.example"))
+		})
+	}
+}
+
 func TestFetchJWKS_UnreachableIssuerIsJWKSUnavailable(t *testing.T) {
 	srv := newJWKSTestServer(t)
 	srv.Close()
