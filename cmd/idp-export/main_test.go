@@ -118,6 +118,18 @@ func TestRunWritesDocuments(t *testing.T) {
 	}
 }
 
+func TestRunFailsWhenADocumentCannotBeWritten(t *testing.T) {
+	paths := config.IdPPaths{Discovery: "/.well-known/openid-configuration", JWKS: "/.well-known/jwks.json"}
+	cfg, _ := testConfig(t, "https://idp.example.com", "https://idp.example.com/.well-known/jwks.json", paths)
+	out := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(out, ".well-known", "jwks.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), cfg, nil, slog.Default(), out); err == nil {
+		t.Fatal("want an error when jwks.json cannot be written")
+	}
+}
+
 func TestRunRequiresIdPBlock(t *testing.T) {
 	err := run(context.Background(), &config.Config{}, nil, slog.Default(), t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "idp") {

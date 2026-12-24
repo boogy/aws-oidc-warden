@@ -285,6 +285,11 @@ func TestBatchTimerFlushesAgedRecords(t *testing.T) {
 		time.Sleep(time.Second)
 		synctest.Wait()
 		assert.Len(t, f.bodies, 1)
+
+		require.NoError(t, l.BufferRecord([]byte("r1\n")))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.Len(t, f.bodies, 2, "the timer must run again after a flush")
 		require.NoError(t, l.Close())
 	})
 }

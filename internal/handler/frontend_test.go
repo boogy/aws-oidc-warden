@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambdacontext"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/handler"
 	"github.com/boogy/aws-oidc-warden/internal/idp"
@@ -57,6 +58,114 @@ func TestAwsApiGatewayV2_Handler_ExtractsClaims(t *testing.T) {
 	resp, err := h.Handler(context.Background(), event)
 	require.NoError(t, err)
 	assert.Equal(t, 200, resp.StatusCode)
+}
+
+func TestAdapters_PassCredentialAndRequestMetadata(t *testing.T) {
+	const (
+		role      = "arn:aws:iam::123456789012:role/MyRole"
+		tokenBody = `{"token":"tok","role":"` + role + `"}`
+		roleBody  = `{"role":"` + role + `"}`
+	)
+	authorizerClaims := map[string]string{"iss": testIssuer}
+
+	for _, tc := range []struct {
+		name              string
+		run               func(ctx context.Context, ex validator.ClaimsExtractorInterface, sink handler.AuditSink) (string, error)
+		wantInput         validator.ExtractionInput
+		wantMode          string
+		wantFrontendReqID any
+		wantIPFrom        string
+		wantLineIPFrom    any
+	}{
+		{
+			name: "apigateway",
+			run: func(ctx context.Context, ex validator.ClaimsExtractorInterface, sink handler.AuditSink) (string, error) {
+				resp, err := handler.NewAwsApiGateway(staticProvider(t), mockConsumer(t), ex, sink).Handler(ctx, events.APIGatewayProxyRequest{
+					Body: tokenBody,
+					RequestContext: events.APIGatewayProxyRequestContext{
+						RequestID: "frontend-1", Identity: events.APIGatewayRequestIdentity{SourceIP: "203.0.113.7"},
+					},
+				})
+				return resp.Body, err
+			},
+			wantInput: validator.ExtractionInput{Token: "tok"}, wantMode: "self", wantFrontendReqID: "frontend-1", wantIPFrom: "frontend",
+		},
+		{
+			name: "lambdaurl",
+			run: func(ctx context.Context, ex validator.ClaimsExtractorInterface, sink handler.AuditSink) (string, error) {
+				resp, err := handler.NewAwsLambdaUrl(staticProvider(t), mockConsumer(t), ex, sink).Handler(ctx, events.LambdaFunctionURLRequest{
+					Body: tokenBody,
+					RequestContext: events.LambdaFunctionURLRequestContext{
+						RequestID: "frontend-1", HTTP: events.LambdaFunctionURLRequestContextHTTPDescription{SourceIP: "203.0.113.7"},
+					},
+				})
+				return resp.Body, err
+			},
+			wantInput: validator.ExtractionInput{Token: "tok"}, wantMode: "self", wantFrontendReqID: "frontend-1", wantIPFrom: "frontend",
+		},
+		{
+			name: "apigatewayv2",
+			run: func(ctx context.Context, ex validator.ClaimsExtractorInterface, sink handler.AuditSink) (string, error) {
+				resp, err := handler.NewAwsApiGatewayV2(staticProvider(t), mockConsumer(t), ex, sink).Handler(ctx, events.APIGatewayV2HTTPRequest{
+					Body: roleBody,
+					RequestContext: events.APIGatewayV2HTTPRequestContext{
+						RequestID:  "frontend-1",
+						HTTP:       events.APIGatewayV2HTTPRequestContextHTTPDescription{SourceIP: "203.0.113.7"},
+						Authorizer: &events.APIGatewayV2HTTPRequestContextAuthorizerDescription{JWT: &events.APIGatewayV2HTTPRequestContextAuthorizerJWTDescription{Claims: authorizerClaims}},
+					},
+				})
+				return resp.Body, err
+			},
+			wantInput: validator.ExtractionInput{AuthorizerClaims: authorizerClaims}, wantMode: "apigw", wantFrontendReqID: "frontend-1", wantIPFrom: "frontend",
+		},
+		{
+			name: "alb",
+			run: func(ctx context.Context, ex validator.ClaimsExtractorInterface, sink handler.AuditSink) (string, error) {
+				resp, err := handler.NewAwsApplicationLoadBalancer(albModeProvider(t), mockConsumer(t), ex, sink).Handler(ctx, albEvent(map[string][]string{
+					"x-amzn-oidc-data": {"oidc-data"},
+					"x-forwarded-for":  {"203.0.113.7"},
+				}, roleBody))
+				return resp.Body, err
+			},
+			wantInput: validator.ExtractionInput{ALBOIDCData: "oidc-data"}, wantMode: "alb", wantIPFrom: "x-forwarded-for", wantLineIPFrom: "x-forwarded-for",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			prevDefault := slog.Default()
+			slog.SetDefault(slog.New(logevent.NewHandler(slog.NewJSONHandler(&buf, nil))))
+			defer slog.SetDefault(prevDefault)
+
+			ex, sink := &captureExtractor{}, &fakeAuditSink{}
+			ctx := lambdacontext.NewContext(t.Context(), &lambdacontext.LambdaContext{AwsRequestID: "invocation-1"})
+			body, err := tc.run(ctx, ex, sink)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantInput.Token, ex.input.Token)
+			assert.Equal(t, tc.wantInput.AuthorizerClaims, ex.input.AuthorizerClaims)
+			assert.Equal(t, tc.wantInput.ALBOIDCData, ex.input.ALBOIDCData)
+
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal([]byte(body), &resp))
+			assert.Equal(t, "invocation-1", resp["requestId"])
+
+			var line map[string]any
+			for l := range strings.Lines(buf.String()) {
+				if strings.Contains(l, `"decision":"deny"`) {
+					require.NoError(t, json.Unmarshal([]byte(l), &line))
+				}
+			}
+			record := sink.last(t)
+			assert.Equal(t, tc.wantIPFrom, record["sourceIpFrom"])
+			assert.Equal(t, tc.wantLineIPFrom, line["sourceIpFrom"], "only a client-supplied IP is marked on the line")
+			for where, rec := range map[string]map[string]any{"audit record": record, "decision line": line} {
+				assert.Equal(t, "invocation-1", rec["requestId"], where)
+				assert.Equal(t, tc.wantFrontendReqID, rec["frontendRequestId"], where)
+				assert.Equal(t, "203.0.113.7", rec["sourceIp"], where)
+				assert.Equal(t, tc.wantMode, rec["jwtMode"], where)
+			}
+		})
+	}
 }
 
 func TestAwsApiGatewayV2_Handler_MissingAuthorizer(t *testing.T) {

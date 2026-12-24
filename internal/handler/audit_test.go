@@ -182,6 +182,71 @@ func TestAudit_LogClaimValuesOff_SuppressesValuesInLogStream(t *testing.T) {
 	}
 }
 
+func TestAudit_LogClaimValuesOff_SuppressesValuesOnAuthorizeDeny(t *testing.T) {
+	claims := allowClaims("org/denied")
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(auditTestCfg(t, false, false)), mockConsumer(t), &fixedExtractor{claims: claims}, nil, "test")
+	_, err := proc.ProcessRequest(t.Context(), &handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"},
+		validator.ExtractionInput{Token: "t"}, "req", log)
+	require.ErrorIs(t, err, handler.ErrRoleNotPermitted)
+
+	require.Contains(t, buf.String(), "authz.stage.deny")
+	for _, v := range []string{claims.Subject, claims.Repository, claims.Ref, claims.Actor, claims.Sub} {
+		assert.NotContains(t, buf.String(), v)
+	}
+}
+
+func TestAudit_ConsumerErrorRecordsStageAndReason(t *testing.T) {
+	for _, tc := range []struct {
+		stage string
+		fail  func(*fakeConsumer)
+	}{
+		{"account_check", func(fc *fakeConsumer) { fc.allowAccountErr = errors.New("consumer failed") }},
+		{"assume_role", func(fc *fakeConsumer) { fc.assumeErr = errors.New("consumer failed") }},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			fc, sink := mockConsumer(t), &fakeAuditSink{}
+			tc.fail(fc)
+			proc := handler.NewRequestProcessor(config.NewStaticProvider(auditTestCfg(t, true, true)), fc, &fixedExtractor{claims: allowClaims("org/repo")}, sink, "test")
+			_, err := proc.ProcessRequest(t.Context(), &handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"},
+				validator.ExtractionInput{Token: "t"}, "req", slog.New(slog.DiscardHandler))
+			require.ErrorIs(t, err, handler.ErrAssumeRoleFailed)
+
+			rec := sink.last(t)
+			assert.Equal(t, tc.stage, rec["stage"])
+			assert.Contains(t, rec["reason"], "consumer failed")
+		})
+	}
+}
+
+func TestAuditClaims_SecondIssuerUsesItsOwnProvider(t *testing.T) {
+	const genericIssuer = "https://gitlab.example.com"
+	cfg := auditTestCfg(t, true, true)
+	cfg.Issuers = append(cfg.Issuers, config.IssuerConfig{
+		Issuer: genericIssuer, Provider: "generic", Audiences: []string{"sts.amazonaws.com"},
+		ClaimMappings: map[string]string{"subject": "project_path"},
+	})
+	cfg.RoleMappings = []config.RoleMapping{{
+		Issuer: genericIssuer, Subject: config.Patterns{"group/project"}, Roles: handler.RoleEntries("arn:aws:iam::123456789012:role/MyRole"),
+	}}
+	require.NoError(t, cfg.Validate())
+
+	claims := &types.Claims{Issuer: genericIssuer, Subject: "group/project", Raw: map[string]any{
+		"project_path": "group/project", "user_email": "person@example.com",
+	}}
+	sink := &fakeAuditSink{}
+	proc := handler.NewRequestProcessor(config.NewStaticProvider(cfg), mockConsumer(t), &fixedExtractor{claims: claims}, sink, "test")
+	_, err := proc.ProcessRequest(t.Context(), &handler.RequestData{Role: "arn:aws:iam::123456789012:role/MyRole"},
+		validator.ExtractionInput{Token: "t"}, "req", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	rec := sink.last(t)
+	assert.Equal(t, "generic", rec["provider"])
+	assert.Equal(t, map[string]any{"project_path": "group/project"}, rec["claims"])
+}
+
 // --- allow path: record content ---
 
 func TestAudit_AllowRecord_HasRequiredFields(t *testing.T) {

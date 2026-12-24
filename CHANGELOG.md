@@ -53,8 +53,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An instance that starts while a multi-region KMS signing key's primary region is being changed can load the key; it answered 503 on the IdP path until the change finished.
 - With `jti_replay_protection`, a DynamoDB replay write whose connection hangs is retried after 1s; it used up its whole 2s and the request got a 503. Calls to DynamoDB that take over 1s to answer on every attempt now fail.
 - A KMS call for the IdP signing key whose connection hangs is retried after half of `idp.sign_timeout` (at least 1s, at most 4s); at the default it got a 503. Raise `sign_timeout` if KMS regularly takes over 1s to answer; 1s or less leaves no room for a retry.
+- With `idp.sign_timeout` at `6s` or more, loading the signing keys also retries a hung KMS connection; the load gave up after 3s and the IdP path answered 503. A load may now take as long as `sign_timeout`, between 3s and 6s.
 - A JWKS, discovery or ALB key fetch no longer reuses a connection idle for over 90s; one the network had silently dropped made the fetch hang for 5s and answer 503.
-- `fragment_checksums_pins_dropped` is now also logged when an overlay drops a pin and spells the fragment path differently, such as `./frag.yaml` for `frag.yaml`.
+- When IAM rejects the cached credentials of a spoke role, for example after its sessions were revoked, the warden assumes the role again, at most once a minute per account; tag-auth for that account was denied until they expired, up to 55 minutes.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
 - A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
@@ -90,6 +91,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A discovered `jwks_uri` that returns 403 or 410 is re-discovered once, as on 404, so an issuer that moves its keys is no longer denied for up to `cache.ttl`.
 - A discovered `jwks_uri` whose host cannot be reached is re-discovered on the next fetch, so an issuer that moves its keys and shuts the old host down is no longer denied for up to `cache.ttl`.
 - The warning for a misspelled claim under a `none_of` inside another `none_of` no longer says the mapping over-grants; the misspelled claim can never match, so the mapping grants less.
+- `fragment_checksums_pins_dropped` is now also logged when an overlay drops a pin and spells the fragment path differently, such as `./frag.yaml` for `frag.yaml`.
 - Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.
 - `alb` mode works in AWS China (Beijing) and the EU Sovereign Cloud: `cn-north-1` and `eusc-de-east-1` fetch keys from AWS's documented endpoints instead of failing every request.
 - An S3 read that breaks off mid-body logs `aws.s3.get.failure` instead of `aws.s3.get.success`.
