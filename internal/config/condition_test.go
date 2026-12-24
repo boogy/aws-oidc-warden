@@ -874,6 +874,17 @@ func TestValidate_WarnsOnUnknownGitHubClaim(t *testing.T) {
 		require.True(t, hasWarningCode(t, logs, "condition_none_of_unknown_claim"))
 	})
 
+	t.Run("a typo under a double none_of never matches", func(t *testing.T) {
+		cfg := build(&Condition{NoneOf: []*Condition{{NoneOf: []*Condition{
+			{Claims: map[string]Patterns{"reposiory": {"acme/app"}}},
+		}}}}, github)
+		logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
+		require.True(t, hasWarningCode(t, logs, "condition_unknown_claim"))
+		require.False(t, hasWarningCode(t, logs, "condition_none_of_unknown_claim"))
+		ok, _ := cfg.AuthorizeRoles(ghIss, "acme/app", map[string]any{"repository": "acme/app"})
+		require.False(t, ok)
+	})
+
 	t.Run("nested groups are walked", func(t *testing.T) {
 		cfg := build(&Condition{AnyOf: []*Condition{
 			{Claims: map[string]Patterns{"reposiory": {"acme/app"}}},
@@ -1829,6 +1840,26 @@ func TestConditionUnknownClaimWarningFoldsCase(t *testing.T) {
 			require.Equal(t, tc.wantWarning, hasWarningCode(t, logs, "condition_unknown_claim"))
 			ok, _ := cfg.AuthorizeRoles(iss, "acme/app", map[string]any{"teamName": "platform"})
 			require.True(t, ok, "runtime matching folds case")
+		})
+	}
+}
+
+func TestUnreadableClaimUnderDoubleNoneOfDenies(t *testing.T) {
+	cfg := condCfg(t, &Condition{NoneOf: []*Condition{{NoneOf: []*Condition{
+		{Claims: map[string]Patterns{"profile": {"gold"}}},
+	}}}})
+	for _, tc := range []struct {
+		name    string
+		profile any
+		want    bool
+	}{
+		{"match", "gold", true},
+		{"no match", "silver", false},
+		{"object", map[string]any{"tier": "gold"}, false},
+		{"newline", "x\ngold", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, authorizes(cfg, map[string]any{"profile": tc.profile}))
 		})
 	}
 }

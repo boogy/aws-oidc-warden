@@ -127,8 +127,7 @@ func warnConditionKeys(cond *Condition, path, where string, known map[string]boo
 	warnConditionKeysAt(cond, path, where, known, false)
 }
 
-// warnConditionKeysAt tracks underNoneOf: a typo there is a veto that can
-// never fire (fail-open), vs. never-matches (fail-closed) elsewhere.
+// warnConditionKeysAt flips underNoneOf on each none_of, as evaluation does: a typo fails open only at odd depth.
 func warnConditionKeysAt(cond *Condition, path, where string, known map[string]bool, underNoneOf bool) {
 	if cond == nil {
 		return
@@ -139,7 +138,7 @@ func warnConditionKeysAt(cond *Condition, path, where string, known map[string]b
 
 	warnConditionGroup(cond.AllOf, path, "all_of", where, known, underNoneOf)
 	warnConditionGroup(cond.AnyOf, path, "any_of", where, known, underNoneOf)
-	warnConditionGroup(cond.NoneOf, path, "none_of", where, known, true)
+	warnConditionGroup(cond.NoneOf, path, "none_of", where, known, !underNoneOf)
 }
 
 // warnUnknownClaims flags a claim name the issuer does not issue.

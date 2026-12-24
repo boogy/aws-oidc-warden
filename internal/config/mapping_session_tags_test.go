@@ -330,3 +330,22 @@ func TestEmptyRequiredClaimWarns(t *testing.T) {
 		require.Equal(t, tc.want, countWarningCode(t, logs, "required_claim_empty"))
 	}
 }
+
+func TestAuditableClaims_IsolatedPerIssuer(t *testing.T) {
+	const other = "https://gitlab.example.com"
+	cfg := tagCfg(RoleMapping{
+		Issuer:      other,
+		Subject:     Patterns{"acme/api"},
+		Roles:       roleEntries("arn:aws:iam::123456789012:role/app"),
+		SessionTags: map[string]string{"owner": "email"},
+		Conditions:  &Condition{Claims: map[string]Patterns{"team": {"platform"}}},
+	})
+	cfg.Issuers = append(cfg.Issuers, IssuerConfig{
+		Issuer: other, Provider: "generic", Audiences: []string{"aud"}, ClaimMappings: map[string]string{"subject": "project_path"},
+	})
+	require.NoError(t, cfg.Validate())
+	for _, claim := range []string{"email", "team"} {
+		require.True(t, cfg.AuditableClaims(other, claim), claim)
+		require.False(t, cfg.AuditableClaims(tagIssuer, claim), claim)
+	}
+}
