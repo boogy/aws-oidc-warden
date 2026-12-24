@@ -230,16 +230,16 @@ func (a *AwsConsumer) keepSpoke(slot string, creds aws.CredentialsProvider) bool
 	return true
 }
 
-// renewRejectedSpoke makes the next read assume the spoke role again after IAM rejected creds with err.
-func (a *AwsConsumer) renewRejectedSpoke(partition, account string, creds aws.CredentialsProvider, err error) {
+// renewRejectedSpoke marks creds for renewal if err shows IAM rejected them, and reports whether it does.
+func (a *AwsConsumer) renewRejectedSpoke(partition, account string, creds aws.CredentialsProvider, err error) bool {
 	apiErr, ok := errors.AsType[smithy.APIError](err)
 	if !ok {
-		return
+		return false
 	}
 	switch apiErr.ErrorCode() {
 	case "AccessDenied", "InvalidClientTokenId", "ExpiredToken":
 	default:
-		return
+		return false
 	}
 	slot := partition + "\x00" + account
 	a.mu.Lock()
@@ -249,6 +249,7 @@ func (a *AwsConsumer) renewRejectedSpoke(partition, account string, creds aws.Cr
 		c.renew = true
 		a.spokeCache[slot] = c
 	}
+	return true
 }
 
 // AssumeRoleWithWebIdentity exchanges an OIDC token for credentials without SigV4 signing.
@@ -673,8 +674,10 @@ func (a *AwsConsumer) readRoleTags(ctx context.Context, key, roleARN string) (ma
 		out, err = a.AWS.GetRole(ctx, input)
 	} else {
 		out, err = a.AWS.GetRoleAs(ctx, input, creds)
-		if err != nil {
-			a.renewRejectedSpoke(utils.ARNPartition(roleARN), account, creds, err)
+		if err != nil && a.renewRejectedSpoke(utils.ARNPartition(roleARN), account, creds, err) {
+			if fresh, ferr := a.spokeCredsFor(ctx, utils.ARNPartition(roleARN), account); ferr == nil && fresh != nil && fresh != creds {
+				out, err = a.AWS.GetRoleAs(ctx, input, fresh)
+			}
 		}
 	}
 	if err != nil {
