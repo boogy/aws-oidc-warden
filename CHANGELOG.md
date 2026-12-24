@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A duration written without a unit, which is read as nanoseconds, now fails the load for `max_token_age` and `max_token_lifetime` (under `1s`); `max_token_age: 3600` rejected nearly every token. For `jwt_leeway`, `jwks_refetch_cooldown`, `cache.ttl` and `idp.sign_timeout` (under `1ms`) it logs the `duration_without_unit` warning, which fails `validate -strict`.
 - An empty name in `required_claims` logs the `required_claim_empty` warning, which fails `validate -strict`; every token of that issuer was already denied.
 - A `session_tags` entry that names no claim, such as `ref:`, logs the `session_tag_without_claim` warning, which fails `validate -strict`; the tag was silently left off.
+- An empty string for `allowed_accounts`, `denied_accounts`, `required_claims` or `kms_allowed_regions` logs the `restriction_list_empty_string` warning, which fails `validate -strict`; it is read as an empty list, which restricts nothing. A list set by its environment variable is not reported.
 - An `idp.jwks_cache_max_age` over `24h` logs the `jwks_cache_max_age_long` warning, which fails `validate -strict`: caches may keep serving a removed signing key for that long.
 - A config directory the service may not search, such as `/etc/aws-oidc-warden/`, logs the `config_dir_unreadable` warning before the next directory is used; it was skipped silently.
 - A `role_sets` name containing a dot, which never worked, now fails with an error that says so.
@@ -53,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With `jti_replay_protection`, a DynamoDB replay write whose connection hangs is retried after 1s; it used up its whole 2s and the request got a 503. Calls to DynamoDB that take over 1s to answer on every attempt now fail.
 - A KMS call for the IdP signing key whose connection hangs is retried after half of `idp.sign_timeout` (at least 1s, at most 4s); at the default it got a 503. Raise `sign_timeout` if KMS regularly takes over 1s to answer; 1s or less leaves no room for a retry.
 - A JWKS, discovery or ALB key fetch no longer reuses a connection idle for over 90s; one the network had silently dropped made the fetch hang for 5s and answer 503.
+- `fragment_checksums_pins_dropped` is now also logged when an overlay drops a pin and spells the fragment path differently, such as `./frag.yaml` for `frag.yaml`.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
 - A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
