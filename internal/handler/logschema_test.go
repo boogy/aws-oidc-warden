@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -270,21 +271,35 @@ func TestClientIP_ReportsProvenance(t *testing.T) {
 	assert.Empty(t, source, "no IP means no provenance claim")
 }
 
-// TestAuditRecord_CarriesSourceIPProvenance pins that the durable audit
-// record — not just the CloudWatch log line — carries the resolved IP and its
-// provenance, and that redact() (which suppresses claim VALUES) leaves this
-// request metadata alone.
-func TestAuditRecord_CarriesSourceIPProvenance(t *testing.T) {
-	ctx := context.WithValue(context.Background(), SourceIPContextKey, "203.0.113.7")
-	ctx = context.WithValue(ctx, SourceIPSourceContextKey, ipSourceForwardedFor)
+func TestDecisionLine_CarriesDocumentedFields(t *testing.T) {
+	rec := &auditRecord{
+		Frontend: "alb", JWTMode: "alb", Decision: "deny", RequestedRole: "requested-role", GrantedRole: "granted-role", ProcessingMS: 7,
+		Issuer: "issuer", Provider: "generic", AccountID: "123456789012", SessionName: "session", Stage: "assume_role",
+		Action: "mint_token", TokenID: "token-id", AccessKeyID: "key-id", DurationSeconds: 900, SessionNameSource: "request",
+		Reason: "reason", RequestedSessionName: "wanted", JWTSub: "sub", Subject: "subject",
+		Audience: []string{"aud"}, Claims: map[string]string{"actor": "octocat"},
+	}
+	always := map[string]any{
+		"frontend": "alb", "jwtMode": "alb", "decision": "deny", "matchedRole": "granted-role", "processingMs": int64(7),
+		"issuer": "issuer", "provider": "generic", "accountId": "123456789012", "sessionName": "session", "stage": "assume_role",
+		"action": "mint_token", "tokenId": "token-id", "accessKeyId": "key-id", "durationSeconds": int64(900), "sessionNameSource": "request",
+		"reason": "reason",
+	}
+	claimValues := map[string]any{
+		"requestedSessionName": "wanted", "jwtSub": "sub", "subject": "subject",
+		"audience": []string{"aud"}, "claims": map[string]string{"actor": "octocat"},
+	}
+	line := func(logClaimValues bool) map[string]any {
+		got := map[string]any{}
+		for _, a := range auditLogAttrs(rec, logClaimValues) {
+			got[a.Key] = a.Value.Any()
+		}
+		return got
+	}
 
-	rec := auditRecord{}
-	rec.SourceIP, _ = ctx.Value(SourceIPContextKey).(string)
-	rec.SourceIPFrom, _ = ctx.Value(SourceIPSourceContextKey).(string)
-	rec.redact(false)
-
-	assert.Equal(t, "203.0.113.7", rec.SourceIP, "redact() must not drop request metadata")
-	assert.Equal(t, ipSourceForwardedFor, rec.SourceIPFrom)
+	assert.Equal(t, always, line(false))
+	maps.Copy(always, claimValues)
+	assert.Equal(t, always, line(true))
 }
 
 func TestAuditRecord_Redact_ClearsSessionTagsAndClaims(t *testing.T) {

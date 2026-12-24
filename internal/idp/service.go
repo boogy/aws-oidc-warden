@@ -18,6 +18,7 @@ import (
 const (
 	loadCooldownMin = 5 * time.Second
 	loadTimeout     = 3 * time.Second
+	loadTimeoutMax  = 6 * time.Second
 )
 
 // ErrUnavailable means signing keys are not loaded; IdP endpoints answer 503.
@@ -95,7 +96,7 @@ func (s *Service) loadOnce(ctx context.Context) (*KeySet, error) {
 		if ks := s.ks.Load(); ks != nil {
 			return ks, nil
 		}
-		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), min(max(s.cfg.SignTimeout, loadTimeout), loadTimeoutMax))
 		defer cancel()
 		keys, err := s.load(lctx)
 		var ks *KeySet

@@ -52,8 +52,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An instance that starts while a multi-region KMS signing key's primary region is being changed can load the key; it answered 503 on the IdP path until the change finished.
 - With `jti_replay_protection`, a DynamoDB replay write whose connection hangs is retried after 1s; it used up its whole 2s and the request got a 503. Calls to DynamoDB that take over 1s to answer on every attempt now fail.
 - A KMS call for the IdP signing key whose connection hangs is retried after half of `idp.sign_timeout` (at least 1s, at most 4s); at the default it got a 503. Raise `sign_timeout` if KMS regularly takes over 1s to answer; 1s or less leaves no room for a retry.
+- With `idp.sign_timeout` at `6s` or more, loading the signing keys also retries a hung KMS connection; the load gave up after 3s and the IdP path answered 503. A load may now take as long as `sign_timeout`, between 3s and 6s.
 - A JWKS, discovery or ALB key fetch no longer reuses a connection idle for over 90s; one the network had silently dropped made the fetch hang for 5s and answer 503.
-- `AOW_IDP_*` variables, including `AOW_IDP_ENABLED=false`, now also apply to an `idp` block written only with dotted keys (`idp.enabled: true`); they were ignored at startup without a warning.
+- When IAM rejects the cached credentials of a spoke role, for example after its sessions were revoked, the warden assumes the role again, at most once a minute per account; tag-auth for that account was denied until they expired, up to 55 minutes.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
 - A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
@@ -80,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
 - An overlay that writes `issuers`, `role_mappings`, `role_groups`, `config_fragment_checksums` or `idp.signing_keys` as a single map no longer inherits fields such as `roles` or `jwks_uri` from the base entry it replaces; `{}` now clears the list like `[]`.
 - `AOW_MAX_TOKEN_BYTES` and `AOW_CACHE_MAX_LOCAL_SIZE` written in hex or octal keep their startup value once an overlay is merged; hex was skipped, so the overlay won, and `010000` turned from 4096 into 10000.
+- `AOW_IDP_*` variables, including `AOW_IDP_ENABLED=false`, now also apply to an `idp` block written only with dotted keys (`idp.enabled: true`); they were ignored at startup without a warning.
 - An overlay's `idp.issuer` that `AOW_IDP_ISSUER` overrides no longer resets a custom `idp.jwks_uri` and `idp.paths`, and an overlay that sets only `idp.paths.jwks` now updates a default `jwks_uri` to match.
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 - A hung log bucket holds a request that uploads the audit batch for at most 3s instead of 10s; the records stay queued, and timer and shutdown uploads keep the 10s limit.
