@@ -238,7 +238,7 @@ func (t *TokenValidator) fetchAndCacheJWKS(ctx context.Context, spec *issuerSpec
 	}
 
 	jwks, status, err := t.getJWKS(ctx, spec.Issuer, jwksURI)
-	if memoized && status == 0 {
+	if memoized && err != nil && (status == 0 || status == http.StatusOK) {
 		// The next fetch re-discovers; doing it now would double an outage's wait.
 		t.jwksURICache.Delete(spec.Issuer)
 	}

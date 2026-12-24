@@ -172,7 +172,7 @@ issuer ──► cache hit? ──► yes ─► use cached JWKS
 - **Discovery:** unless the issuer sets an explicit `jwks_uri`, the service fetches `<issuer>/.well-known/openid-configuration` and uses its `jwks_uri`. The discovery document's own `issuer` field **must equal** the configured issuer (RFC 8414) — a compromised/misconfigured discovery endpoint cannot redirect trust to a different issuer. Discovered URIs are memoized.
 - **Caching:** JWKS are cached per issuer with `cache.ttl`, across the memory, DynamoDB, or S3 backend ([cache docs](https://github.com/boogy/aws-oidc-warden/blob/main/internal/cache/CLAUDE.md)).
 - **Singleflight:** concurrent cold fetches for one issuer collapse into a single upstream call, so cold-start or rotation storms make exactly one request per issuer.
-- **Rotation recovery:** a `kid` miss forces one cache-bypassing refetch (rate-limited per `(issuer, kid)` via `jwks_refetch_cooldown`, default 60s; a `kid` over 256 bytes never refetches); a discovery-driven `jwks_uri` that returns 403, 404 or 410 is re-discovered once, and one whose host cannot be reached is re-discovered on the next fetch.
+- **Rotation recovery:** a `kid` miss forces one cache-bypassing refetch (rate-limited per `(issuer, kid)` via `jwks_refetch_cooldown`, default 60s; a `kid` over 256 bytes never refetches); a discovery-driven `jwks_uri` that returns 403, 404 or 410 is re-discovered once, and one whose host cannot be reached, or that answers 200 without a usable key set, is re-discovered on the next fetch.
 - **Bounds:** discovery and JWKS responses are read with `io.LimitReader` (1 MB), and a JWKS is rejected if it has **zero** keys or **more than 20**. Rejected JWKS are never cached.
 
 ---
