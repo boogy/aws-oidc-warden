@@ -934,6 +934,30 @@ func TestProvider_ReloadKeepsFrozenJWTMode(t *testing.T) {
 	}
 }
 
+func TestProvider_OverlayDroppingAFragmentPinWarns(t *testing.T) {
+	fragment := []byte("role_sets: {x: [\"arn:aws:iam::111111111111:role/r\"]}\n")
+	path := a2Write(t, t.TempDir(), "frag.yaml", string(fragment))
+	pin := "config_fragment_checksums: [{uri: \"" + path + "\", checksum: \"" + ContentDigest(fragment) + "\"}]\n"
+	for name, tt := range map[string]struct {
+		overlay string
+		warns   int
+	}{
+		"pins emptied":  {"config_fragment_checksums: []\n", 1},
+		"pins restated": {pin, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			buf := captureUnknownKeyWarnings(t)
+			base := baseConfig(t)
+			base.ConfigFragments = []string{path}
+			base.ConfigFragmentChecksums = []FragmentChecksum{{URI: path, Checksum: ContentDigest(fragment)}}
+			require.NoError(t, base.Validate())
+			overlay := func(context.Context) ([]byte, error) { return []byte(tt.overlay), nil }
+			require.NoError(t, NewProvider(base, time.Minute, "yaml", overlay).Refresh(context.Background()))
+			assert.Equal(t, tt.warns, strings.Count(buf.String(), "fragment_checksums_pins_dropped"))
+		})
+	}
+}
+
 func TestProvider_OverlayCannotMoveItself(t *testing.T) {
 	buf := captureUnknownKeyWarnings(t)
 	base := baseConfig(t)

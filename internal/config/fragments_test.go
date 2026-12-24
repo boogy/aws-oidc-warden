@@ -797,7 +797,7 @@ func twoIssuerFragBase(t *testing.T, fragments ...string) *Config {
 func TestFragmentDefaultIssuerBindsOnlyItsOwnEntries(t *testing.T) {
 	dir := t.TempDir()
 	const role = "arn:aws:iam::111111111111:role/r"
-	fragA := a2Write(t, dir, "a.yaml", "default_issuer: \""+fragIssB+"\"\nrole_mappings:\n  - subject: \"a/app\"\n    roles: [\""+role+"\"]\nrole_groups:\n  - subjects: [\"a/grp\"]\n    defaults: {roles: [\""+role+"\"]}\n")
+	fragA := a2Write(t, dir, "a.yaml", "default_issuer: \""+fragIssB+"\"\nrole_mappings:\n  - subject: \"a/app\"\n    roles: [\""+role+"\"]\nrole_groups:\n  - subjects: [\"a/grp\"]\n    defaults: {roles: [\""+role+"\"]}\n  - subjects: [\"a/explicit\"]\n    issuer: \""+fragIssA+"\"\n    defaults: {roles: [\""+role+"\"]}\n")
 	fragB := a2Write(t, dir, "b.yaml", "role_mappings:\n  - subject: \"b/app\"\n    roles: [\""+role+"\"]\n")
 	fragBExplicit := a2Write(t, dir, "b2.yaml", "role_mappings:\n  - subject: \"b/app\"\n    issuer: \""+fragIssA+"\"\n    roles: [\""+role+"\"]\n")
 
@@ -819,7 +819,7 @@ func TestFragmentDefaultIssuerBindsOnlyItsOwnEntries(t *testing.T) {
 		for _, m := range cfg.effective {
 			byIssuer[m.resolvedSubject] = m.Issuer
 		}
-		assert.Equal(t, map[string]string{"a/app": fragIssB, "a/grp": fragIssB, "b/app": fragIssA}, byIssuer)
+		assert.Equal(t, map[string]string{"a/app": fragIssB, "a/grp": fragIssB, "a/explicit": fragIssA, "b/app": fragIssA}, byIssuer)
 
 		ok, _ := cfg.AuthorizeRoles(fragIssB, "a/app", map[string]any{})
 		assert.True(t, ok)

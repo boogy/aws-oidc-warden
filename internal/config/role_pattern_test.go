@@ -222,6 +222,14 @@ func TestRolePatternCaseVariantKeepsEarlierLiteralScoping(t *testing.T) {
     roles:
       - role_pattern: 'arn:aws:iam::111111111111:role/[^ ]*/deploy-.+'
 `, "arn:aws:iam::111111111111:role/x/deploy-web", true, true},
+		{"earlier wide-subject case variant before a later exact-subject pattern", `role_mappings:
+  - subject: "acme/.+"
+    session_policy: '{"Version":"2012-10-17"}'
+    roles: ["arn:aws:iam::111111111111:role/Deploy-web"]
+  - subject: "acme/app"
+    roles:
+      - role_pattern: 'arn:aws:iam::111111111111:role/deploy-.+'
+`, "arn:aws:iam::111111111111:role/deploy-web", true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

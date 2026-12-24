@@ -77,6 +77,29 @@ func TestServiceLoadIgnoresCallerCancellation(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestServiceLoadTimeoutLeavesRoomForTheKMSRetry(t *testing.T) {
+	for sign, want := range map[time.Duration]time.Duration{
+		2 * time.Second: 3 * time.Second,
+		5 * time.Second: 5 * time.Second,
+		8 * time.Second: 6 * time.Second,
+	} {
+		t.Run(sign.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := testCfg()
+				cfg.SignTimeout = sign
+				var got time.Duration
+				s := NewService(cfg, func(ctx context.Context) ([]LoadedKey, error) {
+					deadline, _ := ctx.Deadline()
+					got = time.Until(deadline)
+					return nil, errors.New("stop")
+				})
+				require.Error(t, s.Warm(t.Context()))
+				require.Equal(t, want, got)
+			})
+		})
+	}
+}
+
 func TestServiceLoadsOnce(t *testing.T) {
 	t.Run("concurrent", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
