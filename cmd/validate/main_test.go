@@ -582,7 +582,7 @@ func TestRunMappingsFlag(t *testing.T) {
 	}
 }
 
-func TestMainRejectsIgnoredFlags(t *testing.T) {
+func TestMainExitsWithError(t *testing.T) {
 	if args := os.Getenv("TEST_MAIN_ARGS"); args != "" {
 		os.Args = append([]string{"validate"}, strings.Split(args, "\n")...)
 		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
@@ -598,10 +598,11 @@ func TestMainRejectsIgnoredFlags(t *testing.T) {
 		{"flag after a positional argument", "unexpected argument", []string{"-offline", "true", "-strict"}},
 		{"empty -mappings", "-mappings is empty", []string{"-mappings", ""}},
 		{"empty -sources", "-sources is empty", []string{"-sources", ""}},
+		{"warning with -strict", "-strict: 2 warning(s) logged above", []string{"-offline", "-strict"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"-config", cfg}, tc.args...)
-			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMainRejectsIgnoredFlags$")
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMainExitsWithError$")
 			cmd.Env = append(os.Environ(), "TEST_MAIN_ARGS="+strings.Join(args, "\n"))
 			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError

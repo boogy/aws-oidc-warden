@@ -128,6 +128,7 @@ type ctxCapturingS3 struct {
 	hasDeadli []bool
 	taggings  []string
 	buckets   []string
+	keys      []string
 }
 
 func (c *ctxCapturingS3) PutObject(ctx context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
@@ -138,7 +139,21 @@ func (c *ctxCapturingS3) PutObject(ctx context.Context, in *s3.PutObjectInput, _
 		c.taggings = append(c.taggings, *in.Tagging)
 	}
 	c.buckets = append(c.buckets, *in.Bucket)
+	c.keys = append(c.keys, *in.Key)
 	return &s3.PutObjectOutput{}, nil
+}
+
+func TestWriteRecord_KeysDifferWithinOneSecond(t *testing.T) {
+	l := NewS3Logger(&gtvcfg.Config{LogToS3: true, LogBucket: "audit-bucket"})
+	spy := &ctxCapturingS3{}
+	l.SetS3Client(spy)
+	now := time.Now()
+	l.SetTimeNow(func() time.Time { return now })
+
+	require.NoError(t, l.WriteRecord(t.Context(), []byte("a")))
+	require.NoError(t, l.WriteRecord(t.Context(), []byte("b")))
+	require.Len(t, spy.keys, 2)
+	assert.NotEqual(t, spy.keys[0], spy.keys[1])
 }
 
 func TestWriteRecord_InheritsCallerDeadline(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/aws-sdk-go-v2/service/sts/types"
+	"github.com/aws/smithy-go"
 	gtvcfg "github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
@@ -39,7 +40,9 @@ type AwsConsumerInterface interface {
 type cachedCreds struct {
 	key      string
 	provider aws.CredentialsProvider
+	assumed  time.Time
 	expires  time.Time
+	renew    bool // IAM denied a read: replace once a new AssumeRole succeeds
 }
 
 // AwsConsumer is the implementation of AwsConsumerInterface
@@ -123,7 +126,7 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 	a.mu.Lock()
 	c, ok := a.spokeCache[slot]
 	a.mu.Unlock()
-	if ok && c.key == key && a.now().Before(c.expires) {
+	if ok && c.key == key && !c.renew && a.now().Before(c.expires) {
 		return c.provider, nil
 	}
 
@@ -133,12 +136,17 @@ func (a *AwsConsumer) spokeCredsFor(ctx context.Context, partition, account stri
 		a.mu.Lock()
 		c, ok := a.spokeCache[slot]
 		a.mu.Unlock()
-		if ok && c.key == key && a.now().Before(c.expires) {
+		usable := ok && c.key == key && a.now().Before(c.expires)
+		if usable && !c.renew {
 			return c.provider, nil
 		}
 		assumeCtx, cancel := context.WithTimeout(flightCtx, sharedCallTimeout)
 		defer cancel()
-		return a.assumeSpoke(assumeCtx, cfg, partition, account, key)
+		provider, err := a.assumeSpoke(assumeCtx, cfg, partition, account, key)
+		if err != nil && usable && a.keepSpoke(slot, c.provider) {
+			return c.provider, nil
+		}
+		return provider, err
 	})
 	select {
 	case res := <-ch:
@@ -200,10 +208,47 @@ func (a *AwsConsumer) assumeSpoke(ctx context.Context, cfg *gtvcfg.Config, parti
 
 	a.mu.Lock()
 	if live := a.cfg(); live != nil && live.CrossAccount != nil && spokeCacheKey(partition, account, live.CrossAccount) == key {
-		a.spokeCache[partition+"\x00"+account] = cachedCreds{key: key, provider: provider, expires: expires}
+		a.spokeCache[partition+"\x00"+account] = cachedCreds{key: key, provider: provider, assumed: a.now(), expires: expires}
 	}
 	a.mu.Unlock()
 	return provider, nil
+}
+
+// spokeReassumeAfter limits re-assumes to one per account and interval: a caller can cause AccessDenied at will.
+const spokeReassumeAfter = time.Minute
+
+// keepSpoke puts creds back in use for another interval after a failed renewal; false if they were replaced.
+func (a *AwsConsumer) keepSpoke(slot string, creds aws.CredentialsProvider) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, ok := a.spokeCache[slot]
+	if !ok || c.provider != creds {
+		return false
+	}
+	c.assumed, c.renew = a.now(), false
+	a.spokeCache[slot] = c
+	return true
+}
+
+// renewRejectedSpoke makes the next read assume the spoke role again after IAM rejected creds with err.
+func (a *AwsConsumer) renewRejectedSpoke(partition, account string, creds aws.CredentialsProvider, err error) {
+	apiErr, ok := errors.AsType[smithy.APIError](err)
+	if !ok {
+		return
+	}
+	switch apiErr.ErrorCode() {
+	case "AccessDenied", "InvalidClientTokenId", "ExpiredToken":
+	default:
+		return
+	}
+	slot := partition + "\x00" + account
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c, ok := a.spokeCache[slot]; ok && c.provider == creds && utils.PastDeadline(a.now(), c.assumed.Add(spokeReassumeAfter)) {
+		// Kept until replaced: a denial may concern only one role, and the entry carries the re-assume limit.
+		c.renew = true
+		a.spokeCache[slot] = c
+	}
 }
 
 // AssumeRoleWithWebIdentity exchanges an OIDC token for credentials without SigV4 signing.
@@ -628,6 +673,9 @@ func (a *AwsConsumer) readRoleTags(ctx context.Context, key, roleARN string) (ma
 		out, err = a.AWS.GetRole(ctx, input)
 	} else {
 		out, err = a.AWS.GetRoleAs(ctx, input, creds)
+		if err != nil {
+			a.renewRejectedSpoke(utils.ARNPartition(roleARN), account, creds, err)
+		}
 	}
 	if err != nil {
 		err = fmt.Errorf("get role %s: %w", roleName, err)
