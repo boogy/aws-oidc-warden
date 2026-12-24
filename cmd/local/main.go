@@ -50,7 +50,6 @@ func main() {
 
 	versionInfo := version.Get()
 	logevent.Info(ctx, logger, logevent.AppStart, "starting AWS OIDC Warden local server",
-		slog.String("version", versionInfo.Version),
 		slog.String("commit", versionInfo.Commit),
 		slog.String("date", versionInfo.Date),
 	)

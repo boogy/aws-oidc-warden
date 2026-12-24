@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `FuzzLiteralEdgeComesFromLiterals` keeps its replacement character out of character classes as well as literals, so `make fuzz` no longer fails on a pattern the parser folds into a class (`\x01|0`).
 - `FuzzParseFragmentOnlyAllowedKeys` accepts an object holding only empty objects and a dotted key such as `role_sets.x`, both of which the fragment check allows, so `make fuzz` no longer stops there.
 - `FuzzIsUniversalIsSound` skips patterns with an anchor inside a group or alternative, such as `.|.^.*`, which the universal-pattern check refuses on purpose, so `make fuzz` no longer stops there.
+- `make fuzz` stops with an error when a package's tests do not compile; it skipped that package and exited 0.
 - Release notes leave out scoped `docs`, `test`, `ci` and `build` commits and list breaking `feat!:` and `fix!:` commits under their own headings.
 - A startup still waiting on a remote config source after 5s logs `config.load.waiting`, so a blocked network path is visible before Lambda stops the init.
 - In `self` mode, an issuer whose `jwks_uri` (or `issuer`, when discovery is used) is malformed or not HTTPS logs the `issuer_url_insecure` warning at load, which fails `validate -strict`; its tokens were already denied.
@@ -63,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, which limits how long a suspended host can keep them past their limit.
 - `validate`, `idp-export` and the local server now exit with an error on a stray argument; every flag after it was ignored, so `validate -offline true -strict` never applied `-strict`.
 - `validate` rejects an empty `-mappings` or `-sources`, such as an unset CI variable; it checked the deployed S3 files instead of the local ones.
+- The local server's `app.start` log line has the `version` key once; it was written twice, which strict JSON parsers reject.
 - A session policy that S3 could not serve because of throttling, a server fault or the network now answers `503 session_policy_unavailable`, which clients may retry, instead of `500 policy_error`, which they treat as final.
 - Config fragments are fetched up to 16 at a time instead of one after another, so many fragments or a slow S3 no longer keep a refresh from finishing until every request gets `503 config_stale`.
 - A stalled STS or IAM call that several requests share (hub identity, spoke role, role tags) is dropped after 15s instead of 30s, so later requests recover sooner.
