@@ -50,6 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A negative `config_reload_interval`, which is ignored, logs the `reload_interval_negative` warning, which fails `validate -strict`.
 - A config directory the service may not search, such as `/etc/aws-oidc-warden/`, logs the `config_dir_unreadable` warning before the next directory is used; it was skipped silently.
 - A `role_sets` name containing a dot, which never worked, now fails with an error that says so.
+- `log_to_s3: true` without a `log_bucket` now logs the `audit_trail_inactive` warning when `audit_required` is `false` too, which fails `validate -strict`, and when a reload causes it; the S3 audit records were dropped silently.
+- With `log_to_s3: true`, a `log_bucket` with leading or trailing whitespace now logs the `log_bucket_whitespace` warning, which fails `validate -strict`; S3 refused every audit write.
 
 ### Fixed
 

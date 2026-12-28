@@ -540,6 +540,75 @@ func TestOverlayFetchUsesConditionalGet(t *testing.T) {
 	assert.True(t, p.Get().LogClaimValues, "an unchanged overlay must still be applied")
 }
 
+type bodyOverlayConsumer struct {
+	aws.AwsConsumerInterface
+	body string
+}
+
+func (c bodyOverlayConsumer) GetS3ObjectIfChanged(context.Context, string, string, string, string) ([]byte, string, error) {
+	return []byte(c.body), `"e1"`, nil
+}
+
+func TestBuildConfigProviderWarnsWhenAuditBucketMissing(t *testing.T) {
+	tests := []struct {
+		name          string
+		auditRequired bool
+		logToS3       bool
+		bucket        string
+		overlay       string
+		want          int
+	}{
+		{name: "no bucket", logToS3: true, want: 1},
+		{name: "bucket set", logToS3: true, bucket: "audit"},
+		{name: "s3 audit off"},
+		{name: "overlay supplies the bucket", logToS3: true, overlay: "log_bucket: audit\n"},
+		{name: "overlay supplies something else", logToS3: true, overlay: "log_level: info\n", want: 1},
+		{name: "audit_required already warns on load", auditRequired: true, logToS3: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := bootstrapBaseConfig(t, nil)
+			cfg.AuditRequired, cfg.LogToS3, cfg.LogBucket = tt.auditRequired, tt.logToS3, tt.bucket
+			if tt.overlay != "" {
+				cfg.S3ConfigBucket, cfg.S3ConfigPath, cfg.S3ConfigBucketOwner = "bucket", "config.yaml", "123456789012"
+			}
+			buf := captureLogs(t)
+			_, err := BuildConfigProvider(cfg, bodyOverlayConsumer{body: tt.overlay})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, strings.Count(buf.String(), `"warning":"audit_trail_inactive"`))
+		})
+	}
+}
+
+func TestBuildConfigProviderWarnsWhenLogBucketHasSpaces(t *testing.T) {
+	tests := []struct {
+		name    string
+		logToS3 bool
+		bucket  string
+		overlay string
+		want    int
+	}{
+		{name: "blank", logToS3: true, bucket: " ", want: 1},
+		{name: "padded", logToS3: true, bucket: "audit ", want: 1},
+		{name: "clean", logToS3: true, bucket: "audit"},
+		{name: "s3 audit off", bucket: "audit "},
+		{name: "overlay replaces it", logToS3: true, bucket: " ", overlay: "log_bucket: audit\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := bootstrapBaseConfig(t, nil)
+			cfg.AuditRequired, cfg.LogToS3, cfg.LogBucket = true, tt.logToS3, tt.bucket
+			if tt.overlay != "" {
+				cfg.S3ConfigBucket, cfg.S3ConfigPath, cfg.S3ConfigBucketOwner = "bucket", "config.yaml", "123456789012"
+			}
+			buf := captureLogs(t)
+			_, err := BuildConfigProvider(cfg, bodyOverlayConsumer{body: tt.overlay})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, strings.Count(buf.String(), `"warning":"log_bucket_whitespace"`))
+		})
+	}
+}
+
 func TestNewIdPServiceWithoutIdPWarnsWhenReloadAddsBlock(t *testing.T) {
 	buf := captureLogs(t)
 	overlay := []byte("log_level: info\n")
