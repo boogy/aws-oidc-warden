@@ -81,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A DynamoDB or S3 cache `Get` that races a concurrent `Set` now returns the newer local entry instead of the stale remote value.
 - A failed JWKS refetch no longer denies a newly rotated `kid` for the full `jwks_refetch_cooldown`; the key is retried once the 5s failure memo expires.
 - A space after a comma in `AOW_CONFIG_FRAGMENTS` or `AOW_IDP_KMS_ALLOWED_REGIONS` no longer fails the load.
+- A list setting written as one comma-separated string, such as `audiences: 'a, b'`, no longer keeps the space after the comma, which made the later entries never match. An S3 overlay now also trims `config_fragments` and `idp.kms_allowed_regions`, as the base file does.
 - Concurrent requests with a newly rotated `kid` wait for the refetch already running instead of being denied; they never start one.
 - A `kid` published while an older JWKS fetch was running is fetched once more instead of being denied for the full `jwks_refetch_cooldown`.
 - A request that has already timed out no longer uses up the JWKS refetch for a newly rotated `kid`, which denied other callers' valid tokens for a few seconds.
