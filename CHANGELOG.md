@@ -80,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tokens carrying a JWS `crit` header are denied in `self` and `alb` modes, as RFC 7515 requires of a recipient that understands no extensions.
 - A slow DynamoDB or S3 cache read no longer replaces a newer JWKS that a concurrent refetch stored in the local tier.
 - A DynamoDB or S3 cache `Get` that races a concurrent `Set` now returns the newer local entry instead of the stale remote value.
+- After a JWKS prefetch that fails at startup without hanging, the first request fetches the keys again; it was refused with `503` for up to 5s.
 - A failed JWKS refetch no longer denies a newly rotated `kid` for the full `jwks_refetch_cooldown`; the key is retried once the 5s failure memo expires.
 - A space after a comma in `AOW_CONFIG_FRAGMENTS` or `AOW_IDP_KMS_ALLOWED_REGIONS` no longer fails the load.
 - A list setting written as one comma-separated string, such as `audiences: 'a, b'`, no longer keeps the space after the comma, which made the later entries never match. An S3 overlay now also trims `config_fragments` and `idp.kms_allowed_regions`, as the base file does.
