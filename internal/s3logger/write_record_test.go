@@ -38,6 +38,24 @@ func TestWriteRecord_UsesLiveBucketAfterReload(t *testing.T) {
 		"audit record went to the boot-time bucket, ignoring the rotated log_bucket")
 }
 
+func TestNoWriteWithoutBucketAfterReloadRemovesIt(t *testing.T) {
+	l := NewS3Logger(&gtvcfg.Config{LogToS3: false})
+	live := &gtvcfg.Config{LogToS3: true, LogBucket: "audit-bucket"}
+	l.SetConfigSource(func() *gtvcfg.Config { return live })
+	spy := &bucketCapturingS3{}
+	l.clientFactory = func(context.Context) (s3ClientInterface, error) { return spy, nil }
+	require.NoError(t, l.WriteRecord(t.Context(), []byte(`{"n":1}`)))
+
+	live = &gtvcfg.Config{LogToS3: true}
+	require.ErrorContains(t, l.WriteRecord(t.Context(), []byte(`{"n":2}`)), "no log_bucket")
+	require.NoError(t, l.writeLogToS3([]byte(`{"n":3}`)))
+	require.Error(t, l.Flush())
+
+	live = &gtvcfg.Config{LogToS3: true, LogBucket: "new-bucket"}
+	require.NoError(t, l.Flush())
+	require.Equal(t, []string{"audit-bucket", "new-bucket"}, spy.buckets)
+}
+
 func TestWriteRecord_FallsBackToSnapshotBucket(t *testing.T) {
 	l := NewS3Logger(&gtvcfg.Config{LogToS3: true, LogBucket: "only-bucket"})
 
