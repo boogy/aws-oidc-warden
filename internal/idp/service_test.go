@@ -60,21 +60,31 @@ func TestServiceRecoversAfterCooldown(t *testing.T) {
 	require.Equal(t, 2, calls)
 }
 
-func TestServiceLoadIgnoresCallerCancellation(t *testing.T) {
-	sg := newTestSigner(t)
-	s := NewService(testCfg(), func(ctx context.Context) ([]LoadedKey, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if _, ok := ctx.Deadline(); !ok {
-			return nil, errors.New("no deadline")
-		}
-		return []LoadedKey{{Signer: sg, Status: config.IdPKeyActive}}, nil
+func TestServiceLoadOutlivesCallerDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sg := newTestSigner(t)
+		calls := 0
+		s := NewService(testCfg(), func(ctx context.Context) ([]LoadedKey, error) {
+			calls++
+			select {
+			case <-time.After(2 * time.Second):
+				return []LoadedKey{{Signer: sg, Status: config.IdPKeyActive}}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err := s.KeySet(ctx)
+		require.ErrorIs(t, err, ErrUnavailable)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, 500*time.Millisecond, time.Since(start))
+
+		_, err = s.KeySet(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, calls)
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err := s.KeySet(ctx)
-	require.NoError(t, err)
 }
 
 func TestServiceLoadTimeoutLeavesRoomForTheKMSRetry(t *testing.T) {

@@ -92,7 +92,7 @@ func (s *Service) coolingDown() bool {
 }
 
 func (s *Service) loadOnce(ctx context.Context) (*KeySet, error) {
-	v, err, _ := s.sf.Do("load", func() (any, error) {
+	ch := s.sf.DoChan("load", func() (any, error) {
 		if ks := s.ks.Load(); ks != nil {
 			return ks, nil
 		}
@@ -113,8 +113,13 @@ func (s *Service) loadOnce(ctx context.Context) (*KeySet, error) {
 		s.ks.Store(ks)
 		return ks, nil
 	})
-	if err != nil {
-		return nil, err
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*KeySet), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return v.(*KeySet), nil
 }
