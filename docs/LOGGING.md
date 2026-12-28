@@ -339,7 +339,7 @@ Warn/Error lines carry context (never secrets). Query these by `eventType` (see 
 - Oversized token or cache/JWKS object → `cache.item.oversize`, `aws.s3.object.oversize`
 - Forced JWKS refetch, and cooldown-suppressed storms → `jwks.refetch.forced`, `jwks.refetch.rate_limited`
 - ALB key downloads rate-limited across `kid`s → `jwks.alb_key.rate_limited`
-- ALB key refetch failed while a cached key is still served → `jwks.alb_key.failure` (Warn)
+- ALB key download failed → `jwks.alb_key.failure` (Error; Warn while a cached key is still served)
 - Assume-role failure → `sts.assume_role.failure` (carries `stsErrorCode`)
 
 ## Suggested CloudWatch alerts

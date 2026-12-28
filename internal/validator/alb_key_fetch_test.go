@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -115,9 +117,16 @@ func TestALBKeyFetchOutageIsUnavailable(t *testing.T) {
 			}
 			a := NewALBExtractor(config.NewStaticProvider(&config.Config{}),
 				WithALBKeyEndpoint(url+"/%s"), WithALBHTTPClient(&http.Client{Timeout: time.Second}))
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
 			_, err := a.fetchPublicKey(context.Background(), "us-east-1", "kid")
 			if err == nil {
 				t.Fatal("fetch succeeded")
+			}
+			if got := strings.Contains(logs.String(), `"eventType":"jwks.alb_key.failure"`); got != tc.unavailable {
+				t.Fatalf("jwks.alb_key.failure logged = %v, want %v: %s", got, tc.unavailable, logs.String())
 			}
 			if got := errors.Is(err, ErrJWKSUnavailable); got != tc.unavailable {
 				t.Fatalf("errors.Is(err, ErrJWKSUnavailable) = %v, want %v (err: %v)", got, tc.unavailable, err)
