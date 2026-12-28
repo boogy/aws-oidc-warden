@@ -1123,6 +1123,18 @@ func (c *Config) Validate() error {
 		if err := checkSessionTagSet(iss.SessionTags); err != nil {
 			return fmt.Errorf("issuers[%d] (%s): session_tags: %w", i, iss.Issuer, err)
 		}
+		if _, ok := iss.SessionTags["required_claims"]; ok {
+			return fmt.Errorf("issuers[%d] (%s): session_tags key \"required_claims\" is an issuer setting; move it out of session_tags", i, iss.Issuer)
+		}
+		for _, key := range []string{"jwks_uri", "tag_prefix"} {
+			if _, ok := iss.SessionTags[key]; ok {
+				logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+					"session_tags key has the name of an issuer setting, which is not applied from there; if it is not meant as a tag, move it out of session_tags",
+					slog.String("warning", "issuer_setting_in_session_tags"),
+					slog.String("issuer", iss.Issuer),
+					slog.String("key", key))
+			}
+		}
 		warnEmptySessionTagClaims(iss.SessionTags, fmt.Sprintf("issuers[%d] (%s)", i, iss.Issuer))
 
 		if iss.TagPrefix != "" && !tagPrefixPattern.MatchString(iss.TagPrefix) {
