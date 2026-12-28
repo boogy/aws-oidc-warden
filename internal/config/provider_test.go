@@ -545,6 +545,65 @@ func TestProvider_ReloadWarnsOnUnpinnedPolicyBucket(t *testing.T) {
 	}
 }
 
+func TestProvider_ReloadWarnsWhenAuditBucketMissing(t *testing.T) {
+	const off, noBucket, bucket = "log_level: info\n", "log_to_s3: true\n", "log_to_s3: true\nlog_bucket: audit\n"
+	tests := []struct {
+		name     string
+		overlays []string
+		want     []int
+	}{
+		{"startup is left to bootstrap", []string{noBucket}, []int{0}},
+		{"s3 audit turned on without a bucket", []string{off, noBucket}, []int{0, 1}},
+		{"bucket removed", []string{bucket, noBucket}, []int{0, 1}},
+		{"still missing", []string{off, noBucket, noBucket + off}, []int{0, 1, 1}},
+		{"bucket set", []string{off, bucket}, []int{0, 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := captureUnknownKeyWarnings(t)
+			base := baseConfig(t)
+			base.AuditRequired = false
+			require.NoError(t, base.Validate())
+			var overlay string
+			p := NewProvider(base, time.Minute, "yaml", func(context.Context) ([]byte, error) { return []byte(overlay), nil })
+			for i, next := range tt.overlays {
+				overlay = next
+				require.NoError(t, p.Refresh(context.Background()))
+				assert.Equal(t, tt.want[i], strings.Count(logs.String(), "audit_trail_inactive"), "after refresh %d", i)
+			}
+		})
+	}
+}
+
+func TestProvider_ReloadWarnsWhenLogBucketHasSpaces(t *testing.T) {
+	const good, padded, blank = "log_bucket: audit\n", "log_bucket: \"audit \"\n", "log_bucket: \" \"\n"
+	tests := []struct {
+		name     string
+		overlays []string
+		want     []int
+	}{
+		{"startup is left to bootstrap", []string{padded}, []int{0}},
+		{"padded", []string{good, padded}, []int{0, 1}},
+		{"blank", []string{good, blank}, []int{0, 1}},
+		{"still padded", []string{good, padded, padded + "log_level: info\n"}, []int{0, 1, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := captureUnknownKeyWarnings(t)
+			base := baseConfig(t)
+			base.LogToS3 = true
+			require.NoError(t, base.Validate())
+			var overlay string
+			p := NewProvider(base, time.Minute, "yaml", func(context.Context) ([]byte, error) { return []byte(overlay), nil })
+			for i, next := range tt.overlays {
+				overlay = next
+				require.NoError(t, p.Refresh(context.Background()))
+				assert.Equal(t, tt.want[i], strings.Count(logs.String(), "log_bucket_whitespace"), "after refresh %d", i)
+			}
+		})
+	}
+}
+
 func TestProvider_ChangedFragmentTriggersReload(t *testing.T) {
 	const uri = "s3://bucket/frag.yaml"
 	store := newFakeFragmentStore()

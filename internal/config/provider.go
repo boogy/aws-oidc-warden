@@ -361,6 +361,16 @@ func (p *Provider) refreshLocked(ctx context.Context) error {
 		logevent.Warn(ctx, nil, logevent.PolicyS3OwnerUnpinned, "session policy bucket read without owner pin",
 			slog.String("bucket", b))
 	}
+	if reload && cfg.AuditBucketMissing() && !prev.AuditBucketMissing() {
+		logevent.Warn(ctx, nil, logevent.ConfigWarning,
+			"log_to_s3 is set but log_bucket is not; audit records may not reach S3 (decisions still log to CloudWatch)",
+			slog.String("warning", "audit_trail_inactive"))
+	}
+	if reload && cfg.LogBucketHasSpaces() && !prev.LogBucketHasSpaces() {
+		logevent.Warn(ctx, nil, logevent.ConfigWarning,
+			"log_bucket has leading or trailing whitespace; S3 refuses every audit write",
+			slog.String("warning", "log_bucket_whitespace"))
+	}
 	prevEnabled, enabled := prevIdP != nil && prevIdP.Enabled, cfg.IdP != nil && cfg.IdP.Enabled
 	if p.frozenIdP != nil && prevEnabled != enabled {
 		logevent.Warn(ctx, nil, logevent.ConfigIdPEnabledChanged, "idp.enabled changed by reload", slog.Bool("enabled", enabled), slog.Bool("blockPresent", cfg.IdP != nil))

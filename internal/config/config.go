@@ -1625,6 +1625,16 @@ func (c *Config) warnTinyDurations() {
 	}
 }
 
+// AuditBucketMissing reports S3 auditing without a bucket; with audit_required, Validate warns instead.
+func (c *Config) AuditBucketMissing() bool {
+	return c.LogToS3 && c.LogBucket == "" && !c.AuditRequired
+}
+
+// LogBucketHasSpaces reports an S3 audit bucket name with surrounding whitespace, which S3 refuses.
+func (c *Config) LogBucketHasSpaces() bool {
+	return c.LogToS3 && strings.TrimSpace(c.LogBucket) != c.LogBucket
+}
+
 // warnLongJWKSMaxAge warns when a removed signing key would stay cached for more than a day.
 func (c *Config) warnLongJWKSMaxAge() {
 	if c.IdP == nil || c.IdP.JWKSCacheMaxAge <= maxQuietJWKSMaxAge {

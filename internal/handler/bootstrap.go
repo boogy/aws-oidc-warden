@@ -252,9 +252,20 @@ func BuildConfigProvider(cfg *config.Config, consumer aws.AwsConsumerInterface, 
 	if err != nil {
 		return nil, err
 	}
-	if live := provider.Get(); live.S3SessionPolicyBucket != "" && live.SessionPolicyBucketOwner == "" {
+	live := provider.Get()
+	if live.S3SessionPolicyBucket != "" && live.SessionPolicyBucketOwner == "" {
 		logevent.Warn(context.Background(), nil, logevent.PolicyS3OwnerUnpinned, "session policy bucket read without owner pin",
 			slog.String("bucket", live.S3SessionPolicyBucket))
+	}
+	if live.AuditBucketMissing() {
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+			"log_to_s3 is set but log_bucket is not; no audit records are written to S3 (decisions still log to CloudWatch)",
+			slog.String("warning", "audit_trail_inactive"))
+	}
+	if live.LogBucketHasSpaces() {
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+			"log_bucket has leading or trailing whitespace; S3 refuses every audit write",
+			slog.String("warning", "log_bucket_whitespace"))
 	}
 	return provider, nil
 }
