@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- With `LOG_LEVEL` (or `-log-level`) at `warn` or `error`, messages from libraries, such as a recovered panic and its stack, are logged at that level; they were dropped.
 - An STS or IAM call, or an S3 read of the config or a session policy, whose connection hangs is retried after about 4s instead of using up the whole 10s request.
 - An audit write to S3 whose connection hangs is retried the same way; it used up its whole 10s and, with `audit_required`, denied the request.
 - An instance that starts while a multi-region KMS signing key's primary region is being changed can load the key; it answered 503 on the IdP path until the change finished.
