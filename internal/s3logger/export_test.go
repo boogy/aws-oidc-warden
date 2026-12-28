@@ -15,7 +15,8 @@ func (l *S3Logger) GetS3Config() S3LoggerConfig {
 }
 
 func (l *S3Logger) GenerateS3Key() string {
-	return l.generateS3Key()
+	_, prefix := l.target()
+	return l.generateS3Key(prefix)
 }
 
 func (l *S3Logger) SetS3ConfigOption(option func(*S3Logger) *S3Logger) {

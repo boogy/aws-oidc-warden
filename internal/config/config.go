@@ -706,7 +706,11 @@ func (c *Config) LoadConfig() error {
 		}
 		viper.SetConfigFile(f)
 	} else {
-		f, err := findConfigFile([]string{systemConfigDir, configPath}, configName, warnConfigDirSkipped)
+		dirs := []string{systemConfigDir}
+		if configPath != "" {
+			dirs = append(dirs, filepath.Clean(expandDir(configPath)))
+		}
+		f, err := findConfigFile(dirs, configName, warnConfigDirSkipped)
 		if err != nil {
 			return err
 		}
@@ -870,6 +874,10 @@ func mergeOverlay(c, next *Config, data []byte, format string, keepBaseOnly bool
 		return "", err
 	}
 
+	trimEach(next.ConfigFragments)
+	if next.IdP != nil {
+		trimEach(next.IdP.KMSAllowedRegions)
+	}
 	reapplyEnvOverrides(next)
 	var ignored []string
 	if keepBaseOnly {
@@ -1082,7 +1090,7 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("issuers[%d] (%s): audiences[%d] must not be empty", i, iss.Issuer, j)
 			}
 		}
-		if slices.Contains(iss.RequiredClaims, "") {
+		if slices.ContainsFunc(iss.RequiredClaims, func(name string) bool { return strings.TrimSpace(name) == "" }) {
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 				"required_claims has an empty name, so every token from this issuer is denied; remove it",
 				slog.String("warning", "required_claim_empty"),
@@ -1114,6 +1122,18 @@ func (c *Config) Validate() error {
 		}
 		if err := checkSessionTagSet(iss.SessionTags); err != nil {
 			return fmt.Errorf("issuers[%d] (%s): session_tags: %w", i, iss.Issuer, err)
+		}
+		if _, ok := iss.SessionTags["required_claims"]; ok {
+			return fmt.Errorf("issuers[%d] (%s): session_tags key \"required_claims\" is an issuer setting; move it out of session_tags", i, iss.Issuer)
+		}
+		for _, key := range []string{"jwks_uri", "tag_prefix"} {
+			if _, ok := iss.SessionTags[key]; ok {
+				logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+					"session_tags key has the name of an issuer setting, which is not applied from there; if it is not meant as a tag, move it out of session_tags",
+					slog.String("warning", "issuer_setting_in_session_tags"),
+					slog.String("issuer", iss.Issuer),
+					slog.String("key", key))
+			}
 		}
 		warnEmptySessionTagClaims(iss.SessionTags, fmt.Sprintf("issuers[%d] (%s)", i, iss.Issuer))
 

@@ -196,6 +196,7 @@ func (t *TokenValidator) WarmPrefetch(ctx context.Context) {
 	for _, spec := range t.currentSnapshot().registry {
 		wg.Go(func() {
 			if _, err := t.fetchJWKS(ctx, spec, false); err != nil {
+				t.jwksState.clearFailure(jwksCacheKey(spec))
 				logevent.Warn(ctx, nil, logevent.JWKSPrefetchFailure, "JWKS warm-prefetch failed; will fetch on first request",
 					issuerAttrs(spec.Issuer, slog.String("error", err.Error()))...)
 			}

@@ -407,6 +407,31 @@ func TestProcessMintSourceIdentity(t *testing.T) {
 	}
 }
 
+func TestProcessMintExchangeDenyAuditsSourceIdentity(t *testing.T) {
+	for _, logValues := range []bool{true, false} {
+		t.Run(fmt.Sprintf("log_claim_values=%t", logValues), func(t *testing.T) {
+			cfg := idpConfig(t, true, "", func(c *config.Config) {
+				c.LogClaimValues = logValues
+				c.IdP.SourceIdentity = strings.Repeat("a", 70)
+			})
+			cons := mockWI(t)
+			cons.wiErr = fmt.Errorf("%w: %w", gtvaws.ErrWebIdentityDenied, &smithy.GenericAPIError{Code: "AccessDenied"})
+			proc, sink, _ := idpProcessorFor(t, cfg, cons, idpClaims(nil))
+			var buf bytes.Buffer
+			_, err := mint(t, proc, handler.RequestData{}, &buf)
+			require.ErrorIs(t, err, handler.ErrIdPExchangeDenied)
+			rec := sink.last(t)
+			assert.Equal(t, "deny", rec["decision"])
+			assert.Equal(t, true, rec["sourceIdentityTruncated"])
+			if logValues {
+				assert.Equal(t, strings.Repeat("a", 52)+handler.SourceIdentityTail(nil), rec["sourceIdentity"])
+			} else {
+				assert.NotContains(t, rec, "sourceIdentity")
+			}
+		})
+	}
+}
+
 func TestProcessMintSourceIdentityClaimOff(t *testing.T) {
 	tests := []struct {
 		name string

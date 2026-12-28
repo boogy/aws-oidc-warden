@@ -53,6 +53,8 @@ func (c *localCache) beyondTTL(expiration time.Time) bool {
 	return expiration.After(time.Now().Add(ttl + remoteExpirySkew))
 }
 
+func (c *localCache) setMaxSize(n int) { c.maxSize = n }
+
 func (c *localCache) setTTLSource(src func() time.Duration) { c.liveTTL = src }
 
 func newLocalCache(maxSize int, defaultTTL time.Duration, backend string) *localCache {

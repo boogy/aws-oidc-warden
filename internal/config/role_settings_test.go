@@ -988,6 +988,9 @@ func TestInheritedConditionTypoWarnsOncePerSubject(t *testing.T) {
 		{"check_run_id is a GitHub claim", "check_run_id", `
       - "` + rsAudit + `"
 `, 0},
+		{"environment_node_id is a GitHub claim", "environment_node_id", `
+      - "` + rsAudit + `"
+`, 0},
 		{"repo_property_ custom properties are GitHub claims", "repo_property_business_unit", `
       - "` + rsAudit + `"
 `, 0},

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -117,19 +118,22 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 	if dir != "" {
 		consumer = nil
 	} else if offline {
-		var missing []string
-		for _, uri := range remoteSources(c) {
-			if _, ok := ov[uri]; !ok {
-				missing = append(missing, uri)
+		// An overridden overlay can replace the base sources, so only the merged list counts then.
+		if _, ok := ov[overlayURI(c)]; !ok {
+			var missing []string
+			for _, uri := range remoteSources(c) {
+				if _, ok := ov[uri]; !ok {
+					missing = append(missing, uri)
+				}
 			}
-		}
-		if len(missing) > 0 {
-			return nil, fmt.Errorf("offline: no -override for remote source: %s", strings.Join(missing, ", "))
+			if len(missing) > 0 {
+				return nil, offlineError(missing)
+			}
 		}
 		consumer = nil
 	}
 
-	local := &localSources{AwsConsumerInterface: consumer, files: ov, dir: dir, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}}
+	local := &localSources{AwsConsumerInterface: consumer, files: ov, dir: dir, limit: c.EffectiveMaxConfigBytes(), used: map[string]bool{}, missing: map[string]bool{}}
 	var opts []config.ProviderOption
 	for uri, path := range ov {
 		if !strings.Contains(uri, "://") {
@@ -137,6 +141,20 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 		}
 	}
 	cfg, err := handler.CheckConfig(c, local, opts...)
+	if err != nil && offline && dir == "" {
+		// The failed load stops at one source; a placeholder load reaches them all.
+		local.placeholder = true
+		logger := slog.Default()
+		slog.SetDefault(slog.New(slog.DiscardHandler))
+		_, _ = handler.BuildConfigProvider(c, local, opts...)
+		slog.SetDefault(logger)
+		if len(local.missing) > 0 {
+			if strings.Contains(mappingsKey, "://") && !local.used[mappingsKey] && !local.missing[overlayURI(c)] {
+				return nil, mappingsMovedError(mappingsKey)
+			}
+			return nil, offlineError(slices.Sorted(maps.Keys(local.missing)))
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +170,7 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 			continue
 		}
 		if uri == mappingsKey {
-			return nil, fmt.Errorf("-mappings: the S3 overlay moved mappings_file away from %s", uri)
+			return nil, mappingsMovedError(uri)
 		}
 		unused = append(unused, uri)
 	}
@@ -163,6 +181,14 @@ func run(c *config.Config, ov overrides, dir string, offline bool, consumer aws.
 	return cfg, nil
 }
 
+func mappingsMovedError(uri string) error {
+	return fmt.Errorf("-mappings: the S3 overlay moved mappings_file away from %s", uri)
+}
+
+func offlineError(missing []string) error {
+	return fmt.Errorf("offline: no -override for remote source: %s", strings.Join(missing, ", "))
+}
+
 // localSources is the S3 reader the provider fetches through, serving overridden objects from local files.
 type localSources struct {
 	aws.AwsConsumerInterface // nil when offline
@@ -171,6 +197,8 @@ type localSources struct {
 	limit                    int
 	mu                       sync.Mutex
 	used                     map[string]bool // guarded by mu while the provider fetches
+	missing                  map[string]bool // offline reads without an override; guarded by mu
+	placeholder              bool            // serve "{}" for a missing or unreadable source, to collect them all
 }
 
 func (l *localSources) read(bucket, key string) (data []byte, ok bool, err error) {
@@ -188,7 +216,13 @@ func (l *localSources) read(bucket, key string) (data []byte, ok bool, err error
 	}
 	if !ok {
 		if l.AwsConsumerInterface == nil {
-			return nil, false, fmt.Errorf("offline: no -override for remote source: %s", uri)
+			l.mu.Lock()
+			l.missing[uri] = true
+			l.mu.Unlock()
+			if l.placeholder {
+				return []byte("{}"), true, nil
+			}
+			return nil, false, offlineError([]string{uri})
 		}
 		return nil, false, nil
 	}
@@ -197,6 +231,9 @@ func (l *localSources) read(bucket, key string) (data []byte, ok bool, err error
 	l.mu.Unlock()
 	data, err = readCapped(path, l.limit)
 	if err != nil {
+		if l.placeholder {
+			return []byte("{}"), true, nil
+		}
 		return nil, true, fmt.Errorf("override %s: %w", uri, err)
 	}
 	return data, true, nil

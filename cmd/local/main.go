@@ -223,6 +223,8 @@ func localHandler(logger *slog.Logger, latency time.Duration, handlerFunc func(c
 		sourceIP := remoteIP(r.RemoteAddr)
 		reqCtx := logevent.WithRequest(r.Context(), logevent.Request{ID: requestID, SourceIP: sourceIP})
 
+		// Read before the simulated latency, which can outlast ReadTimeout.
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxLocalBodyBytes))
 		if latency > 0 {
 			time.Sleep(latency)
 		}
@@ -234,7 +236,6 @@ func localHandler(logger *slog.Logger, latency time.Duration, handlerFunc func(c
 			return
 		}
 
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxLocalBodyBytes))
 		var tooLarge *http.MaxBytesError
 		if err != nil && !errors.As(err, &tooLarge) {
 			logevent.Warn(reqCtx, logger, logevent.RequestRejected, "request rejected",

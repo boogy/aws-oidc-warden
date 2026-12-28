@@ -302,6 +302,9 @@ func (p *Provider) refreshLocked(ctx context.Context) error {
 	}
 
 	if err := cfg.validateMappingsSplit(); err != nil {
+		if p.fetch != nil {
+			return fmt.Errorf("invalid configuration after reload: %w", err)
+		}
 		return fmt.Errorf("invalid base configuration: %w", err)
 	}
 

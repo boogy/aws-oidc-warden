@@ -1145,6 +1145,34 @@ func TestValidate_FailedJWKSFetchIsNotRetriedWithinWindow(t *testing.T) {
 	assert.EqualValues(t, 2, jwksHits.Load(), "retries after the 5s window")
 }
 
+func TestWarmPrefetch_FailureDoesNotSuppressTheFirstRequestsFetch(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	keySet, err := json.Marshal(types.JWKS{Keys: []types.JSONWebKey{jwkFromKey("k1", &key.PublicKey)}})
+	require.NoError(t, err)
+	var healthy atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !healthy.Load():
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.URL.Path == "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": "http://" + r.Host, "jwks_uri": "http://" + r.Host + "/jwks"})
+		default:
+			_, _ = w.Write(keySet)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := githubIssuer(srv.URL, "aud")
+	require.NoError(t, cfg.Validate())
+	v, _ := clockedValidator(cfg, cache.NewMemoryCache())
+
+	v.WarmPrefetch(context.Background())
+	healthy.Store(true)
+	_, err = v.Validate(context.Background(), signToken(t, key, "k1", srv.URL, "aud"))
+	require.NoError(t, err)
+}
+
 func TestRefetch_ExpiredRequestDoesNotSpendTheSlot(t *testing.T) {
 	newKey, oldSet, newBody := rotationFixture(t)
 	const issuer = "http://127.0.0.1"

@@ -139,22 +139,19 @@ func (l *S3Logger) liveConfig() *gtvcfg.Config {
 	return l.config
 }
 
-// targetBucket returns the live log_bucket; every write path uses it so a rotation never splits records.
-func (l *S3Logger) targetBucket() string {
-	if c := l.liveConfig(); c != nil && c.LogBucket != "" {
-		return c.LogBucket
+// target returns the live bucket and prefix, read together so a reload cannot mix two configs in one write.
+func (l *S3Logger) target() (bucket, prefix string) {
+	bucket, prefix = l.s3Config.Bucket, l.s3Config.Prefix
+	if l.configSource == nil {
+		return bucket, prefix
 	}
-	return l.s3Config.Bucket
-}
-
-// targetPrefix returns the wired live config's log_prefix, else the boot prefix.
-func (l *S3Logger) targetPrefix() string {
-	if l.configSource != nil {
-		if c := l.configSource(); c != nil {
-			return c.LogPrefix
+	if c := l.configSource(); c != nil {
+		prefix = c.LogPrefix
+		if c.LogBucket != "" {
+			bucket = c.LogBucket
 		}
 	}
-	return l.s3Config.Prefix
+	return bucket, prefix
 }
 
 // loadS3Client is the production clientFactory.
@@ -311,7 +308,8 @@ func (l *S3Logger) flushBatch(ctx context.Context) error {
 
 	compressed, err := compressGzip(buf.Bytes())
 	if err == nil {
-		err = l.writeObject(ctx, l.targetBucket(), l.generateS3Key(), compressed, logevent.AuditFlushSuccess)
+		bucket, prefix := l.target()
+		err = l.writeObject(ctx, bucket, l.generateS3Key(prefix), compressed, logevent.AuditFlushSuccess)
 	} else {
 		err = fmt.Errorf("failed to compress log data: %w", err)
 	}
@@ -358,11 +356,11 @@ func (l *S3Logger) capPendingLocked() {
 	l.dropped += n
 }
 
-// generateS3Key generates a unique S3 key for the log file.
-func (l *S3Logger) generateS3Key() string {
+// generateS3Key generates a unique S3 key under prefix.
+func (l *S3Logger) generateS3Key(prefix string) string {
 	now := l.timeNow().UTC()
 	var parts []string
-	if p := strings.Trim(l.targetPrefix(), "/"); p != "" {
+	if p := strings.Trim(prefix, "/"); p != "" {
 		parts = append(parts, p)
 	}
 
@@ -417,17 +415,21 @@ func (l *S3Logger) writeObject(parent context.Context, s3Bucket, key string, bod
 		owner = aws.String(c.LogBucketOwner)
 	}
 
-	_, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:              aws.String(s3Bucket),
-		ExpectedBucketOwner: owner,
-		Key:                 aws.String(key),
-		Body:                bytes.NewReader(body),
-		ContentType:         aws.String("application/json"),
-		ContentEncoding:     aws.String("gzip"),
-		ChecksumAlgorithm:   types.ChecksumAlgorithmSha256,
-		Tagging:             aws.String(tags.Encode()),
-		Metadata:            metadata,
-	})
+	// With an empty bucket the SDK sends the first key segment as the bucket name.
+	err := errors.New("no log_bucket is configured")
+	if s3Bucket != "" {
+		_, err = client.PutObject(ctx, &s3.PutObjectInput{
+			Bucket:              aws.String(s3Bucket),
+			ExpectedBucketOwner: owner,
+			Key:                 aws.String(key),
+			Body:                bytes.NewReader(body),
+			ContentType:         aws.String("application/json"),
+			ContentEncoding:     aws.String("gzip"),
+			ChecksumAlgorithm:   types.ChecksumAlgorithmSha256,
+			Tagging:             aws.String(tags.Encode()),
+			Metadata:            metadata,
+		})
+	}
 
 	if err != nil {
 		logevent.Error(ctx, nil, logevent.AuditWriteFailure, "failed to write logs to S3",
@@ -471,7 +473,8 @@ func (l *S3Logger) WriteRecord(ctx context.Context, record []byte) error {
 		return fmt.Errorf("failed to compress audit record: %w", err)
 	}
 
-	return l.writeObject(ctx, l.targetBucket(), l.generateS3Key(), compressedData, logevent.AuditWriteSuccess)
+	bucket, prefix := l.target()
+	return l.writeObject(ctx, bucket, l.generateS3Key(prefix), compressedData, logevent.AuditWriteSuccess)
 }
 
 // BufferRecord appends a best-effort record to the batch; no-op when S3 logging is disabled.

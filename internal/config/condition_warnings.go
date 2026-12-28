@@ -41,7 +41,7 @@ func buildGitHubClaimNames() map[string]bool {
 	walk(reflect.TypeFor[types.Claims]())
 
 	// Claims GitHub issues that types.Claims does not model as a field.
-	for _, extra := range []string{"check_run_id", "environment", "enterprise", "enterprise_id", "issuer_scope"} {
+	for _, extra := range []string{"check_run_id", "environment", "environment_node_id", "enterprise", "enterprise_id", "issuer_scope"} {
 		names[extra] = true
 	}
 	return names

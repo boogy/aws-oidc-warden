@@ -67,9 +67,10 @@ type Cache interface {
 	Set(ctx context.Context, key string, value *types.JWKS, ttl time.Duration)
 }
 
-// FollowConfig makes c's TTL checks read cache.ttl from src on every lookup; call before first use.
+// FollowConfig sizes c's local tier from src once and makes its TTL checks read cache.ttl from src on every lookup; call before first use.
 func FollowConfig(c Cache, src func() *config.Config) {
 	if r, ok := c.(localTiered); ok {
+		r.localTier().setMaxSize(GetConfiguredMaxLocalSize(src()))
 		r.localTier().setTTLSource(func() time.Duration { return GetConfiguredTTL(src()) })
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 )
@@ -87,6 +89,42 @@ func TestLocalHandlerCapsBody(t *testing.T) {
 	if !called || gotLen != maxLocalBodyBytes || rec.Code != http.StatusBadRequest {
 		t.Errorf("code = %d, called = %v, body len = %d", rec.Code, called, gotLen)
 	}
+}
+
+type timedBody struct {
+	io.Reader
+	readAt time.Time
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	if b.readAt.IsZero() {
+		b.readAt = time.Now()
+	}
+	return b.Reader.Read(p)
+}
+
+func TestLocalHandlerReadsBodyBeforeSimulatedLatency(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const latency = time.Minute
+		start := time.Now()
+		var handledAt time.Time
+		stub := func(_ context.Context, ev events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+			handledAt = time.Now()
+			return events.APIGatewayProxyResponse{StatusCode: http.StatusOK, Body: ev.Body}, nil
+		}
+		body := &timedBody{Reader: strings.NewReader("{}")}
+		rec := httptest.NewRecorder()
+		localHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), latency, stub)(rec, httptest.NewRequest(http.MethodPost, "/verify", body))
+		if got := body.readAt.Sub(start); got != 0 {
+			t.Errorf("body read after %s, want before the simulated latency", got)
+		}
+		if got := handledAt.Sub(start); got != latency {
+			t.Errorf("handler ran after %s, want %s", got, latency)
+		}
+		if rec.Body.String() != "{}" {
+			t.Errorf("body = %q", rec.Body.String())
+		}
+	})
 }
 
 func TestNewMuxServesOnlyKnownPaths(t *testing.T) {
