@@ -106,6 +106,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.
 - `alb` mode works in AWS China (Beijing) and the EU Sovereign Cloud: `cn-north-1` and `eusc-de-east-1` fetch keys from AWS's documented endpoints instead of failing every request.
 - An S3 read that breaks off mid-body logs `aws.s3.get.failure` instead of `aws.s3.get.success`.
+- The local server reads the request body before it applies `-latency`; with a latency over 30s a request could fail with a 400.
 
 ### Dependencies
 
