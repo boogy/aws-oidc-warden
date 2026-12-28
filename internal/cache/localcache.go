@@ -38,6 +38,7 @@ type localCache struct {
 	maxSize    int
 	defaultTTL time.Duration
 	liveTTL    func() time.Duration
+	liveSize   func() int
 	backend    string
 }
 
@@ -53,7 +54,14 @@ func (c *localCache) beyondTTL(expiration time.Time) bool {
 	return expiration.After(time.Now().Add(ttl + remoteExpirySkew))
 }
 
-func (c *localCache) setMaxSize(n int) { c.maxSize = n }
+func (c *localCache) sizeLimit() int {
+	if c.liveSize != nil {
+		return c.liveSize()
+	}
+	return c.maxSize
+}
+
+func (c *localCache) setSizeSource(src func() int) { c.liveSize = src }
 
 func (c *localCache) setTTLSource(src func() time.Duration) { c.liveTTL = src }
 
@@ -116,7 +124,7 @@ func (c *localCache) putLocked(ctx context.Context, key string, value *types.JWK
 	}
 
 	// Evict only when adding a new key at capacity; overwrites don't grow the map
-	if _, exists := c.entries[key]; !exists && len(c.entries) >= c.maxSize {
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= c.sizeLimit() {
 		c.evictLRU(ctx)
 	}
 
