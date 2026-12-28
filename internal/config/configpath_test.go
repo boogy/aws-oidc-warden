@@ -52,6 +52,21 @@ func TestUseConfigFile(t *testing.T) {
 	}
 }
 
+func TestUseConfigFileTakesDirectoryLiterally(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("AOW_TEST_EMPTY", "")
+	t.Setenv("CONFIG_FILE", "")
+	t.Setenv("CONFIG_NAME", "config")
+	dir, sibling := filepath.Join(root, "a$AOW_TEST_EMPTY"), filepath.Join(root, "a")
+	for _, d := range []string{dir, sibling} {
+		require.NoError(t, os.Mkdir(d, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(d, "config.yaml"), nil, 0o600))
+	}
+
+	require.NoError(t, UseConfigFile(dir))
+	assert.Equal(t, filepath.Join(dir, "config.yaml"), os.Getenv("CONFIG_FILE"))
+}
+
 func TestLoadConfigReadsExactConfigFile(t *testing.T) {
 	viper.Reset()
 	t.Cleanup(viper.Reset)

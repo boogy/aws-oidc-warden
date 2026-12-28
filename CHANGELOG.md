@@ -63,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
 - Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, which limits how long a suspended host can keep them past their limit.
 - `validate`, `idp-export` and the local server now exit with an error on a stray argument; every flag after it was ignored, so `validate -offline true -strict` never applied `-strict`.
+- A directory given to `-config` whose name contains a `$` is used as written; the part after the `$` was expanded as a variable, so another directory's config could be loaded.
 - `validate` rejects an empty `-mappings` or `-sources`, such as an unset CI variable; it checked the deployed S3 files instead of the local ones.
 - The local server's `app.start` log line has the `version` key once; it was written twice, which strict JSON parsers reject.
 - A session policy that S3 could not serve because of throttling, a server fault or the network now answers `503 session_policy_unavailable`, which clients may retry, instead of `500 policy_error`, which they treat as final.

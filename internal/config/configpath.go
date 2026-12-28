@@ -49,10 +49,6 @@ var systemConfigDir = "/etc/aws-oidc-warden/"
 // findConfigFile returns <name>.<ext> from the first dir holding one, or "" if none does; a second supported candidate, or only an unsupported one, is an error. onSkip gets each dir that cannot be searched.
 func findConfigFile(dirs []string, name string, onSkip func(dir string, err error)) (string, error) {
 	for _, dir := range dirs {
-		if dir == "" {
-			continue
-		}
-		dir = expandDir(dir)
 		var found, unsupported []string
 		var statErr error
 		for _, ext := range viper.SupportedExts {
