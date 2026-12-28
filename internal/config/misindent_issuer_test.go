@@ -18,6 +18,18 @@ func TestRequiredClaimsUnderIssuerSessionTagsIsRejected(t *testing.T) {
 	require.NoError(t, c.MergeBytes([]byte(head+"    required_claims: [environment]\n"), "yaml"))
 }
 
+func TestRequiredClaimsUnderClaimMappingsIsRejected(t *testing.T) {
+	const head = "issuers:\n  - issuer: https://a.example\n    provider: github\n    audiences: [aud]\n    claim_mappings:\n      pipeline: pipeline_id\n"
+	for _, key := range []string{"required_claims", "Required_Claims"} {
+		t.Run(key, func(t *testing.T) {
+			c := &Config{RoleSessionName: "s1"}
+			require.ErrorContains(t, c.MergeBytes([]byte(head+"      "+key+": environment\n"), "yaml"), "is an issuer setting")
+		})
+	}
+	c := &Config{RoleSessionName: "s1"}
+	require.NoError(t, c.MergeBytes([]byte(head+"    required_claims: [environment]\n"), "yaml"))
+}
+
 func TestIssuerSettingUnderSessionTagsWarns(t *testing.T) {
 	for _, tc := range []struct {
 		line string
