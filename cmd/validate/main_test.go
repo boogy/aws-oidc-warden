@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -270,6 +271,111 @@ func (o overlayConsumer) GetS3ObjectIfChanged(_ context.Context, _, key, _, _ st
 		return nil, "", fmt.Errorf("unexpected fetch of %s", key)
 	}
 	return []byte(o.body), "etag", nil
+}
+
+func TestRunOfflineOverlayReplacesSources(t *testing.T) {
+	const withOverlay = baseYAML + "s3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n"
+	tests := []struct {
+		name      string
+		overlay   string
+		overrides []string
+		wantErr   string
+	}{
+		{
+			name:      "replaced fragment needs no override",
+			overlay:   "config_fragments: [\"s3://cfg/new.yaml\"]\n",
+			overrides: []string{"s3://cfg/new.yaml"},
+		},
+		{
+			name:    "every merged source without override is named",
+			overlay: "mappings_file: \"s3://cfg/m.yaml\"\nconfig_fragments: [\"s3://cfg/b.yaml\", \"s3://cfg/a.yaml\"]\n",
+			wantErr: "offline: no -override for remote source: s3://cfg/a.yaml, s3://cfg/b.yaml, s3://cfg/m.yaml",
+		},
+		{
+			name:    "kept fragment without override",
+			overlay: "log_level: \"info\"\n",
+			wantErr: "offline: no -override for remote source: s3://cfg/fragments/team-data.yaml",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			ov := overrides{"s3://cfg/overlay.yaml": writeFile(t, dir, "overlay.yaml", tt.overlay)}
+			for _, uri := range tt.overrides {
+				ov[uri] = writeFile(t, dir, "f.yaml", goodFragment)
+			}
+			cfg, err := run(loadBase(t, withOverlay), ov, "", true, nil, "")
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, cfg.RoleMappings, 1)
+		})
+	}
+}
+
+func TestRunOfflineMappingsMovedToAnotherObject(t *testing.T) {
+	const base = "mappings_file: \"s3://cfg/mappings.yaml\"\ns3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n"
+	tests := []struct {
+		name    string
+		overlay string
+		wantErr string
+	}{
+		{"overlay moves it", "mappings_file: \"s3://cfg/moved.yaml\"\n", "-mappings: the S3 overlay moved mappings_file away from s3://cfg/mappings.yaml"},
+		{"overlay keeps it", "log_level: \"info\"\n", "offline: no -override for remote source: s3://cfg/fragments/team-data.yaml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			c := loadBase(t, baseYAML+base)
+			ov := overrides{"s3://cfg/overlay.yaml": writeFile(t, dir, "overlay.yaml", tt.overlay)}
+			key, err := useMappings(c, ov, writeFile(t, dir, "m.yaml", goodFragment))
+			require.NoError(t, err)
+			_, err = run(c, ov, "", true, nil, key)
+			require.EqualError(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestRunOfflineMissingPinnedSourceLogsNoIntegrityError(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	c := loadBase(t, baseYAML+"s3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n")
+	overlay := "config_fragments: [\"s3://cfg/new.yaml\"]\nconfig_fragment_checksums:\n  - uri: \"s3://cfg/new.yaml\"\n    checksum: \"sha256:" + strings.Repeat("a", 64) + "\"\n"
+	ov := overrides{"s3://cfg/overlay.yaml": writeFile(t, t.TempDir(), "overlay.yaml", overlay)}
+	_, err := run(c, ov, "", true, nil, "")
+	require.EqualError(t, err, "offline: no -override for remote source: s3://cfg/new.yaml")
+	assert.NotContains(t, buf.String(), "integrity")
+}
+
+func TestRunOfflineUnreadableOverrideStillNamesEveryMissingSource(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	c := loadBase(t, baseYAML+"s3_config_bucket: \"cfg\"\ns3_config_path: \"overlay.yaml\"\n")
+	dir := t.TempDir()
+	ov := overrides{}
+	overlay := "config_fragments:\n"
+	// Enough unreadable overrides to fill every fetch slot, so the load fails before it reaches a missing source.
+	for i := range 32 {
+		uri := fmt.Sprintf("s3://cfg/bad%02d.yaml", i)
+		overlay += "  - \"" + uri + "\"\n"
+		ov[uri] = filepath.Join(dir, "absent.yaml")
+	}
+	var want []string
+	for i := range 60 {
+		uri := fmt.Sprintf("s3://cfg/f%02d.yaml", i)
+		overlay += "  - \"" + uri + "\"\n"
+		want = append(want, uri)
+	}
+	ov["s3://cfg/overlay.yaml"] = writeFile(t, dir, "overlay.yaml", overlay)
+	_, err := run(c, ov, "", true, nil, "")
+	require.EqualError(t, err, "offline: no -override for remote source: "+strings.Join(want, ", "))
+	assert.NotContains(t, buf.String(), "configuration reloaded")
 }
 
 func TestRunOverrideWithRemoteOverlay(t *testing.T) {

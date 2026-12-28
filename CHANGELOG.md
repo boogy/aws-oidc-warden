@@ -69,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The audit record of a refused web identity exchange now includes `sourceIdentity` and `sourceIdentityTruncated`, so a role trust policy that rejected the source identity can be diagnosed.
 - A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
 - Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, which limits how long a suspended host can keep them past their limit.
+- `validate -offline` passes when an overridden S3 overlay replaces the base `mappings_file` or `config_fragments`; it demanded an override for the replaced source, then rejected it as unused.
 - `validate`, `idp-export` and the local server now exit with an error on a stray argument; every flag after it was ignored, so `validate -offline true -strict` never applied `-strict`.
 - A directory given to `-config` whose name contains a `$` is used as written; the part after the `$` was expanded as a variable, so another directory's config could be loaded.
 - `validate` rejects an empty `-mappings` or `-sources`, such as an unset CI variable; it checked the deployed S3 files instead of the local ones.
