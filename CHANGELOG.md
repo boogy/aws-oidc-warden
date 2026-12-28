@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Config fragments are fetched up to 16 at a time instead of one after another, so many fragments or a slow S3 no longer keep a refresh from finishing until every request gets `503 config_stale`.
 - A stalled STS or IAM call that several requests share (hub identity, spoke role, role tags) is dropped after 15s instead of 30s, so later requests recover sooner.
 - `policy.s3_owner_unpinned` is also logged when a reload sets or changes `session_policy_bucket` without `session_policy_bucket_owner`; only startup logged it.
+- A condition on the GitHub claim `environment_node_id` no longer logs `condition_unknown_claim`, which failed `validate -strict`.
 - `docs/LOGGING.md` now says `matchedVia` also appears on requests denied after authorization; an alert on tag-auth credentials must also filter on `decision = "allow"`.
 - `docs/ARCHITECTURE.md` now gives a minimum Lambda timeout of 25s; with less, a stalled AWS call can end the function before it answers or writes a deny audit record.
 - The split-config example said to drop the `idp` block when running without AWS access, which fails to load; it now says to keep it.
