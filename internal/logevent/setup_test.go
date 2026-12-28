@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"log/slog"
 	"strings"
 	"testing"
@@ -88,5 +89,37 @@ func TestSetup_EndToEndNoDuplicateKeys(t *testing.T) {
 		if count := strings.Count(line, "\""+key+"\":"); count > 1 {
 			t.Errorf("key %q appears %d times, want at most 1: %s", key, count, line)
 		}
+	}
+}
+
+func TestSetup_KeepsStandardLogLinesAtEveryLevel(t *testing.T) {
+	prevDefault := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prevDefault) })
+	tests := []struct {
+		level slog.Level
+		want  string
+	}{
+		{slog.LevelDebug, "INFO"},
+		{slog.LevelInfo, "INFO"},
+		{slog.LevelWarn, "WARN"},
+		{slog.LevelError, "ERROR"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.level.String(), func(t *testing.T) {
+			var buf bytes.Buffer
+			level := new(slog.LevelVar)
+			Setup(&buf, level, "local")
+			level.Set(tt.level)
+
+			log.Printf("panic: %s\nstack", "boom")
+
+			var parsed map[string]any
+			if err := json.Unmarshal(buf.Bytes(), &parsed); err != nil {
+				t.Fatalf("output is not one JSON line: %v (%s)", err, buf.String())
+			}
+			if parsed["msg"] != "panic: boom\nstack" || parsed["level"] != tt.want || parsed[keyService] != serviceName {
+				t.Errorf("got %v, want the message at level %s with the base attrs", parsed, tt.want)
+			}
+		})
 	}
 }

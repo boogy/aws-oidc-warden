@@ -268,7 +268,7 @@ func TestGenerateS3Key_UsesUTC(t *testing.T) {
 		l.SetTimeNow(func() time.Time {
 			return time.Date(2026, 8, 21, 1, 30, 45, 0, time.FixedZone("CEST", 2*60*60))
 		})
-		assert.Equal(t, tc.want, l.generateS3Key(), "prefix %q", tc.prefix)
+		assert.Equal(t, tc.want, l.GenerateS3Key(), "prefix %q", tc.prefix)
 	}
 }
 

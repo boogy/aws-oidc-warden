@@ -152,6 +152,23 @@ func emptyEntryPolicyHookFunc() mapstructure.DecodeHookFuncType {
 	}
 }
 
+// commaListHookFunc splits a string into a list with entries trimmed; a blank entry stays so validation sees it.
+func commaListHookFunc() mapstructure.DecodeHookFuncType {
+	return func(_, to reflect.Type, data any) (any, error) {
+		s, ok := data.(string)
+		if !ok || s == "" || to != reflect.TypeFor[[]string]() {
+			return data, nil
+		}
+		list := strings.Split(s, ",")
+		for i, e := range list {
+			if e = strings.TrimSpace(e); e != "" {
+				list[i] = e
+			}
+		}
+		return list, nil
+	}
+}
+
 // decoderOptions returns the mapstructure options every config unmarshal must pass, re-composing viper's default hooks; md may be nil.
 func decoderOptions(md *mapstructure.Metadata) []viper.DecoderConfigOption {
 	return []viper.DecoderConfigOption{
@@ -163,6 +180,7 @@ func decoderOptions(md *mapstructure.Metadata) []viper.DecoderConfigOption {
 			stringToPatternsHookFunc(),
 			nilConditionHookFunc(),
 			mapstructure.StringToTimeDurationHookFunc(),
+			commaListHookFunc(),
 			mapstructure.StringToSliceHookFunc(","),
 		)),
 		// DecodeNil: affects only the keys the hooks above claim.
