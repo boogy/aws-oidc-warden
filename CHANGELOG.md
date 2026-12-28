@@ -60,6 +60,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When IAM rejects the cached credentials of a spoke role, for example after its sessions were revoked, the warden assumes the role again and repeats the read, at most once a minute per account; tag-auth for that account was denied until they expired, up to 55 minutes.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
+- The audit record of a refused web identity exchange now includes `sourceIdentity` and `sourceIdentityTruncated`, so a role trust policy that rejected the source identity can be diagnosed.
 - A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
 - Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, which limits how long a suspended host can keep them past their limit.
 - `validate`, `idp-export` and the local server now exit with an error on a stray argument; every flag after it was ignored, so `validate -offline true -strict` never applied `-strict`.
