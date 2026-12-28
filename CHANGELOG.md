@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `role_sets` member that is not a role ARN now logs a `role_set_not_arn` warning, which catches a setting indented under `role_sets` and fails `validate -strict`.
 - `session_policy`, `session_policy_file`, `session_duration`, `max_session_duration`, `role_session_name`, `allow_session_name`, `idp_token` and `allowed_accounts` are now rejected as per-mapping `session_tags` keys; a mis-indented one dropped its setting.
 - `required_claims` is now rejected as an issuer `session_tags` key; indented there with a single claim name, it became a tag and the claim was not required. Run `validate` before upgrading.
+- `required_claims` is now rejected as a `claim_mappings` key too; indented there, the claim was recorded for audit but not required.
 - `tag_prefix` or `jwks_uri` as an issuer `session_tags` key logs the `issuer_setting_in_session_tags` warning, which fails `validate -strict`; indented there by mistake, the setting is not applied.
 - An audit deny reason taken from an error is now cut to 1024 bytes; an unauthenticated token could add many kilobytes to its log line and S3 record.
 - The `error` and `reason` log attributes are now cut to 8 KiB; an issuer's oversized `jwks_uri` or redirect could write megabytes per request.

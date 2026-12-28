@@ -1112,6 +1112,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("issuers[%d] (%s): non-github issuers must define claim_mappings.subject", i, iss.Issuer)
 		}
 
+		if _, ok := iss.ClaimMappings["required_claims"]; ok {
+			return fmt.Errorf("issuers[%d] (%s): claim_mappings key \"required_claims\" is an issuer setting; move it out of claim_mappings", i, iss.Issuer)
+		}
 		// Only the subject mapping's value is constrained; other keys add auditable claims.
 		if claimName := iss.ClaimMappings["subject"]; nonIdentityClaims[claimName] {
 			return fmt.Errorf("issuers[%d] (%s): claim_mappings.subject cannot target claim %q: it is the same for every token this issuer mints (or carries no identity), so every caller would collapse onto one canonical subject", i, iss.Issuer, claimName)
