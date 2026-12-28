@@ -870,6 +870,10 @@ func mergeOverlay(c, next *Config, data []byte, format string, keepBaseOnly bool
 		return "", err
 	}
 
+	trimEach(next.ConfigFragments)
+	if next.IdP != nil {
+		trimEach(next.IdP.KMSAllowedRegions)
+	}
 	reapplyEnvOverrides(next)
 	var ignored []string
 	if keepBaseOnly {
@@ -1082,7 +1086,7 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("issuers[%d] (%s): audiences[%d] must not be empty", i, iss.Issuer, j)
 			}
 		}
-		if slices.Contains(iss.RequiredClaims, "") {
+		if slices.ContainsFunc(iss.RequiredClaims, func(name string) bool { return strings.TrimSpace(name) == "" }) {
 			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 				"required_claims has an empty name, so every token from this issuer is denied; remove it",
 				slog.String("warning", "required_claim_empty"),

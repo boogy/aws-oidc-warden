@@ -323,7 +323,7 @@ func TestEmptyRequiredClaimWarns(t *testing.T) {
 	for _, tc := range []struct {
 		claims []string
 		want   int
-	}{{[]string{"repository"}, 0}, {[]string{"repository", ""}, 1}} {
+	}{{[]string{"repository"}, 0}, {[]string{"repository", ""}, 1}, {[]string{"repository", " "}, 1}} {
 		cfg := tagCfg()
 		cfg.Issuers[0].RequiredClaims = tc.claims
 		logs := captureWarnings(t, func() { require.NoError(t, cfg.Validate()) })
