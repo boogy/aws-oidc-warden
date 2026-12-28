@@ -149,6 +149,7 @@ func (r *RequestProcessor) issueIdP(ctx context.Context, o *authzOutcome, role s
 	}
 	creds, err := r.consumer.AssumeRoleWithWebIdentity(ctx, role, sessionName, tok.Value, sessionPolicy, duration)
 	rec.TokenID = tok.ID
+	rec.SourceIdentity, rec.SourceIdentityTruncated = sourceIdentity, truncated
 	if errors.Is(err, aws.ErrAccountNotAllowed) {
 		return nil, r.refuse(ctx, o, "account_check", reasonAccountNotAllowed, "Target account not allowed", ErrAccountNotAllowed)
 	}
@@ -168,8 +169,6 @@ func (r *RequestProcessor) issueIdP(ctx context.Context, o *authzOutcome, role s
 
 	rec.setGrant(cfg, role, sessionName, policyRef, tags, creds.Expiration)
 	rec.AccessKeyID = *creds.AccessKeyId
-	rec.SourceIdentity = sourceIdentity
-	rec.SourceIdentityTruncated = truncated
 	rec.ProcessingMS = o.elapsed()
 
 	if err := r.finalizeAllow(ctx, log, cfg, rec); err != nil {

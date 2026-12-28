@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A boolean set to `""`, such as `audit_required: ""` from an unset template variable, now fails the load; it was read as `false`. Run `validate` before upgrading.
 - A `role_sets` member that is not a role ARN now logs a `role_set_not_arn` warning, which catches a setting indented under `role_sets` and fails `validate -strict`.
 - `session_policy`, `session_policy_file`, `session_duration`, `max_session_duration`, `role_session_name`, `allow_session_name`, `idp_token` and `allowed_accounts` are now rejected as per-mapping `session_tags` keys; a mis-indented one dropped its setting.
+- `required_claims` is now rejected as an issuer `session_tags` key; indented there with a single claim name, it became a tag and the claim was not required. Run `validate` before upgrading.
+- `required_claims` is now rejected as a `claim_mappings` key too; indented there, the claim was recorded for audit but not required.
+- `tag_prefix` or `jwks_uri` as an issuer `session_tags` key logs the `issuer_setting_in_session_tags` warning, which fails `validate -strict`; indented there by mistake, the setting is not applied.
 - An audit deny reason taken from an error is now cut to 1024 bytes; an unauthenticated token could add many kilobytes to its log line and S3 record.
 - The `error` and `reason` log attributes are now cut to 8 KiB; an issuer's oversized `jwks_uri` or redirect could write megabytes per request.
 - `default_issuer`, `role_sets`, `idp.paths` and other file-only settings can no longer be overridden by an undocumented `AOW_*` variable: `AOW_ROLE_SETS_<NAME>` replaced a role set's grants. Setting one now logs a `file_only_env` warning, which fails `validate -strict`; move its value into the config file before upgrading. `AOW_IDP_SIGN_TIMEOUT`, `AOW_IDP_JWKS_CACHE_MAX_AGE` and `AOW_IDP_KMS_ALLOWED_REGIONS` are now documented and also win over the S3 overlay.
@@ -44,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `session_tags` entry that names no claim, such as `ref:`, logs the `session_tag_without_claim` warning, which fails `validate -strict`; the tag was silently left off.
 - An empty string for `allowed_accounts`, `denied_accounts`, `required_claims` or `kms_allowed_regions` logs the `restriction_list_empty_string` warning, which fails `validate -strict`; it is read as an empty list, which restricts nothing. A list set by its environment variable is not reported.
 - An `idp.jwks_cache_max_age` over `24h` logs the `jwks_cache_max_age_long` warning, which fails `validate -strict`: caches may keep serving a removed signing key for that long.
+- A negative `config_reload_interval`, which is ignored, logs the `reload_interval_negative` warning, which fails `validate -strict`.
 - A config directory the service may not search, such as `/etc/aws-oidc-warden/`, logs the `config_dir_unreadable` warning before the next directory is used; it was skipped silently.
 - A `role_sets` name containing a dot, which never worked, now fails with an error that says so.
 - `log_to_s3: true` without a `log_bucket` now logs the `audit_trail_inactive` warning when `audit_required` is `false` too, which fails `validate -strict`, and when a reload causes it; the S3 audit records were dropped silently.
@@ -51,26 +55,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An S3 audit write takes its bucket and prefix from one config; a reload changing both at that moment could file the record under the new prefix in the old bucket.
 - An STS or IAM call, or an S3 read of the config or a session policy, whose connection hangs is retried after about 4s instead of using up the whole 10s request.
 - An audit write to S3 whose connection hangs is retried the same way; it used up its whole 10s and, with `audit_required`, denied the request.
 - An instance that starts while a multi-region KMS signing key's primary region is being changed can load the key; it answered 503 on the IdP path until the change finished.
 - With `jti_replay_protection`, a DynamoDB replay write whose connection hangs is retried after 1s; it used up its whole 2s and the request got a 503. Calls to DynamoDB that take over 1s to answer on every attempt now fail.
 - An S3 JWKS cache call whose connection hangs is retried after 1s; it used up its whole 2s and counted as a miss. S3 calls that take over 1s to answer on every attempt now count as a miss.
 - A KMS call for the IdP signing key whose connection hangs is retried after half of `idp.sign_timeout` (at least 1s, at most 4s); at the default it got a 503. Raise `sign_timeout` if KMS regularly takes over 1s to answer; 1s or less leaves no room for a retry.
+- A request that waits for the IdP signing keys to load now stops at its own 10s limit; a hung KMS could hold it up to 6s longer.
 - With `idp.sign_timeout` at `6s` or more, loading the signing keys also retries a hung KMS connection; the load gave up after 3s and the IdP path answered 503. A load may now take as long as `sign_timeout`, between 3s and 6s.
 - A JWKS, discovery or ALB key fetch no longer reuses a connection idle for over 90s; one the network had silently dropped made the fetch hang for 5s and answer 503.
+- On the IdP path, an STS token refusal is no longer reported as a retryable `503` because the issuer URL contains `fetch` or `retrieve`; it answers `403`.
 - When IAM rejects the cached credentials of a spoke role, for example after its sessions were revoked, the warden assumes the role again and repeats the read, at most once a minute per account; tag-auth for that account was denied until they expired, up to 55 minutes.
+- When a reload removes a `log_bucket` that was also set by a reload, audit writes now fail and the batch stays queued; they went to S3 with the start of the object key as the bucket name.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
+- The audit record of a refused web identity exchange now includes `sourceIdentity` and `sourceIdentityTruncated`, so a role trust policy that rejected the source identity can be diagnosed.
 - A request whose mappings are replaced by a concurrent refresh while its token is being verified now uses the new ones; the old ones could still grant a revoked role.
 - Cached signing keys, `jwks_uri` values and role tags now also expire by the wall clock, which limits how long a suspended host can keep them past their limit.
+- `validate -offline` passes when an overridden S3 overlay replaces the base `mappings_file` or `config_fragments`; it demanded an override for the replaced source, then rejected it as unused.
 - `validate`, `idp-export` and the local server now exit with an error on a stray argument; every flag after it was ignored, so `validate -offline true -strict` never applied `-strict`.
+- A directory given to `-config` whose name contains a `$` is used as written; the part after the `$` was expanded as a variable, so another directory's config could be loaded.
 - `validate` rejects an empty `-mappings` or `-sources`, such as an unset CI variable; it checked the deployed S3 files instead of the local ones.
 - The local server's `app.start` log line has the `version` key once; it was written twice, which strict JSON parsers reject.
+- With `LOG_LEVEL` (or `-log-level`) at `warn` or `error`, messages from libraries, such as a recovered panic and its stack, are logged at that level; they were dropped.
 - A session policy that S3 could not serve because of throttling, a server fault or the network now answers `503 session_policy_unavailable`, which clients may retry, instead of `500 policy_error`, which they treat as final.
 - Config fragments are fetched up to 16 at a time instead of one after another, so many fragments or a slow S3 no longer keep a refresh from finishing until every request gets `503 config_stale`.
 - A stalled STS or IAM call that several requests share (hub identity, spoke role, role tags) is dropped after 15s instead of 30s, so later requests recover sooner.
 - `policy.s3_owner_unpinned` is also logged when a reload sets or changes `session_policy_bucket` without `session_policy_bucket_owner`; only startup logged it.
+- A condition on the GitHub claim `environment_node_id` no longer logs `condition_unknown_claim`, which failed `validate -strict`.
 - `docs/LOGGING.md` now says `matchedVia` also appears on requests denied after authorization; an alert on tag-auth credentials must also filter on `decision = "allow"`.
 - `docs/ARCHITECTURE.md` now gives a minimum Lambda timeout of 25s; with less, a stalled AWS call can end the function before it answers or writes a deny audit record.
 - The split-config example said to drop the `idp` block when running without AWS access, which fails to load; it now says to keep it.
@@ -78,19 +91,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tokens carrying a JWS `crit` header are denied in `self` and `alb` modes, as RFC 7515 requires of a recipient that understands no extensions.
 - A slow DynamoDB or S3 cache read no longer replaces a newer JWKS that a concurrent refetch stored in the local tier.
 - A DynamoDB or S3 cache `Get` that races a concurrent `Set` now returns the newer local entry instead of the stale remote value.
+- After a JWKS prefetch that fails at startup without hanging, the first request fetches the keys again; it was refused with `503` for up to 5s.
 - A failed JWKS refetch no longer denies a newly rotated `kid` for the full `jwks_refetch_cooldown`; the key is retried once the 5s failure memo expires.
 - A space after a comma in `AOW_CONFIG_FRAGMENTS` or `AOW_IDP_KMS_ALLOWED_REGIONS` no longer fails the load.
+- A list setting written as one comma-separated string, such as `audiences: 'a, b'`, no longer keeps the space after the comma, which made the later entries never match. An S3 overlay now also trims `config_fragments` and `idp.kms_allowed_regions`, as the base file does.
 - Concurrent requests with a newly rotated `kid` wait for the refetch already running instead of being denied; they never start one.
 - A `kid` published while an older JWKS fetch was running is fetched once more instead of being denied for the full `jwks_refetch_cooldown`.
 - A request that has already timed out no longer uses up the JWKS refetch for a newly rotated `kid`, which denied other callers' valid tokens for a few seconds.
 - Requests waiting on a JWKS refetch that is cancelled or times out before it starts now get a retryable `503 issuer_keys_unavailable` instead of a 401.
 - A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
 - An overlay that writes `issuers`, `role_mappings`, `role_groups`, `config_fragment_checksums` or `idp.signing_keys` as a single map no longer inherits fields such as `roles` or `jwks_uri` from the base entry it replaces; `{}` now clears the list like `[]`.
+- An S3 overlay that adds role mappings next to `mappings_file` is now reported as an invalid configuration after reload; the error blamed the base configuration.
 - `AOW_MAX_TOKEN_BYTES` and `AOW_CACHE_MAX_LOCAL_SIZE` written in hex or octal keep their startup value once an overlay is merged; hex was skipped, so the overlay won, and `010000` turned from 4096 into 10000.
 - `AOW_IDP_*` variables, including `AOW_IDP_ENABLED=false`, now also apply to an `idp` block written only with dotted keys (`idp.enabled: true`); they were ignored at startup without a warning.
 - An overlay's `idp.issuer` that `AOW_IDP_ISSUER` overrides no longer resets a custom `idp.jwks_uri` and `idp.paths`, and an overlay that sets only `idp.paths.jwks` now updates a default `jwks_uri` to match.
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 - A hung log bucket holds a request that uploads the audit batch for at most 3s instead of 10s; the records stay queued, and timer and shutdown uploads keep the 10s limit.
+- The in-memory JWKS cache now makes room for issuers added by the S3 overlay; it was sized from the base config, so with more issuers than `cache.max_local_size` keys were evicted and fetched again.
 - With `audit_required` enforced but no audit sink (`cmd/local`), a request is refused before its `jti` is spent or STS is called, not after.
 - An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
 - A `jwks_uri` that returns 404 while re-discovery is down now returns a retryable `503 issuer_keys_unavailable` instead of a 401.
@@ -100,8 +117,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The warning for a misspelled claim under a `none_of` inside another `none_of` no longer says the mapping over-grants; the misspelled claim can never match, so the mapping grants less.
 - `fragment_checksums_pins_dropped` is now also logged when an overlay drops a pin and spells the fragment path differently, such as `./frag.yaml` for `frag.yaml`.
 - Cross-account `GetRole` calls and owner-pinned S3 reads now log their documented success, failure and oversize events.
+- An ALB key endpoint outage with no cached key now logs `jwks.alb_key.failure` at Error; only a failed refresh of a cached key was logged, so an alert on it missed an outage.
 - `alb` mode works in AWS China (Beijing) and the EU Sovereign Cloud: `cn-north-1` and `eusc-de-east-1` fetch keys from AWS's documented endpoints instead of failing every request.
 - An S3 read that breaks off mid-body logs `aws.s3.get.failure` instead of `aws.s3.get.success`.
+- The local server reads the request body before it applies `-latency`; with a latency over 30s a request could fail with a 400.
 
 ### Dependencies
 

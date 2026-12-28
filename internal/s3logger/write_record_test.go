@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +37,24 @@ func TestWriteRecord_UsesLiveBucketAfterReload(t *testing.T) {
 	require.NoError(t, l.WriteRecord(context.Background(), []byte(`{"decision":"allow"}`)))
 	require.Equal(t, []string{"rotated-bucket"}, spy.buckets,
 		"audit record went to the boot-time bucket, ignoring the rotated log_bucket")
+}
+
+func TestNoWriteWithoutBucketAfterReloadRemovesIt(t *testing.T) {
+	l := NewS3Logger(&gtvcfg.Config{LogToS3: false})
+	live := &gtvcfg.Config{LogToS3: true, LogBucket: "audit-bucket"}
+	l.SetConfigSource(func() *gtvcfg.Config { return live })
+	spy := &bucketCapturingS3{}
+	l.clientFactory = func(context.Context) (s3ClientInterface, error) { return spy, nil }
+	require.NoError(t, l.WriteRecord(t.Context(), []byte(`{"n":1}`)))
+
+	live = &gtvcfg.Config{LogToS3: true}
+	require.ErrorContains(t, l.WriteRecord(t.Context(), []byte(`{"n":2}`)), "no log_bucket")
+	require.NoError(t, l.writeLogToS3([]byte(`{"n":3}`)))
+	require.Error(t, l.Flush())
+
+	live = &gtvcfg.Config{LogToS3: true, LogBucket: "new-bucket"}
+	require.NoError(t, l.Flush())
+	require.Equal(t, []string{"audit-bucket", "new-bucket"}, spy.buckets)
 }
 
 func TestWriteRecord_FallsBackToSnapshotBucket(t *testing.T) {
@@ -268,4 +287,40 @@ func TestWriteObject_NilClient(t *testing.T) {
 
 	err := l.writeObject(context.Background(), "bucket", "key", []byte("test"), logevent.AuditFlushSuccess)
 	require.ErrorContains(t, err, "S3 client not initialized")
+}
+
+func TestWriteTakesBucketAndPrefixFromOneConfig(t *testing.T) {
+	cfgs := []*gtvcfg.Config{
+		{LogToS3: true, LogBucket: "a", LogPrefix: "a"},
+		{LogToS3: true, LogBucket: "b", LogPrefix: "b"},
+	}
+	tests := []struct {
+		name  string
+		write func(*S3Logger) error
+	}{
+		{"enforced", func(l *S3Logger) error { return l.WriteRecord(context.Background(), []byte("{}")) }},
+		{"batched", func(l *S3Logger) error {
+			l.logBatch = [][]byte{[]byte("{}")}
+			return l.Flush()
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := NewS3Logger(&gtvcfg.Config{})
+			reads := 0
+			l.SetConfigSource(func() *gtvcfg.Config { reads++; return cfgs[reads%2] })
+			var got *s3.PutObjectInput
+			l.SetS3Client(putFunc(func(in *s3.PutObjectInput) { got = in }))
+			require.NoError(t, tt.write(l))
+			require.NotNil(t, got)
+			assert.True(t, strings.HasPrefix(*got.Key, *got.Bucket+"/"), "bucket %q, key %q", *got.Bucket, *got.Key)
+		})
+	}
+}
+
+type putFunc func(*s3.PutObjectInput)
+
+func (f putFunc) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	f(in)
+	return &s3.PutObjectOutput{}, nil
 }

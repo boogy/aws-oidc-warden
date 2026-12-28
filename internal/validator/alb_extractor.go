@@ -389,6 +389,10 @@ func (a *ALBExtractor) fetchPublicKey(ctx context.Context, region, kid string) (
 					slog.String("kid", kid), slog.String("region", region), slog.String("error", err.Error()))
 				return stale, nil
 			}
+			if errors.Is(err, ErrJWKSUnavailable) {
+				logevent.Error(flightCtx, nil, logevent.JWKSALBKeyFailure, "ALB public key download failed; denying token",
+					slog.String("kid", kid), slog.String("region", region), slog.String("error", err.Error()))
+			}
 			return nil, err
 		}
 		a.keyCache.set(kid, key)
