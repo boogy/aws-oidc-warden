@@ -258,6 +258,21 @@ func TestFollowConfigSizesLocalTierFromMergedConfig(t *testing.T) {
 	}
 }
 
+func TestLocalTierGrowsWithIssuersAddedByReload(t *testing.T) {
+	live := &config.Config{Cache: &config.Cache{MaxLocalSize: 1}, Issuers: make([]config.IssuerConfig, 1)}
+	c := NewMemoryCache()
+	FollowConfig(c, func() *config.Config { return live })
+	live = &config.Config{Cache: live.Cache, Issuers: make([]config.IssuerConfig, 3)}
+	for i := range live.Issuers {
+		c.Set(t.Context(), fmt.Sprint(i), testJWKS("kid"), time.Minute)
+	}
+	for i := range live.Issuers {
+		if _, found := c.Get(t.Context(), fmt.Sprint(i)); !found {
+			t.Errorf("keys of issuer %d were evicted", i)
+		}
+	}
+}
+
 func TestLocalEntryExpiresByWallClockWhenMonotonicStops(t *testing.T) {
 	c := NewMemoryCache().(*memoryCache)
 	c.Set(t.Context(), "iss", testJWKS("withdrawn"), time.Hour)
