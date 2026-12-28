@@ -63,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A JWKS, discovery or ALB key fetch no longer reuses a connection idle for over 90s; one the network had silently dropped made the fetch hang for 5s and answer 503.
 - On the IdP path, an STS token refusal is no longer reported as a retryable `503` because the issuer URL contains `fetch` or `retrieve`; it answers `403`.
 - When IAM rejects the cached credentials of a spoke role, for example after its sessions were revoked, the warden assumes the role again and repeats the read, at most once a minute per account; tag-auth for that account was denied until they expired, up to 55 minutes.
+- When a reload removes a `log_bucket` that was also set by a reload, audit writes now fail and the batch stays queued; they went to S3 with the start of the object key as the bucket name.
 - With `audit_required`, the audit record of a denied request whose S3 write fails is queued for retry; it was missing from the S3 trail.
 - Behind an ALB that adds the client port to `X-Forwarded-For`, logs and audit records now include `sourceIp`; it was left out.
 - The audit record of a refused web identity exchange now includes `sourceIdentity` and `sourceIdentityTruncated`, so a role trust policy that rejected the source identity can be diagnosed.

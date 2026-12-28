@@ -415,17 +415,21 @@ func (l *S3Logger) writeObject(parent context.Context, s3Bucket, key string, bod
 		owner = aws.String(c.LogBucketOwner)
 	}
 
-	_, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:              aws.String(s3Bucket),
-		ExpectedBucketOwner: owner,
-		Key:                 aws.String(key),
-		Body:                bytes.NewReader(body),
-		ContentType:         aws.String("application/json"),
-		ContentEncoding:     aws.String("gzip"),
-		ChecksumAlgorithm:   types.ChecksumAlgorithmSha256,
-		Tagging:             aws.String(tags.Encode()),
-		Metadata:            metadata,
-	})
+	// With an empty bucket the SDK sends the first key segment as the bucket name.
+	err := errors.New("no log_bucket is configured")
+	if s3Bucket != "" {
+		_, err = client.PutObject(ctx, &s3.PutObjectInput{
+			Bucket:              aws.String(s3Bucket),
+			ExpectedBucketOwner: owner,
+			Key:                 aws.String(key),
+			Body:                bytes.NewReader(body),
+			ContentType:         aws.String("application/json"),
+			ContentEncoding:     aws.String("gzip"),
+			ChecksumAlgorithm:   types.ChecksumAlgorithmSha256,
+			Tagging:             aws.String(tags.Encode()),
+			Metadata:            metadata,
+		})
+	}
 
 	if err != nil {
 		logevent.Error(ctx, nil, logevent.AuditWriteFailure, "failed to write logs to S3",
