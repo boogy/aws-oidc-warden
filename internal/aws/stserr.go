@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -91,6 +92,11 @@ const (
 	roleMaxDurationHint  = "durationseconds exceeds the maxsessionduration"
 )
 
+// withoutURLs drops the words of s that hold a URL, whose text the operator chose.
+func withoutURLs(s string) string {
+	return strings.Join(slices.DeleteFunc(strings.Fields(s), func(w string) bool { return strings.Contains(w, "://") }), " ")
+}
+
 // classifyWebIdentityError wraps known STS failures in a marker error; others pass through unchanged.
 func classifyWebIdentityError(err error) error {
 	lower := strings.ToLower(err.Error())
@@ -102,6 +108,7 @@ func classifyWebIdentityError(err error) error {
 	case "idpcommunicationerror", "expiredtokenexception":
 		return fmt.Errorf("%w: %w", ErrWebIdentityUnavailable, err)
 	case "invalididentitytoken":
+		lower = withoutURLs(lower)
 		if strings.Contains(lower, idpFetchRetrieveHint) || strings.Contains(lower, idpFetchFetchHint) || strings.Contains(lower, idpFetchKeyHint) {
 			return fmt.Errorf("%w: %w", ErrWebIdentityUnavailable, err)
 		}
