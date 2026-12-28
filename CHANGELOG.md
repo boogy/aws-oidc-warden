@@ -87,6 +87,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Requests waiting on a JWKS refetch that is cancelled or times out before it starts now get a retryable `503 issuer_keys_unavailable` instead of a 401.
 - A condition on a mixed-case claim that the issuer or mapping declares no longer logs a false `condition_unknown_claim` warning, which failed `validate -strict`.
 - An overlay that writes `issuers`, `role_mappings`, `role_groups`, `config_fragment_checksums` or `idp.signing_keys` as a single map no longer inherits fields such as `roles` or `jwks_uri` from the base entry it replaces; `{}` now clears the list like `[]`.
+- An S3 overlay that adds role mappings next to `mappings_file` is now reported as an invalid configuration after reload; the error blamed the base configuration.
 - `AOW_MAX_TOKEN_BYTES` and `AOW_CACHE_MAX_LOCAL_SIZE` written in hex or octal keep their startup value once an overlay is merged; hex was skipped, so the overlay won, and `010000` turned from 4096 into 10000.
 - `AOW_IDP_*` variables, including `AOW_IDP_ENABLED=false`, now also apply to an `idp` block written only with dotted keys (`idp.enabled: true`); they were ignored at startup without a warning.
 - An overlay's `idp.issuer` that `AOW_IDP_ISSUER` overrides no longer resets a custom `idp.jwks_uri` and `idp.paths`, and an overlay that sets only `idp.paths.jwks` now updates a default `jwks_uri` to match.
