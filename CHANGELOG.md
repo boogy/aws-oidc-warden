@@ -94,6 +94,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An overlay's `idp.issuer` that `AOW_IDP_ISSUER` overrides no longer resets a custom `idp.jwks_uri` and `idp.paths`, and an overlay that sets only `idp.paths.jwks` now updates a default `jwks_uri` to match.
 - A hung config source now backs off instead of blocking one request every reload interval: a refresh of fresh mappings cut off by the request's deadline counts as a failure.
 - A hung log bucket holds a request that uploads the audit batch for at most 3s instead of 10s; the records stay queued, and timer and shutdown uploads keep the 10s limit.
+- The in-memory JWKS cache now makes room for issuers added by the S3 overlay; it was sized from the base config, so with more issuers than `cache.max_local_size` keys were evicted and fetched again.
 - With `audit_required` enforced but no audit sink (`cmd/local`), a request is refused before its `jti` is spent or STS is called, not after.
 - An issuer discovery, JWKS or ALB key response that breaks off mid-body now returns a retryable `503 issuer_keys_unavailable` instead of a 401, as does a request deadline that expires while waiting for an ALB key.
 - A `jwks_uri` that returns 404 while re-discovery is down now returns a retryable `503 issuer_keys_unavailable` instead of a 401.
