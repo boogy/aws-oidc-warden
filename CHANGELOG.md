@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `session_tags` entry that names no claim, such as `ref:`, logs the `session_tag_without_claim` warning, which fails `validate -strict`; the tag was silently left off.
 - An empty string for `allowed_accounts`, `denied_accounts`, `required_claims` or `kms_allowed_regions` logs the `restriction_list_empty_string` warning, which fails `validate -strict`; it is read as an empty list, which restricts nothing. A list set by its environment variable is not reported.
 - An `idp.jwks_cache_max_age` over `24h` logs the `jwks_cache_max_age_long` warning, which fails `validate -strict`: caches may keep serving a removed signing key for that long.
+- A negative `config_reload_interval`, which is ignored, logs the `reload_interval_negative` warning, which fails `validate -strict`.
 - A config directory the service may not search, such as `/etc/aws-oidc-warden/`, logs the `config_dir_unreadable` warning before the next directory is used; it was skipped silently.
 - A `role_sets` name containing a dot, which never worked, now fails with an error that says so.
 

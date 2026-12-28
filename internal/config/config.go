@@ -1597,6 +1597,7 @@ func (c *Config) Validate() error {
 	}
 	c.warnTinyDurations()
 	c.warnLongJWKSMaxAge()
+	c.warnNegativeReloadInterval()
 
 	if c.JWTValidation.Mode == "" {
 		c.JWTValidation.Mode = "self"
@@ -1655,6 +1656,18 @@ func (c *Config) warnLongJWKSMaxAge() {
 		slog.String("warning", "jwks_cache_max_age_long"),
 		slog.String("key", "idp.jwks_cache_max_age"),
 		slog.String("value", c.IdP.JWKSCacheMaxAge.String()))
+}
+
+// warnNegativeReloadInterval warns when config_reload_interval is negative, which is ignored.
+func (c *Config) warnNegativeReloadInterval() {
+	if c.ConfigReloadInterval >= 0 {
+		return
+	}
+	logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+		"config_reload_interval is negative and is ignored",
+		slog.String("warning", "reload_interval_negative"),
+		slog.String("key", "config_reload_interval"),
+		slog.String("value", c.ConfigReloadInterval.String()))
 }
 
 // warnUnfetchableIssuers warns per issuer whose key URL the JWKS fetch will refuse.
