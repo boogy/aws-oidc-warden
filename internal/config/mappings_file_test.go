@@ -145,6 +145,20 @@ func TestMappingsFileEnv(t *testing.T) {
 	require.Zero(t, *c.MappingsMaxStale)
 }
 
+func TestRefreshNamesReloadWhenOverlaySplitsMappings(t *testing.T) {
+	base := &Config{
+		Issuers:         singleIssuer("https://a.example", "x"),
+		RoleSessionName: "aow",
+		MappingsFile:    "/etc/warden/mappings.yaml",
+	}
+	require.NoError(t, base.validateMappingsSplit())
+	p := NewProvider(base, 0, "yaml", func(context.Context) ([]byte, error) {
+		return []byte("role_mappings:\n  - {subject: a/b, roles: [\"arn:aws:iam::111111111111:role/R\"]}\n"), nil
+	})
+	err := p.Refresh(t.Context())
+	require.ErrorContains(t, err, "invalid configuration after reload: mappings_file is set")
+}
+
 func TestValidateMappingsSplit(t *testing.T) {
 	arn := roleEntries(mapRoleARN)
 	tests := []struct {
