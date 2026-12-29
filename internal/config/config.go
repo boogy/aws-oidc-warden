@@ -1130,6 +1130,13 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("issuers[%d] (%s): session_tags key \"required_claims\" is an issuer setting; move it out of session_tags", i, iss.Issuer)
 		}
 		for _, key := range []string{"jwks_uri", "tag_prefix"} {
+			if _, ok := iss.ClaimMappings[key]; ok {
+				logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+					"claim_mappings key has the name of an issuer setting, which is not applied from there; if it is not meant as a mapping, move it out of claim_mappings",
+					slog.String("warning", "issuer_setting_in_claim_mappings"),
+					slog.String("issuer", iss.Issuer),
+					slog.String("key", key))
+			}
 			if _, ok := iss.SessionTags[key]; ok {
 				logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
 					"session_tags key has the name of an issuer setting, which is not applied from there; if it is not meant as a tag, move it out of session_tags",
