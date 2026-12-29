@@ -87,6 +87,10 @@ func looksStringified(v string) bool {
 func mapClaimsFromStrings(raw map[string]string) (jwt.MapClaims, error) {
 	mc := make(jwt.MapClaims, len(raw))
 	for k, v := range raw {
+		// A JSON null may arrive as Go's "<nil>"; self mode treats null as absent.
+		if v == "<nil>" && !numericClaimKeys[k] {
+			continue
+		}
 		if k == "aud" {
 			mc[k] = parseAuthorizerAudience(v)
 			continue
