@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -102,6 +103,22 @@ func (t *TagAuth) Authorize(roleTags map[string]string, claims map[string]any, v
 		}
 	}
 	return true
+}
+
+// Keys returns the sorted role tag keys that Authorize reads for verifiedIssuer.
+func (t *TagAuth) Keys(roleTags map[string]string, verifiedIssuer string) []string {
+	if t == nil {
+		return nil
+	}
+	p := t.prefixFor(verifiedIssuer)
+	var keys []string
+	for key := range roleTags {
+		if validKeyUnder(key, p) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // tagDims are the single-claim dimension suffixes, matched exactly.

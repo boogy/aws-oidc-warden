@@ -220,6 +220,7 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	lookupFailed, lookupTransient, unreachable, unknownKey := false, false, false, false
 	if mayTagAuth {
 		roleTags, terr := r.consumer.GetRoleTags(ctx, requestedRole)
+		rec.TagAuthKeys = cfg.TagAuth.Keys(roleTags, claims.Issuer)
 		if errors.Is(terr, aws.ErrOtherPartition) {
 			unreachable = true
 		} else if errors.Is(terr, aws.ErrAccountNotAllowed) {

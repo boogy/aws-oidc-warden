@@ -48,11 +48,13 @@ type auditRecord struct {
 	Audience []string `json:"audience,omitempty"`
 
 	// MatchedVia: "explicit" (role_mappings/role_groups) or "tag-auth". Set once authorized, so later denies carry it.
-	MatchedVia    string `json:"matchedVia,omitempty"`
-	RequestedRole string `json:"requestedRole,omitempty"`
-	GrantedRole   string `json:"grantedRole,omitempty"` // allow only
-	AccountID     string `json:"accountId,omitempty"`
-	SessionName   string `json:"sessionName,omitempty"` // actual STS session name used; allow only
+	MatchedVia string `json:"matchedVia,omitempty"`
+	// TagAuthKeys are the role tag keys that applied to the request, never their values; allow and deny.
+	TagAuthKeys   []string `json:"tagAuthKeys,omitempty"`
+	RequestedRole string   `json:"requestedRole,omitempty"`
+	GrantedRole   string   `json:"grantedRole,omitempty"` // allow only
+	AccountID     string   `json:"accountId,omitempty"`
+	SessionName   string   `json:"sessionName,omitempty"` // actual STS session name used; allow only
 
 	TokenID                  string `json:"tokenId,omitempty"`
 	IdPSessionCapSeconds     *int   `json:"idpSessionCapSeconds,omitempty"`
@@ -168,6 +170,9 @@ func auditLogAttrs(rec *auditRecord, logClaimValues bool) []slog.Attr {
 	appendIf("accessKeyId", rec.AccessKeyID)
 	if rec.DurationSeconds > 0 {
 		attrs = append(attrs, slog.Int("durationSeconds", rec.DurationSeconds))
+	}
+	if len(rec.TagAuthKeys) > 0 {
+		attrs = append(attrs, slog.Any("tagAuthKeys", rec.TagAuthKeys))
 	}
 	appendIf("reason", rec.effectiveReason(logClaimValues))
 	if logClaimValues {
