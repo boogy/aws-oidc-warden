@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Audit records and `authz.decision` lines now carry `tagAuthKeys`, the role tag keys that applied to the request, on allow and deny.
+
 ### Fixed
 
 - The retry pause after a failed JWKS, ALB key or IdP key load now ends on either clock, so a suspended host cannot extend it.
