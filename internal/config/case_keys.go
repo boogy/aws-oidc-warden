@@ -76,7 +76,7 @@ func decodeOneYAML(b []byte, v map[string]any) error {
 	for {
 		var extra any
 		if err := dec.Decode(&extra); errors.Is(err, io.EOF) {
-			warnRewrittenNumbers(&doc, "", false, map[numberVisit]bool{})
+			warnRewrittenValues(&doc, "", false, map[patternVisit]bool{})
 			return nil
 		} else if err != nil {
 			return fmt.Errorf("content after the first YAML document: %w", err)
@@ -87,29 +87,29 @@ func decodeOneYAML(b []byte, v map[string]any) error {
 	}
 }
 
-// numberVisit is one node seen inside or outside a pattern; an anchor can be both.
-type numberVisit struct {
+// patternVisit is one node seen inside or outside a pattern; an anchor can be both.
+type patternVisit struct {
 	node      *yaml.Node
 	inPattern bool
 }
 
-// warnRewrittenNumbers warns about each unquoted number under a subject or condition whose decoded text differs from the file's.
-func warnRewrittenNumbers(n *yaml.Node, key string, inPattern bool, seen map[numberVisit]bool) {
-	if seen[numberVisit{n, inPattern}] {
+// warnRewrittenValues warns about each unquoted number or boolean under a subject or condition whose decoded text differs from the file's.
+func warnRewrittenValues(n *yaml.Node, key string, inPattern bool, seen map[patternVisit]bool) {
+	if seen[patternVisit{n, inPattern}] {
 		return
 	}
-	seen[numberVisit{n, inPattern}] = true
+	seen[patternVisit{n, inPattern}] = true
 	switch n.Kind {
 	case yaml.AliasNode:
-		warnRewrittenNumbers(n.Alias, key, inPattern, seen)
+		warnRewrittenValues(n.Alias, key, inPattern, seen)
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i].Value
 			lower := strings.ToLower(k)
-			warnRewrittenNumbers(n.Content[i+1], k, inPattern || lower == "conditions" || lower == "subject" || lower == "subjects", seen)
+			warnRewrittenValues(n.Content[i+1], k, inPattern || lower == "conditions" || lower == "subject" || lower == "subjects", seen)
 		}
 	case yaml.ScalarNode:
-		if tag := n.ShortTag(); !inPattern || (tag != "!!int" && tag != "!!float") {
+		if tag := n.ShortTag(); !inPattern || (tag != "!!int" && tag != "!!float" && tag != "!!bool") {
 			return
 		}
 		var v any
@@ -121,8 +121,8 @@ func warnRewrittenNumbers(n *yaml.Node, key string, inPattern bool, seen map[num
 			read = strconv.FormatFloat(f, 'f', -1, 64)
 		}
 		if read != n.Value {
-			logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "an unquoted number in a pattern is read as a different text; quote the text it should match",
-				slog.String("warning", "pattern_number_rewritten"),
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "an unquoted value in a pattern is read as a different text; write the claim's exact text, in quotes",
+				slog.String("warning", "pattern_value_rewritten"),
 				slog.String("key", key),
 				slog.Int("line", n.Line),
 				slog.String("written", n.Value),
@@ -130,7 +130,7 @@ func warnRewrittenNumbers(n *yaml.Node, key string, inPattern bool, seen map[num
 		}
 	default:
 		for _, c := range n.Content {
-			warnRewrittenNumbers(c, key, inPattern, seen)
+			warnRewrittenValues(c, key, inPattern, seen)
 		}
 	}
 }
