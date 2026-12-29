@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/utils/clocktest"
 )
 
 func loaderFor(tb testing.TB, calls *atomic.Int32) Loader {
@@ -57,6 +58,28 @@ func TestServiceRecoversAfterCooldown(t *testing.T) {
 
 	_, err = s.KeySet(ctx)
 	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+}
+
+func TestServiceCooldownEndsByWallClockWhenMonotonicStops(t *testing.T) {
+	calls := 0
+	s := NewService(testCfg(), func(context.Context) ([]LoadedKey, error) {
+		calls++
+		return nil, errors.New("kms down")
+	})
+	start := time.Now()
+	clock := start
+	s.now = func() time.Time { return clock }
+	require.Error(t, s.Warm(t.Context()))
+
+	clock = clocktest.ShiftWall(t, start, loadCooldownMin-time.Second)
+	_, err := s.KeySet(t.Context())
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.Equal(t, 1, calls)
+
+	clock = clocktest.ShiftWall(t, start, 2*loadCooldownMin)
+	_, err = s.KeySet(t.Context())
+	require.ErrorIs(t, err, ErrUnavailable)
 	require.Equal(t, 2, calls)
 }
 

@@ -156,7 +156,7 @@ func (c *albKeyCache) isVerified(kid string) bool {
 func (c *albKeyCache) failed(kid string) error {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if f, ok := c.failures[kid]; ok && c.clock().Before(f.expiresAt) {
+	if f, ok := c.failures[kid]; ok && !utils.PastDeadline(c.clock(), f.expiresAt) {
 		return f.err
 	}
 	return nil

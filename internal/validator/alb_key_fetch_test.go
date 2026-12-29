@@ -557,3 +557,33 @@ func TestALBKeyExpiresByWallClockWhenMonotonicStops(t *testing.T) {
 		t.Fatal("key served past its stale window")
 	}
 }
+
+func TestKeyFailureMemosEndByWallClockWhenMonotonicStops(t *testing.T) {
+	start := time.Now()
+	now := start
+	alb := albKeyCache{now: func() time.Time { return now }}
+	var jwks jwksState
+	fetchErr := errors.New("down")
+	alb.fail("kid", fetchErr)
+	jwks.recordFailure("issuer", start, fetchErr)
+
+	for _, tc := range []struct {
+		name  string
+		ttl   time.Duration
+		check func() error
+	}{
+		{"alb key", albKeyFailureTTL, func() error { return alb.failed("kid") }},
+		{"jwks", jwksFailureMemoTTL, func() error { return jwks.recentFailure("issuer", now) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now = clocktest.ShiftWall(t, start, tc.ttl-time.Second)
+			if tc.check() == nil {
+				t.Fatal("failure forgotten inside its cooldown")
+			}
+			now = clocktest.ShiftWall(t, start, tc.ttl)
+			if err := tc.check(); err != nil {
+				t.Fatalf("failure held past its cooldown: %v", err)
+			}
+		})
+	}
+}
