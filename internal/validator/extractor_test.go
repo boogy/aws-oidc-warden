@@ -656,6 +656,47 @@ func TestAPIGWExtractor_MissingSubject(t *testing.T) {
 	assert.Contains(t, err.Error(), "sub")
 }
 
+func TestAPIGWExtractor_NilTextIsAbsent(t *testing.T) {
+	iss := githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com")
+	iss.Provider = "generic"
+	iss.RequiredClaims = []string{"environment"}
+	iss.ClaimMappings = map[string]string{"subject": "team"}
+	ex := newTestAPIGWExtractor(iss, 30*time.Second, 0, 0)
+	for _, tc := range []struct {
+		claim, value string
+		reject       bool
+	}{
+		{"environment", "<nil>", true},
+		{"team", "<nil>", true},
+		{"sub", "<nil>", true},
+		{"aud", "<nil>", true},
+		{"iss", "<nil>", true},
+		{"exp", "<nil>", true},
+		{"nbf", "<nil>", true},
+		{"actor", "<nil>", false},
+		{"environment", "null", false},
+	} {
+		t.Run(tc.claim+" "+tc.value, func(t *testing.T) {
+			in := map[string]string{
+				"iss": iss.Issuer, "sub": "s", "aud": "sts.amazonaws.com", "exp": "9999999999", "iat": "1000000000",
+				"environment": "prod", "team": "core",
+			}
+			in[tc.claim] = tc.value
+			claims, err := ex.Extract(context.Background(), validator.ExtractionInput{AuthorizerClaims: in})
+			if tc.reject {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			if tc.value == "<nil>" {
+				assert.NotContains(t, claims.Raw, tc.claim)
+			} else {
+				assert.Equal(t, tc.value, claims.Raw[tc.claim])
+			}
+		})
+	}
+}
+
 func TestAPIGWExtractor_ExpiredToken(t *testing.T) {
 	iss := githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com")
 	ex := newTestAPIGWExtractor(iss, 30*time.Second, 0, 0)
