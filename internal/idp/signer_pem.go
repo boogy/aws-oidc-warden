@@ -41,9 +41,15 @@ func NewPEMSigner(path, alg string) (Signer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("idp key file: %w", err)
 	}
-	block, _ := pem.Decode(raw)
+	block, rest := pem.Decode(raw)
 	if block == nil {
 		return nil, errors.New("idp key file: no PEM block")
+	}
+	// `openssl ecparam -genkey` writes the curve before the key.
+	if block.Type == "EC PARAMETERS" {
+		if block, _ = pem.Decode(rest); block == nil {
+			return nil, errors.New("idp key file: no private key after EC PARAMETERS")
+		}
 	}
 	priv, err := parsePrivateKey(block)
 	if err != nil {
