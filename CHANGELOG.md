@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Dependencies
+
+- **Docs site build bumps.**
+  - `markdown` 3.11.4 → 3.11.5
+  - `pymdown-extensions` 14.0.1 → 14.1
+  - `zensical` 0.1.7 → 0.1.8
+
 ## [5.2.0] - 2026-12-29
 
 Configs whose restrictions were silently dropped now fail to load or warn, hung AWS connections are retried within the request, and signing-key rotation and release publishing are more robust.
