@@ -107,13 +107,13 @@ func linearFindSessionPolicy(c *Config, issuer, subject, role string, claims map
 		if m.Issuer != issuer {
 			continue
 		}
+		if !slices.Contains(m.grantedRoles, role) {
+			continue
+		}
 		if !subjectOracle(m).MatchString(subject) {
 			continue
 		}
 		if !satisfiesConditions(m.Conditions, claims) {
-			continue
-		}
-		if !slices.Contains(m.grantedRoles, role) {
 			continue
 		}
 		if best == nil || m.order < best.order {
