@@ -2,12 +2,16 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"strconv"
 	"strings"
 
+	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/spf13/viper"
 	"go.yaml.in/yaml/v3"
 )
@@ -59,21 +63,74 @@ func (d caseDecoder) Decode(b []byte, v map[string]any) error {
 // decodeOneYAML is viper's YAML decoding, failing on content after the first document, which viper drops.
 func decodeOneYAML(b []byte, v map[string]any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
-	if err := dec.Decode(&v); err != nil {
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		return err
 	}
+	if err := doc.Decode(&v); err != nil {
+		return err
+	}
 	for {
 		var extra any
 		if err := dec.Decode(&extra); errors.Is(err, io.EOF) {
+			warnRewrittenNumbers(&doc, "", false, map[numberVisit]bool{})
 			return nil
 		} else if err != nil {
 			return fmt.Errorf("content after the first YAML document: %w", err)
 		}
 		if extra != nil {
 			return errors.New("only one YAML document is read; remove the \"---\" or \"...\" line and merge what follows it")
+		}
+	}
+}
+
+// numberVisit is one node seen inside or outside a pattern; an anchor can be both.
+type numberVisit struct {
+	node      *yaml.Node
+	inPattern bool
+}
+
+// warnRewrittenNumbers warns about each unquoted number under a subject or condition whose decoded text differs from the file's.
+func warnRewrittenNumbers(n *yaml.Node, key string, inPattern bool, seen map[numberVisit]bool) {
+	if seen[numberVisit{n, inPattern}] {
+		return
+	}
+	seen[numberVisit{n, inPattern}] = true
+	switch n.Kind {
+	case yaml.AliasNode:
+		warnRewrittenNumbers(n.Alias, key, inPattern, seen)
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i].Value
+			lower := strings.ToLower(k)
+			warnRewrittenNumbers(n.Content[i+1], k, inPattern || lower == "conditions" || lower == "subject" || lower == "subjects", seen)
+		}
+	case yaml.ScalarNode:
+		if tag := n.ShortTag(); !inPattern || (tag != "!!int" && tag != "!!float") {
+			return
+		}
+		var v any
+		if n.Decode(&v) != nil {
+			return
+		}
+		read := fmt.Sprint(v)
+		if f, ok := v.(float64); ok {
+			read = strconv.FormatFloat(f, 'f', -1, 64)
+		}
+		if read != n.Value {
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "an unquoted number in a pattern is read as a different text; quote the text it should match",
+				slog.String("warning", "pattern_number_rewritten"),
+				slog.String("key", key),
+				slog.Int("line", n.Line),
+				slog.String("written", n.Value),
+				slog.String("pattern", read))
+		}
+	default:
+		for _, c := range n.Content {
+			warnRewrittenNumbers(c, key, inPattern, seen)
 		}
 	}
 }
