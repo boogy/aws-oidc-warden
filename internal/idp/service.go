@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/boogy/aws-oidc-warden/internal/config"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
 const (
@@ -88,7 +89,7 @@ func (s *Service) Mint(ctx context.Context, req MintRequest) (*Token, error) {
 func (s *Service) coolingDown() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.lastFail.IsZero() && s.now().Sub(s.lastFail) < s.cooldown
+	return !s.lastFail.IsZero() && !utils.PastDeadline(s.now(), s.lastFail.Add(s.cooldown))
 }
 
 func (s *Service) loadOnce(ctx context.Context) (*KeySet, error) {

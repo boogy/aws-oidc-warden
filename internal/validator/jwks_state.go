@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/boogy/aws-oidc-warden/internal/types"
+	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
 const (
@@ -37,7 +38,7 @@ type jwksState struct {
 func (s *jwksState) recentFailure(key string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if f, ok := s.failures[key]; ok && now.Sub(f.at) < jwksFailureMemoTTL {
+	if f, ok := s.failures[key]; ok && !utils.PastDeadline(now, f.at.Add(jwksFailureMemoTTL)) {
 		return f.err
 	}
 	return nil
