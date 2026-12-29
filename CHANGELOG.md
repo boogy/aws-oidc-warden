@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-12-29
+
+Configs whose restrictions were silently dropped now fail to load or warn, hung AWS connections are retried within the request, and signing-key rotation and release publishing are more robust.
+
+**Migration:** several configs that loaded on 5.1.x now fail to load (empty booleans, valueless or empty conditions, keys repeated or differing only in case, content after a second `---`, `max_token_age` without a unit), and undocumented `AOW_*` overrides of file-only settings are ignored; run `validate -strict` from 5.2.0 against your config before upgrading.
+
 ### Security
 
 - A boolean set to `""`, such as `audit_required: ""` from an unset template variable, now fails the load; it was read as `false`. Run `validate` before upgrading.
@@ -1257,7 +1263,8 @@ Multi-issuer, any-provider release with provider-neutral canonical **subject** a
 - Container image published to GHCR and Docker Hub
 - CodeQL, Trivy, and gosec security scanning in CI
 
-[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.1.0...HEAD
+[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.2.0...HEAD
+[5.2.0]: https://github.com/boogy/aws-oidc-warden/compare/v5.1.0...v5.2.0
 [5.1.0]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.4...v5.1.0
 [5.0.4]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.3...v5.0.4
 [5.0.3]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.2...v5.0.3
