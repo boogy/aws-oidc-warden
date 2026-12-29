@@ -2,6 +2,8 @@ package validator
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -73,6 +75,23 @@ func TestCheckClaimsTimeBoundsAtLeeway(t *testing.T) {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestCheckClaimsRejectsHugeTimeClaims(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	spec := &issuerSpec{Issuer: "https://i", Provider: "github", Audiences: []string{"a"}}
+	b := claimBounds{leeway: 30 * time.Second, maxLifetime: time.Hour, maxAge: time.Hour}
+	for _, claim := range []string{"nbf", "exp", "iat"} {
+		for _, v := range []float64{1 << 53, 9.223372e18, 1e19, 1e300, math.Inf(1), math.NaN()} {
+			t.Run(fmt.Sprintf("%s=%g", claim, v), func(t *testing.T) {
+				raw := jwt.MapClaims{"sub": "s", "aud": "a", "repository": "o/r", "iat": float64(now.Unix()), "exp": float64(now.Unix() + 300)}
+				raw[claim] = v
+				if _, err := checkAndNormalizeClaims(raw, spec, b, now); err == nil {
+					t.Fatalf("%s=%g accepted", claim, v)
+				}
+			})
+		}
 	}
 }
 

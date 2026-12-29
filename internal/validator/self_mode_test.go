@@ -124,6 +124,16 @@ func TestSelfMode_AppliesJWTLeewayToEveryTimeClaim(t *testing.T) {
 	}
 }
 
+func TestSelfMode_NotBeforeOutsideInt64(t *testing.T) {
+	s := newSelfMode(t, jwt.SigningMethodES256)
+	for raw, accept := range map[string]bool{"1e300": false, "1e19": false, "9.223372e18": false, "0": true, "-1": true, "0.5": true} {
+		t.Run(raw, func(t *testing.T) {
+			_, err := s.validator.Validate(context.Background(), s.token(t, "k1", jwt.MapClaims{"nbf": json.RawMessage(raw)}))
+			assert.Equal(t, accept, err == nil, "err = %v", err)
+		})
+	}
+}
+
 func TestSelfMode_AppliesMaxTokenBytesOfThePinnedConfig(t *testing.T) {
 	s := newSelfMode(t, jwt.SigningMethodES256)
 	token := s.token(t, "k1", nil)

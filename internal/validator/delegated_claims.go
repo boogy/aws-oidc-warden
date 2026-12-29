@@ -45,6 +45,10 @@ func checkAndNormalizeClaims(raw jwt.MapClaims, spec *issuerSpec, b claimBounds,
 		return nil, fmt.Errorf("token has expired: exp=%s now=%s", exp, now)
 	}
 
+	// GetNotBefore overflows int64 on a huge value and yields a date in the past.
+	if v, ok := raw["nbf"].(float64); ok && !(v < 1<<53) {
+		return nil, fmt.Errorf("token is not valid yet: nbf=%g now=%s", v, now)
+	}
 	nbf, err := raw.GetNotBefore()
 	if err != nil {
 		return nil, fmt.Errorf("invalid nbf claim: %w", err)

@@ -978,3 +978,39 @@ func TestALBExtractor_KeyResponseReadIsBounded(t *testing.T) {
 	_, err = ex.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: token, AWSRegion: "us-east-1"})
 	require.ErrorContains(t, err, "PEM")
 }
+
+func TestDelegatedNotBeforeOutsideInt64(t *testing.T) {
+	const issuer, aud = "https://token.actions.githubusercontent.com", "sts.amazonaws.com"
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	require.NoError(t, err)
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(keyPEM) }))
+	t.Cleanup(srv.Close)
+
+	iss := githubIssuerConfig(issuer, aud)
+	apigw := newTestAPIGWExtractor(iss, 30*time.Second, 0, 0)
+	alb := newTestALBExtractor(testALBSigner, iss, 30*time.Second, 0, 0,
+		validator.WithALBKeyEndpoint(srv.URL+"/%s"), validator.WithALBHTTPClient(srv.Client()))
+	now := time.Now()
+	exp := now.Add(10 * time.Minute).Unix()
+
+	for nbf, accept := range map[string]bool{"1e300": false, "1e19": false, "9.223372e18": false, "0": true, "-1": true, "0.5": true} {
+		t.Run("apigw "+nbf, func(t *testing.T) {
+			_, err := apigw.Extract(context.Background(), validator.ExtractionInput{AuthorizerClaims: map[string]string{
+				"iss": issuer, "sub": "repo:org/repo:ref:refs/heads/main", "aud": aud, "repository": "org/repo",
+				"iat": strconv.FormatInt(now.Unix(), 10), "exp": strconv.FormatInt(exp, 10), "nbf": nbf,
+			}})
+			assert.Equal(t, accept, err == nil, "err = %v", err)
+		})
+		t.Run("alb "+nbf, func(t *testing.T) {
+			token := makeALBJWT(t, priv, "k1", testALBSigner, map[string]any{
+				"iss": issuer, "sub": "repo:org/repo:ref:refs/heads/main", "aud": aud, "repository": "org/repo",
+				"iat": now.Unix(), "exp": exp, "nbf": json.RawMessage(nbf),
+			})
+			_, err := alb.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: token, AWSRegion: "us-east-1"})
+			assert.Equal(t, accept, err == nil, "err = %v", err)
+		})
+	}
+}
