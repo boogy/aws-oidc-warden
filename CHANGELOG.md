@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Audit records and `authz.decision` lines now carry `tagAuthKeys`, the role tag keys that applied to the request, on allow and deny.
 
+### Changed
+
+- A set `AOW_*` variable that names no setting read from the environment now logs a `config.warning` (`unknown_env`), so a misspelled restriction is no longer ignored silently and fails `validate -strict`.
+
 ### Fixed
 
 - The retry pause after a failed JWKS, ALB key or IdP key load now ends on either clock, so a suspended host cannot extend it.

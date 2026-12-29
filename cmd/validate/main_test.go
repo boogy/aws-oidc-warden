@@ -700,16 +700,18 @@ func TestMainExitsWithError(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
 		args       []string
+		env        string
 	}{
-		{"flag after a positional argument", "unexpected argument", []string{"-offline", "true", "-strict"}},
-		{"empty -mappings", "-mappings is empty", []string{"-mappings", ""}},
-		{"empty -sources", "-sources is empty", []string{"-sources", ""}},
-		{"warning with -strict", "-strict: 2 warning(s) logged above", []string{"-offline", "-strict"}},
+		{"flag after a positional argument", "unexpected argument", []string{"-offline", "true", "-strict"}, ""},
+		{"empty -mappings", "-mappings is empty", []string{"-mappings", ""}, ""},
+		{"empty -sources", "-sources is empty", []string{"-sources", ""}, ""},
+		{"warning with -strict", "-strict: 2 warning(s) logged above", []string{"-offline", "-strict"}, ""},
+		{"misspelled variable with -strict", "-strict: 3 warning(s) logged above", []string{"-offline", "-strict"}, "AOW_MAX_TOKEN_LIFETIM=1h"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"-config", cfg}, tc.args...)
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMainExitsWithError$")
-			cmd.Env = append(os.Environ(), "TEST_MAIN_ARGS="+strings.Join(args, "\n"))
+			cmd.Env = append(os.Environ(), "TEST_MAIN_ARGS="+strings.Join(args, "\n"), tc.env)
 			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), tc.want) {
