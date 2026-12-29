@@ -23,6 +23,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Dependencies
 
+- **AWS SDK for Go v2 bumps.**
+  - `github.com/aws/aws-sdk-go-v2` 1.51.3 → 1.51.4
+  - `github.com/aws/aws-sdk-go-v2/config` 1.34.4 → 1.34.5
+  - `github.com/aws/aws-sdk-go-v2/credentials` 1.22.4 → 1.22.5
+  - `github.com/aws/aws-sdk-go-v2/service/dynamodb` 1.76.4 → 1.76.5
+  - `github.com/aws/aws-sdk-go-v2/service/iam` 1.72.4 → 1.72.5
+  - `github.com/aws/aws-sdk-go-v2/service/kms` 1.66.1 → 1.66.2
+  - `github.com/aws/aws-sdk-go-v2/service/s3` 1.119.4 → 1.119.5
+  - `github.com/aws/aws-sdk-go-v2/service/sts` 1.57.4 → 1.57.5
 - **Docs site build bumps.**
   - `markdown` 3.11.4 → 3.11.5
   - `pymdown-extensions` 14.0.1 → 14.1
