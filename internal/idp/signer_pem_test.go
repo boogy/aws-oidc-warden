@@ -1,6 +1,7 @@
 package idp
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -34,6 +35,9 @@ func TestPEMSigner(t *testing.T) {
 	_, ed, _ := ed25519.GenerateKey(rand.Reader)
 	edDER, err := x509.MarshalPKCS8PrivateKey(ed)
 	require.NoError(t, err)
+	ecDER, err := x509.MarshalECPrivateKey(ec)
+	require.NoError(t, err)
+	ecParams := pem.EncodeToMemory(&pem.Block{Type: "EC PARAMETERS", Bytes: []byte{6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7}})
 
 	writeRaw := func(b []byte) func(*testing.T) string {
 		return func(t *testing.T) string {
@@ -62,6 +66,8 @@ func TestPEMSigner(t *testing.T) {
 		{name: "rsa key with ES384", key: rsa2k, alg: "ES384", mode: 0o600, wantErr: "does not match"},
 		{name: "rsa too small", key: rsa1k, alg: "RS256", mode: 0o600, wantErr: "2048"},
 		{name: "wrong pem type", alg: "ES256", path: writeRaw(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")})), wantErr: "unsupported private key encoding"},
+		{name: "openssl ecparam output", alg: "ES256", path: writeRaw(append(bytes.Clone(ecParams), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: ecDER})...))},
+		{name: "ec parameters without a key", alg: "ES256", path: writeRaw(ecParams), wantErr: "no private key"},
 		{name: "not pem", alg: "ES256", path: writeRaw([]byte("not pem")), wantErr: "no PEM block"},
 		{name: "ed25519 pkcs8", alg: "ES256", path: writeRaw(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: edDER})), wantErr: "unsupported public key type"},
 		{name: "missing file", alg: "ES256", path: func(t *testing.T) string { return filepath.Join(t.TempDir(), "absent.pem") }, wantErr: "idp key file"},
