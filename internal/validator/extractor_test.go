@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	awsconsumer "github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/config"
 	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/validator"
@@ -656,42 +657,75 @@ func TestAPIGWExtractor_MissingSubject(t *testing.T) {
 	assert.Contains(t, err.Error(), "sub")
 }
 
-func TestAPIGWExtractor_NilTextIsAbsent(t *testing.T) {
-	iss := githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com")
-	iss.Provider = "generic"
-	iss.RequiredClaims = []string{"environment"}
-	iss.ClaimMappings = map[string]string{"subject": "team"}
-	ex := newTestAPIGWExtractor(iss, 30*time.Second, 0, 0)
+func TestAPIGWExtractor_NilTextIdentityIsRejected(t *testing.T) {
+	const issuer, aud = "https://token.actions.githubusercontent.com", "sts.amazonaws.com"
+	github := githubIssuerConfig(issuer, aud)
+	github.RequiredClaims = nil
+	mapped := githubIssuerConfig(issuer, aud)
+	mapped.Provider = "generic"
+	mapped.RequiredClaims = []string{"environment"}
+	mapped.ClaimMappings = map[string]string{"subject": "team"}
 	for _, tc := range []struct {
-		claim, value string
-		reject       bool
+		name, claim string
+		iss         *config.IssuerConfig
+		wantErr     error
 	}{
-		{"environment", "<nil>", true},
-		{"team", "<nil>", true},
-		{"sub", "<nil>", true},
-		{"aud", "<nil>", true},
-		{"iss", "<nil>", true},
-		{"exp", "<nil>", true},
-		{"nbf", "<nil>", true},
-		{"actor", "<nil>", false},
-		{"environment", "null", false},
+		{"required claim", "environment", mapped, validator.ErrMissingRequiredClaim},
+		{"mapped subject", "team", mapped, validator.ErrMissingRequiredClaim},
+		{"github subject", "repository", github, validator.ErrMissingRequiredClaim},
+		{"sub", "sub", github, validator.ErrMissingRequiredClaim},
+		{"aud", "aud", github, validator.ErrInvalidAudience},
+		{"iss", "iss", github, validator.ErrUnknownIssuer},
+		{"exp", "exp", github, nil},
+		{"nbf", "nbf", github, nil},
 	} {
-		t.Run(tc.claim+" "+tc.value, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			in := map[string]string{
-				"iss": iss.Issuer, "sub": "s", "aud": "sts.amazonaws.com", "exp": "9999999999", "iat": "1000000000",
-				"environment": "prod", "team": "core",
+				"iss": issuer, "sub": "s", "aud": aud, "exp": "9999999999", "iat": "1000000000",
+				"environment": "prod", "team": "core", "repository": "org/repo",
 			}
-			in[tc.claim] = tc.value
-			claims, err := ex.Extract(context.Background(), validator.ExtractionInput{AuthorizerClaims: in})
-			if tc.reject {
-				require.Error(t, err)
-				return
+			ex := newTestAPIGWExtractor(tc.iss, 30*time.Second, 0, 0)
+			_, err := ex.Extract(context.Background(), validator.ExtractionInput{AuthorizerClaims: in})
+			require.NoError(t, err, "precondition")
+
+			in[tc.claim] = "<nil>"
+			_, err = ex.Extract(context.Background(), validator.ExtractionInput{AuthorizerClaims: in})
+			require.Error(t, err)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
 			}
+		})
+	}
+}
+
+func TestAPIGWExtractor_NilTextCannotSkipDenyOrSessionTag(t *testing.T) {
+	const role = "arn:aws:iam::111111111111:role/app"
+	iss := githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com")
+	cfg := &config.Config{
+		Issuers:         []config.IssuerConfig{*iss},
+		RoleSessionName: "test",
+		RoleMappings: []config.RoleMapping{{
+			Subject: config.Patterns{"org/repo"},
+			Roles:   []config.RoleEntry{{Role: role}},
+			Conditions: &config.Condition{NoneOf: []*config.Condition{
+				{Claims: map[string]config.Patterns{"head_ref": {".{2,}"}}},
+			}},
+		}},
+	}
+	require.NoError(t, cfg.Validate())
+	ex := validator.NewAPIGWExtractor(config.NewStaticProvider(cfg))
+	for headRef, allowed := range map[string]bool{"": true, "feature": false, "<nil>": false} {
+		t.Run("head_ref="+headRef, func(t *testing.T) {
+			claims, err := ex.Extract(context.Background(), validator.ExtractionInput{AuthorizerClaims: map[string]string{
+				"iss": iss.Issuer, "sub": "s", "aud": "sts.amazonaws.com",
+				"exp": unixStr(time.Now().Add(5 * time.Minute)), "iat": unixStr(time.Now()),
+				"repository": "org/repo", "head_ref": headRef,
+			}})
 			require.NoError(t, err)
-			if tc.value == "<nil>" {
-				assert.NotContains(t, claims.Raw, tc.claim)
-			} else {
-				assert.Equal(t, tc.value, claims.Raw[tc.claim])
+			assert.Equal(t, allowed, cfg.Authorize(iss.Issuer, claims.Subject, role, claims.Raw).Allows())
+			if headRef == "<nil>" {
+				_, err = awsconsumer.BuildSessionTags(context.Background(), claims.Raw, map[string]string{"branch": "head_ref"}, true)
+				require.Error(t, err)
 			}
 		})
 	}

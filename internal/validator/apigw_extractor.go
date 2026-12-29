@@ -50,8 +50,25 @@ func (a *APIGWExtractor) Extract(_ context.Context, input ExtractionInput) (*typ
 	if err != nil {
 		return nil, err
 	}
+	if err := rejectNilText(claims, spec.RequiredClaims); err != nil {
+		return nil, err
+	}
 	splitAuthorizerAudience(claims)
 	return claims, nil
+}
+
+// rejectNilText denies a "<nil>" subject or required claim; other claims keep the text, as dropping it would skip a none_of.
+func rejectNilText(claims *types.Claims, required []string) error {
+	const nilText = "<nil>"
+	if claims.Sub == nilText || claims.Subject == nilText {
+		return fmt.Errorf("%w: subject", ErrMissingRequiredClaim)
+	}
+	for _, name := range required {
+		if claims.Raw[name] == nilText {
+			return fmt.Errorf("%w: %q", ErrMissingRequiredClaim, name)
+		}
+	}
+	return nil
 }
 
 // splitAuthorizerAudience stores a matched bracketed aud as its split values, each opaque: the join hides value boundaries.
@@ -87,10 +104,6 @@ func looksStringified(v string) bool {
 func mapClaimsFromStrings(raw map[string]string) (jwt.MapClaims, error) {
 	mc := make(jwt.MapClaims, len(raw))
 	for k, v := range raw {
-		// A JSON null may arrive as Go's "<nil>"; self mode treats null as absent.
-		if v == "<nil>" && !numericClaimKeys[k] {
-			continue
-		}
 		if k == "aud" {
 			mc[k] = parseAuthorizerAudience(v)
 			continue

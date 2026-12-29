@@ -192,7 +192,7 @@ issuer ──► cache hit? ──► yes ─► use cached JWKS
 | **audience**         | **ANY-match** — at least one token `aud` equals one of the issuer's configured `audiences`; an empty set on either side denies |
 | `required_claims`    | every configured claim name is present and (if a string) non-empty, checked on the raw claims                                  |
 
-In `apigw` mode a claim that arrives as the text `<nil>` counts as absent, as a JSON null does in `self` mode.
+In `apigw` mode a subject or required claim that arrives as the text `<nil>` is rejected as missing. Any other claim keeps that text, so a `none_of` can still match it.
 
 Audiences are **per-issuer isolated**: a token's `aud` is only ever checked against the audience set of _its own_ verified issuer — no cross-issuer leakage.
 
