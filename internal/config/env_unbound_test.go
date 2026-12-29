@@ -181,6 +181,49 @@ func TestFileOnlyEnvWarns(t *testing.T) {
 	}
 }
 
+func TestUnknownEnvWarns(t *testing.T) {
+	const value = "do-not-log-me"
+	for name, tc := range map[string]struct {
+		env, value string
+		want       string
+	}{
+		"typo of a bound key":    {"AOW_MAX_TOKEN_LIFETIM", value, "unknown_env"},
+		"file key absent":        {"AOW_ROLE_SETS_OTHER", value, "unknown_env"},
+		"file key present":       {"AOW_ISSUERS", value, "file_only_env"},
+		"empty value":            {"AOW_MAX_TOKEN_LIFETIM", "", ""},
+		"other prefix":           {"AOWX_MAX_TOKEN_LIFETIM", value, ""},
+		"removed key set to off": {removedTransitiveEnv, "false", "removed_config_key"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			buf := captureUnknownKeyWarnings(t)
+			t.Setenv(tc.env, tc.value)
+			_, err := loadIdPYAML(t, envStructuredConfig)
+			require.NoError(t, err)
+			t.Cleanup(viper.Reset)
+			for _, code := range []string{"unknown_env", "file_only_env", "removed_config_key"} {
+				want := 0
+				if code == tc.want {
+					want = 1
+				}
+				assert.Equal(t, want, strings.Count(buf.String(), code), buf.String())
+			}
+			if tc.want != "" {
+				assert.Contains(t, buf.String(), tc.env)
+			}
+			assert.NotContains(t, buf.String(), value)
+		})
+	}
+}
+
+func TestUnknownEnvIgnoresEveryBoundVariable(t *testing.T) {
+	buf := captureUnknownKeyWarnings(t)
+	for _, b := range envBindings {
+		t.Setenv(envVarName(b.key), "x")
+	}
+	warnFileOnlyEnv(nil)
+	assert.Empty(t, buf.String())
+}
+
 func TestFileOnlyEnvIgnoresBoundVariableNames(t *testing.T) {
 	buf := captureUnknownKeyWarnings(t)
 	t.Setenv("AOW_CACHE_TYPE", "memory")

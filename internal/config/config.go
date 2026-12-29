@@ -423,7 +423,7 @@ func ensureCrossAccount(c *Config) *CrossAccount {
 	return c.CrossAccount
 }
 
-// warnFileOnlyEnv warns about each set variable that names a file-only key; such variables have no effect.
+// warnFileOnlyEnv warns about each set AOW_ variable that has no effect: one naming a file-only key, or no bound key at all.
 func warnFileOnlyEnv(keys []string) {
 	seen := map[string]bool{removedTransitiveEnv: true}
 	for _, b := range envBindings {
@@ -446,6 +446,18 @@ func warnFileOnlyEnv(keys []string) {
 		}
 		logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "environment variable is ignored: this setting is read only from the config file",
 			slog.String("warning", "file_only_env"),
+			slog.String("key", name))
+	}
+	environ := os.Environ()
+	slices.Sort(environ)
+	for _, kv := range environ {
+		name, value, _ := strings.Cut(kv, "=")
+		if value == "" || seen[name] || !strings.HasPrefix(name, "AOW_") {
+			continue
+		}
+		seen[name] = true
+		logevent.Warn(context.Background(), nil, logevent.ConfigWarning, "environment variable is ignored: it names no setting that is read from the environment",
+			slog.String("warning", "unknown_env"),
 			slog.String("key", name))
 	}
 }
