@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-30
+
+Misspelled `AOW_*` variables and rewritten YAML values now warn, audit records name the role tags behind a decision, and token and key-load edge cases are closed.
+
+**Migration:** the new warnings can fail `validate -strict` for a config that passed on 5.2.0; run it from 5.3.0 before upgrading.
+
 ### Added
 
 - Audit records and `authz.decision` lines now carry `tagAuthKeys`, the role tag keys that applied to the request, on allow and deny.
@@ -1296,7 +1302,8 @@ Multi-issuer, any-provider release with provider-neutral canonical **subject** a
 - Container image published to GHCR and Docker Hub
 - CodeQL, Trivy, and gosec security scanning in CI
 
-[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.2.0...HEAD
+[Unreleased]: https://github.com/boogy/aws-oidc-warden/compare/v5.3.0...HEAD
+[5.3.0]: https://github.com/boogy/aws-oidc-warden/compare/v5.2.0...v5.3.0
 [5.2.0]: https://github.com/boogy/aws-oidc-warden/compare/v5.1.0...v5.2.0
 [5.1.0]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.4...v5.1.0
 [5.0.4]: https://github.com/boogy/aws-oidc-warden/compare/v5.0.3...v5.0.4
