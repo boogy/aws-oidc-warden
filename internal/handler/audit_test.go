@@ -1078,6 +1078,34 @@ func TestAudit_NotRequired_NilSink_StillAllows(t *testing.T) {
 	assert.NotNil(t, creds)
 }
 
+func TestAuditRecordsRequestedDurationOnEveryDeny(t *testing.T) {
+	const role = "arn:aws:iam::123456789012:role/MyRole"
+	valid := &fixedExtractor{claims: allowClaims("org/repo")}
+	tests := []struct {
+		name, role, stage string
+		duration          int32
+		ext               validator.ClaimsExtractorInterface
+	}{
+		{"malformed role", "not-an-arn", "request", 900, valid},
+		{"token refused", role, "extract", 900, &stubExtractor{err: errors.New("bad token")}},
+		{"role not allowed", "arn:aws:iam::123456789012:role/Other", "authorize", 43200, valid},
+		{"duration refused", role, "duration", -5, valid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := &fakeAuditSink{}
+			proc := handler.NewRequestProcessor(config.NewStaticProvider(auditTestCfg(t, false, false)), mockConsumer(t),
+				tt.ext, sink, "test")
+			_, err := proc.ProcessRequest(context.Background(), &handler.RequestData{Role: tt.role, DurationSeconds: tt.duration},
+				validator.ExtractionInput{Token: "t"}, "req-1", slog.New(slog.DiscardHandler))
+			require.Error(t, err)
+			rec := sink.last(t)
+			assert.Equal(t, tt.stage, rec["stage"])
+			assert.EqualValues(t, tt.duration, rec["requestedDurationSeconds"])
+		})
+	}
+}
+
 // --- getSessionPolicy debug logging ---
 
 // getSessionPolicy's debug lines name the canonical subject. They must go
