@@ -374,12 +374,12 @@ func TestALBExtractor_IssuerMismatch(t *testing.T) {
 
 	token := makeALBJWT(t, priv, kid, testALBSigner, map[string]any{
 		"iss": "https://evil.example.com", "aud": "sts.amazonaws.com",
-		"repository": "org/repo", "exp": time.Now().Add(time.Hour).Unix(),
+		"sub": "repo:org/repo:ref:refs/heads/main", "repository": "org/repo", "exp": time.Now().Add(time.Hour).Unix(),
 	})
 	ex := newTestALBExtractor(testALBSigner, githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com"), 30*time.Second, 0, 0, validator.WithALBKeyEndpoint(srv.URL+"/%s"), validator.WithALBHTTPClient(&http.Client{Timeout: 5 * time.Second}))
 	_, err := ex.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: token, AWSRegion: "us-east-1"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "iss")
+	assert.Contains(t, err.Error(), `iss mismatch: got "https://evil.example.com"`)
 }
 
 func TestALBExtractor_KeyCache(t *testing.T) {
@@ -444,14 +444,13 @@ func TestALBExtractor_MissingExp(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(pubPEM) }))
 	defer srv.Close()
 
-	// No exp claim — WithExpirationRequired() must reject at the library level.
 	token := makeALBJWT(t, priv, kid, testALBSigner, map[string]any{
 		"iss": "https://token.actions.githubusercontent.com", "aud": "sts.amazonaws.com",
-		"repository": "org/repo",
+		"sub": "repo:org/repo:ref:refs/heads/main", "repository": "org/repo",
 	})
 	ex := newTestALBExtractor(testALBSigner, githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com"), 30*time.Second, 0, 0, validator.WithALBKeyEndpoint(srv.URL+"/%s"), validator.WithALBHTTPClient(&http.Client{Timeout: 5 * time.Second}))
 	_, err := ex.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: token, AWSRegion: "us-east-1"})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "ALB header exp is missing or invalid")
 }
 
 func TestALBExtractor_FutureIssuedAt(t *testing.T) {
@@ -464,13 +463,14 @@ func TestALBExtractor_FutureIssuedAt(t *testing.T) {
 
 	token := makeALBJWT(t, priv, kid, testALBSigner, map[string]any{
 		"iss": "https://token.actions.githubusercontent.com", "aud": "sts.amazonaws.com",
+		"sub":        "repo:org/repo:ref:refs/heads/main",
 		"repository": "org/repo",
 		"exp":        time.Now().Add(2 * time.Hour).Unix(),
 		"iat":        time.Now().Add(time.Hour).Unix(),
 	})
 	ex := newTestALBExtractor(testALBSigner, githubIssuerConfig("https://token.actions.githubusercontent.com", "sts.amazonaws.com"), 30*time.Second, 0, 0, validator.WithALBKeyEndpoint(srv.URL+"/%s"), validator.WithALBHTTPClient(&http.Client{Timeout: 5 * time.Second}))
 	_, err := ex.Extract(context.Background(), validator.ExtractionInput{ALBOIDCData: token, AWSRegion: "us-east-1"})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "token used before issued")
 }
 
 func TestALBExtractor_MissingRegion(t *testing.T) {

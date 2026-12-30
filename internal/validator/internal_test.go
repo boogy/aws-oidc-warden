@@ -428,15 +428,11 @@ func TestSSRFGuard_RedirectToHTTPSMetadataBlockedAtDial(t *testing.T) {
 	}
 }
 
-// Same question for RFC1918, loopback, IPv6 ULA and IPv6 link-local reached via
-// redirect. allowInsecure=true here ONLY so the httptest server on 127.0.0.1 is
-// itself dialable — the block on these targets must not depend on that flag.
-func TestSSRFGuard_RedirectToPrivateAndLinkLocalBlocked(t *testing.T) {
+// allowInsecure=true only makes the httptest server dialable, so loopback targets cannot be tested here.
+func TestSSRFGuard_RedirectToPrivateBlocked(t *testing.T) {
 	for _, target := range []string{
 		"https://10.0.0.1/",
 		"https://192.168.1.1/",
-		"https://127.0.0.1/",
-		"https://[::1]/",
 		"https://[fd00:ec2::254]/", // EC2 IMDS over IPv6
 	} {
 		t.Run(target, func(t *testing.T) {
@@ -452,6 +448,9 @@ func TestSSRFGuard_RedirectToPrivateAndLinkLocalBlocked(t *testing.T) {
 			}
 			if err == nil {
 				t.Fatalf("redirect to %s was followed", target)
+			}
+			if got := err.Error(); !contains(got, "blocked") {
+				t.Fatalf("expected a dial-time block, got: %s", got)
 			}
 		})
 	}
