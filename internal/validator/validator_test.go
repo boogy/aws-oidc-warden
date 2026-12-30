@@ -641,10 +641,12 @@ func TestGenKeyFunc(t *testing.T) {
 	assert.True(t, parsedToken.Valid)
 }
 
-func TestGenKeyFunc_RejectsRSAKeySizeOutOfBounds(t *testing.T) {
+func TestGenKeyFunc_RSAKeySizeBounds(t *testing.T) {
 	shortKey, err := rsa.GenerateKey(rand.Reader, 1024)
 	require.NoError(t, err)
-	oversized := &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 16384), E: 65537}
+	keyOfBits := func(bits uint) *rsa.PublicKey {
+		return &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), bits-1), E: 65537}
+	}
 
 	for _, tc := range []struct {
 		name string
@@ -652,7 +654,10 @@ func TestGenKeyFunc_RejectsRSAKeySizeOutOfBounds(t *testing.T) {
 		want string
 	}{
 		{"1024 bits", &shortKey.PublicKey, "RSA key too short"},
-		{"16385 bits", oversized, "RSA key too long"},
+		{"2047 bits", keyOfBits(2047), "RSA key too short"},
+		{"2048 bits", keyOfBits(2048), ""},
+		{"16384 bits", keyOfBits(16384), ""},
+		{"16385 bits", keyOfBits(16385), "RSA key too long"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jwks := createJWKS("k", tc.pub)
@@ -661,8 +666,11 @@ func TestGenKeyFunc_RejectsRSAKeySizeOutOfBounds(t *testing.T) {
 			token.Header["kid"] = "k"
 
 			_, err := v.GenKeyFunc(jwks)(token)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tc.want)
+			if tc.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.want)
 		})
 	}
 }
