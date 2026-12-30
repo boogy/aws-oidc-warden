@@ -530,8 +530,8 @@ func TestMaxTokenLifetimeAndAgeDefaults(t *testing.T) {
 		RoleSessionName: "session",
 	}
 	require.NoError(t, cfg.Validate())
-	assert.Equal(t, defaultMaxTokenLifetime, cfg.MaxTokenLifetime)
-	assert.Equal(t, defaultMaxTokenAge, cfg.MaxTokenAge)
+	assert.Equal(t, time.Hour, cfg.MaxTokenLifetime)
+	assert.Equal(t, time.Hour, cfg.MaxTokenAge)
 }
 
 // TestMaxTokenLifetimeAndAgeExplicitValuesPreserved verifies that an explicit
