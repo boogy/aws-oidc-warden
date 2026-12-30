@@ -73,6 +73,8 @@ docs/superpowers/
 docs/plans/
 tasks/
 .agents/
+.codex/
+/AGENTS.md
 
 # Docs site build
 /site/
