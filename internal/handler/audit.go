@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
@@ -376,15 +377,15 @@ var claimAliases = map[string]string{
 	"repository_id": "repo_id",
 }
 
-// auditClaims is every verified claim for provider "github", else only cfg.AuditableClaims; callers must gate on cfg.LogClaimValues.
-func auditClaims(cfg *config.Config, issuer string, rawClaims map[string]any) map[string]string {
+// auditClaims is every verified claim for provider "github", else only cfg.AuditableClaims and extra; callers must gate on cfg.LogClaimValues.
+func auditClaims(cfg *config.Config, issuer string, rawClaims map[string]any, extra ...string) map[string]string {
 	if len(rawClaims) == 0 {
 		return nil
 	}
 
 	include := func(string) bool { return true } // github: everything
 	if issuerProvider(cfg, issuer) != "github" {
-		include = func(name string) bool { return cfg.AuditableClaims(issuer, name) }
+		include = func(name string) bool { return cfg.AuditableClaims(issuer, name) || slices.Contains(extra, name) }
 	}
 
 	out := make(map[string]string, len(rawClaims))

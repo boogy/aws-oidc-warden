@@ -70,6 +70,7 @@ func auditSessionName(requested string) string {
 type sourceIdentityTemplate struct {
 	lits     []string // STS-sanitized literals; len(keys)+1
 	keys     []string
+	claims   []string // claim names among keys
 	overflow string
 }
 
@@ -78,7 +79,11 @@ func parseSourceIdentity(tmpl, overflow string) *sourceIdentityTemplate {
 	last := 0
 	for _, m := range sourceIDPlaceholder.FindAllStringSubmatchIndex(tmpl, -1) {
 		t.lits = append(t.lits, utils.SanitizeSTSName(tmpl[last:m[0]]))
-		t.keys = append(t.keys, tmpl[m[2]:m[3]])
+		key := tmpl[m[2]:m[3]]
+		t.keys = append(t.keys, key)
+		if name, ok := strings.CutPrefix(key, "claim:"); ok {
+			t.claims = append(t.claims, name)
+		}
 		last = m[1]
 	}
 	t.lits = append(t.lits, utils.SanitizeSTSName(tmpl[last:]))

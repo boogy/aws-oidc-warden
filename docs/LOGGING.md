@@ -251,6 +251,7 @@ Log-event timing fields (`validationMs`, `durationMs`) are millisecond integers,
 - its `required_claims`
 - its `session_tags` targets — the issuer's own, **and** those added by any `role_mappings` entry bound to it
 - every claim named by a condition on a `role_mappings` entry bound to it
+- every `{claim:...}` in `idp.source_identity`, only on requests that reach the IdP step, whether allowed or denied there
 
 Conditions count because a record that omits the claim which _decided_ the request cannot explain its own decision — the `groups` value a `none_of` vetoed on is exactly what a reader needs to see.
 
