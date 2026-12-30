@@ -51,6 +51,7 @@ func IsTransient(err error) bool {
 	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
 		// The error text can carry the caller's role name, so an API error is never string-matched.
 		return apiErr.ErrorFault() == smithy.FaultServer ||
+			apiErr.ErrorCode() == "ExpiredToken" ||
 			(retry.RetryableErrorCode{Codes: retry.DefaultRetryableErrorCodes}).IsErrorRetryable(err) == aws.TrueTernary
 	}
 	if dnsErr, ok := errors.AsType[*net.DNSError](err); errors.Is(err, context.Canceled) || ok && dnsErr.IsNotFound {
