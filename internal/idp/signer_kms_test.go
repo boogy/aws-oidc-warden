@@ -287,7 +287,7 @@ func TestKMSSignerMultiRegion(t *testing.T) {
 		{"rogue primary region", "us-east-1", false, func(f *fakeKMS) { f.mrc = mrc("ap-south-1", "us-east-1") }, allowed, "ap-south-1"},
 		{"nil multi-region configuration", "us-east-1", false, func(f *fakeKMS) { f.mrc = nil }, allowed, "MultiRegionConfiguration"},
 		{"nil primary key", "us-east-1", false, func(f *fakeKMS) { f.mrc = &kmstypes.MultiRegionConfiguration{} }, allowed, "MultiRegionConfiguration"},
-		{"local region not allowed", "ap-south-1", false, nil, allowed, "ap-south-1"},
+		{"local region not allowed", "ap-south-1", false, nil, allowed, "client region ap-south-1 is not in kms_allowed_regions"},
 		{"no Options", "", true, nil, allowed, "region"},
 		{"empty local region", "", false, nil, allowed, "region"},
 		{"multi-region false on mrk arn", "us-east-1", false, func(f *fakeKMS) { f.multiRegion = false }, allowed, "MultiRegion"},

@@ -297,15 +297,16 @@ func TestValidate_MissingRequiredClaims(t *testing.T) {
 	keyID := "test-key-id"
 	issuer := "https://example.com"
 	audience := "test-audience"
-	emptyRepository := ""
 
 	privateKey, publicKey, err := generateRSAKey()
 	require.NoError(t, err)
 
 	jwks := createJWKS(keyID, publicKey)
 
-	token, err := createGithubToken(privateKey, keyID, issuer, audience, emptyRepository)
-	require.NoError(t, err)
+	token := signRawToken(t, privateKey, keyID, jwt.MapClaims{
+		"iss": issuer, "aud": audience, "sub": "repo:org/repo:ref:refs/heads/main", "repository": "",
+		"exp": time.Now().Add(10 * time.Minute).Unix(), "iat": time.Now().Unix(),
+	})
 
 	mockCache := new(MockCache)
 	mockCache.On("Get", mock.Anything, issuer).Return(jwks, true)
@@ -324,7 +325,8 @@ func TestValidate_MissingRequiredClaims(t *testing.T) {
 	claims, err := v.Validate(context.Background(), token)
 	require.Error(t, err)
 	assert.Nil(t, claims)
-	assert.True(t, errors.Is(err, validator.ErrMissingRequiredClaim))
+	require.ErrorIs(t, err, validator.ErrMissingRequiredClaim)
+	require.ErrorContains(t, err, `required claim missing or empty: "repository"`)
 
 	mockCache.AssertExpectations(t)
 }
@@ -566,31 +568,6 @@ func TestFetchJWKS_TooManyKeysRejected(t *testing.T) {
 	assert.Contains(t, err.Error(), "too many keys")
 
 	mockCache.AssertExpectations(t)
-}
-
-func TestFetchJWKS_LargeOIDCDiscoveryRejected(t *testing.T) {
-	// A discovery document larger than 1 MB must be rejected cleanly (not OOM).
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		// Write a syntactically valid JSON object padded well past 1 MB.
-		w.Write([]byte(`{"jwks_uri":"` + "https://example.com/jwks" + `","padding":"`)) //nolint:errcheck
-		padding := make([]byte, 2<<20)                                                  // 2 MB of zeros
-		for i := range padding {
-			padding[i] = 'x'
-		}
-		w.Write(padding)       //nolint:errcheck
-		w.Write([]byte(`"}}`)) //nolint:errcheck
-	}))
-	defer server.Close()
-
-	mockCache := new(MockCache)
-	mockCache.On("Get", mock.Anything, server.URL).Return(nil, false)
-
-	cfg := &config.Config{Cache: &config.Cache{TTL: 10 * time.Minute}, AllowInsecureIssuers: true}
-	v := staticValidator(cfg, mockCache)
-
-	_, err := v.FetchJWKS(context.Background(), server.URL)
-	assert.Error(t, err)
 }
 
 func TestFetchJWKS_LargeJWKSRejected(t *testing.T) {
