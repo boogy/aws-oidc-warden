@@ -1,11 +1,13 @@
 package config
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"path"
 	"regexp"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
 )
 
@@ -193,7 +196,23 @@ func (c *IdPConfig) validate(allowInsecure bool, inbound []IssuerConfig) error {
 	if err := c.validatePaths(); err != nil {
 		return err
 	}
+	c.warnEncodedPaths()
 	return c.validateKeys(allowInsecure)
+}
+
+// warnEncodedPaths flags IdP paths that clients request percent-encoded; only front ends that decode the path match them.
+func (c *IdPConfig) warnEncodedPaths() {
+	for _, e := range []struct{ key, p string }{
+		{"idp.paths.discovery", c.Paths.Discovery}, {"idp.paths.jwks", c.Paths.JWKS},
+	} {
+		if (&url.URL{Path: e.p}).EscapedPath() != e.p {
+			logevent.Warn(context.Background(), nil, logevent.ConfigWarning,
+				"IdP path needs percent-encoding, so a front end that does not decode paths never serves it; check that the URL is reachable",
+				slog.String("warning", "idp_path_needs_encoding"),
+				slog.String("key", e.key),
+				slog.String("path", e.p))
+		}
+	}
 }
 
 // checkInbound rejects inbound issuers that collide with the IdP issuer, break the # sub separator, or render the same {issuer}.
