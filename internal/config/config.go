@@ -904,6 +904,7 @@ func mergeOverlay(c, next *Config, data []byte, format string, keepBaseOnly bool
 			}
 			*k.field(next) = *k.field(c)
 		}
+		ignored = append(ignored, frozenCacheChanges(c.Cache, next.Cache)...)
 	}
 	reloadedMode := cmp.Or(next.JWTValidation.Mode, "self")
 	if frozenMode != "" {
@@ -959,6 +960,28 @@ var baseOnlyStrings = []struct {
 	{"s3_config_bucket_owner", func(c *Config) *string { return &c.S3ConfigBucketOwner }},
 	{"session_policy_bucket_owner", func(c *Config) *string { return &c.SessionPolicyBucketOwner }},
 	{"log_bucket_owner", func(c *Config) *string { return &c.LogBucketOwner }},
+}
+
+// frozenCacheChanges names the keys that differ between base and next but are fixed when the cache is built at startup.
+func frozenCacheChanges(base, next *Cache) []string {
+	base, next = cmp.Or(base, &Cache{}), cmp.Or(next, &Cache{})
+	var changed []string
+	for _, k := range []struct {
+		key    string
+		differ bool
+	}{
+		{"cache.type", cmp.Or(next.Type, "memory") != cmp.Or(base.Type, "memory")},
+		{"cache.dynamodb_table", next.DynamoDBTable != base.DynamoDBTable},
+		{"cache.s3_bucket", next.S3Bucket != base.S3Bucket},
+		{"cache.s3_prefix", next.S3Prefix != base.S3Prefix},
+		{"cache.s3_cleanup", next.S3Cleanup != base.S3Cleanup},
+		{"cache.s3_bucket_owner", next.S3BucketOwner != base.S3BucketOwner},
+	} {
+		if k.differ {
+			changed = append(changed, k.key)
+		}
+	}
+	return changed
 }
 
 // clearOnDeclare zeroes a declared slice before decoding; mapstructure would merge element i onto the old struct.

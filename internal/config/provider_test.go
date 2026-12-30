@@ -948,6 +948,40 @@ func TestProvider_OverlayBaseOnlyKeysWarn(t *testing.T) {
 	}
 }
 
+func TestProvider_OverlayFrozenCacheKeysWarn(t *testing.T) {
+	s3Cache := &Cache{Type: "s3", S3Bucket: "jwks", S3Prefix: "p/", S3BucketOwner: "111122223333", TTL: time.Hour}
+	tests := []struct {
+		name, overlay string
+		base          *Cache
+		want          []string
+	}{
+		{name: "nil base", overlay: "cache: {type: dynamodb, dynamodb_table: t}\n", want: []string{"cache.type", "cache.dynamodb_table"}},
+		{
+			name: "every s3 key", base: s3Cache,
+			overlay: "cache: {s3_bucket: other, s3_prefix: q/, s3_cleanup: true, s3_bucket_owner: \"999999999999\"}\n",
+			want:    []string{"cache.s3_bucket", "cache.s3_prefix", "cache.s3_cleanup", "cache.s3_bucket_owner"},
+		},
+		{name: "live keys are silent", base: s3Cache, overlay: "cache: {ttl: 5m, max_local_size: 7}\n"},
+		{name: "restated values are silent", base: s3Cache, overlay: "cache: {type: s3, s3_bucket: jwks, s3_prefix: p/}\n"},
+		{name: "memory restates an empty type", base: &Cache{}, overlay: "cache: {type: memory}\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			buf := captureUnknownKeyWarnings(t)
+			base := baseConfig(t)
+			base.Cache = tt.base
+			require.NoError(t, base.Validate())
+			overlay := func(context.Context) ([]byte, error) { return []byte(tt.overlay), nil }
+			require.NoError(t, NewProvider(base, time.Minute, "yaml", overlay).Refresh(context.Background()))
+			if tt.want == nil {
+				assert.NotContains(t, buf.String(), "overlay_base_only_keys_ignored")
+				return
+			}
+			assert.Contains(t, buf.String(), `keys="[`+strings.Join(tt.want, " ")+`]"`)
+		})
+	}
+}
+
 func TestProvider_ReloadKeepsFrozenJWTMode(t *testing.T) {
 	const signerA, signerB = "arn:aws:elasticloadbalancing:us-east-1:111122223333:loadbalancer/app/a/1", "arn:aws:elasticloadbalancing:us-east-1:111122223333:loadbalancer/app/b/2"
 	const twoIssuers = "issuers:\n  - issuer: https://token.actions.githubusercontent.com\n    provider: github\n    audiences: [sts.amazonaws.com]\n  - issuer: https://gitlab.com\n    provider: generic\n    audiences: [sts.amazonaws.com]\n    claim_mappings: {subject: sub}\n"
