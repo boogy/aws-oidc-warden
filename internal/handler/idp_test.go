@@ -29,7 +29,9 @@ import (
 	"github.com/boogy/aws-oidc-warden/internal/handler"
 	"github.com/boogy/aws-oidc-warden/internal/idp"
 	"github.com/boogy/aws-oidc-warden/internal/idp/idptest"
+	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/validator"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -428,6 +430,55 @@ func TestProcessMintExchangeDenyAuditsSourceIdentity(t *testing.T) {
 			} else {
 				assert.NotContains(t, rec, "sourceIdentity")
 			}
+		})
+	}
+}
+
+func TestProcessMintAuditsSourceIdentityClaims(t *testing.T) {
+	const iss = "https://gitlab.example.com"
+	long := strings.Repeat("x", 70) + "@example.com"
+	exchangeDenied := fmt.Errorf("%w: %w", gtvaws.ErrWebIdentityDenied, &smithy.GenericAPIError{Code: "AccessDenied"})
+
+	for _, tc := range []struct {
+		name, claim, value, wantKey, overflow string
+		logValues                             bool
+		stsErr, wantErr                       error
+	}{
+		{name: "truncated", claim: "email", value: long, wantKey: "email", logValues: true},
+		{name: "sanitized", claim: "email", value: "bob smith/ops@example.com", wantKey: "email", logValues: true},
+		{name: "aliased", claim: "repository", value: "org/repo x", wantKey: "repo", logValues: true},
+		{name: "exchange denied", claim: "email", value: long, wantKey: "email", logValues: true, stsErr: exchangeDenied, wantErr: handler.ErrIdPExchangeDenied},
+		{name: "overflow rejected", claim: "email", value: long, wantKey: "email", overflow: config.IdPOverflowReject, logValues: true, wantErr: handler.ErrIdPSourceIdentityInvalid},
+		{name: "claim logging off", claim: "email", value: long},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := idpConfig(t, true, "", func(c *config.Config) {
+				c.Issuers = []config.IssuerConfig{{
+					Issuer: iss, Provider: "generic", Audiences: []string{"sts.amazonaws.com"},
+					ClaimMappings: map[string]string{"subject": "project_path"},
+				}}
+				c.RoleMappings[0].Issuer = iss
+				c.IdP.SourceIdentity = "{issuer}:{claim:" + tc.claim + "}"
+				c.IdP.SourceIdentityOverflow = tc.overflow
+				c.LogClaimValues = tc.logValues
+			})
+			cons := mockWI(t)
+			cons.wiErr = tc.stsErr
+			ext := &fixedExtractor{claims: &types.Claims{
+				Issuer: iss, Subject: "org/repo", Sub: "u-1", Audience: jwt.ClaimStrings{"sts.amazonaws.com"},
+				Raw: map[string]any{"project_path": "org/repo", tc.claim: tc.value, "secret_note": "unreferenced", "sub": "u-1"},
+			}}
+			proc, sink, _ := idpProcessorFor(t, cfg, cons, ext)
+			var buf bytes.Buffer
+			_, err := mint(t, proc, handler.RequestData{}, &buf)
+			require.ErrorIs(t, err, tc.wantErr)
+
+			if !tc.logValues {
+				require.NotContains(t, sink.at(t, 0), "claims")
+				require.NotContains(t, sink.dump(t)+buf.String(), tc.value)
+				return
+			}
+			require.Equal(t, map[string]any{"project_path": "org/repo", tc.wantKey: tc.value}, sink.at(t, 0)["claims"])
 		})
 	}
 }

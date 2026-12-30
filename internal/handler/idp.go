@@ -87,6 +87,9 @@ func (r *RequestProcessor) issueIdP(ctx context.Context, o *authzOutcome, role s
 	var truncated bool
 	var err error
 	if r.sourceIdentity != nil {
+		if cfg.LogClaimValues && len(r.sourceIdentity.claims) > 0 {
+			rec.Claims = auditClaims(cfg, claims.Issuer, claims.Raw, r.sourceIdentity.claims...)
+		}
 		sourceIdentity, truncated, err = r.sourceIdentity.render(requestID, claims.Issuer, claims.Subject, claims.Raw)
 		if err != nil {
 			return nil, r.refuse(ctx, o, "idp_mint", err.Error(), "Source identity could not be derived", err)

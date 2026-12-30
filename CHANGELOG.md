@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- With `log_claim_values` on, audit records of IdP requests now include the claims `idp.source_identity` uses, so a shortened or hashed source identity can be traced to its original value.
+
 ## [5.3.0] - 2026-12-30
 
 Misspelled `AOW_*` variables and rewritten YAML values now warn, audit records name the role tags behind a decision, and token and key-load edge cases are closed.
