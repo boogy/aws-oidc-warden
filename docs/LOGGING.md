@@ -312,15 +312,18 @@ Two modes, and the switch between them is **not** `audit_required` alone:
 
 **Pre-auth denies are always batched.** A deny at the `extract` stage (token validation failed — before the caller is authenticated) goes to the batch buffer even when `audit_required` is enforced, so a flood of junk tokens cannot throttle the shared S3 prefix and make legitimate allows fail closed. Such denies still reach CloudWatch via `authz.decision`. Post-authentication denies are synchronous up to a per-instance budget (burst 20, then 10/s) and batched beyond it, for the same reason; every allow stays synchronous. A deny whose synchronous write fails is batched too, so it is retried; if S3 had stored it despite the error, it appears twice with the same `requestId`.
 
+The buffer holds at most 5000 records per instance. While S3 is failing, the oldest are dropped past that and counted in `audit.batch.dropped`.
+
 Treat container-shutdown flushing as a best-effort backstop only.
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
 > **`audit_required` defaults to `true`, but is a no-op until `log_to_s3` + `log_bucket` are configured.** A warning is logged at boot, decisions still reach CloudWatch, and the S3 path falls back to the batched behaviour above. This is what lets local/dev and no-bucket deployments start with zero dependencies.
 
-Enforcement is **re-derived from the active config snapshot on every call** via `AuditEnforced()`, never resolved once at boot and never written back over the declared intent. Two consequences:
+Enforcement is **re-derived from the active config snapshot on every call** via `AuditEnforced()`, never resolved once at boot and never written back over the declared intent. Consequences:
 
 - Supplying `log_to_s3` + `log_bucket` through a **hot reload engages the fail-closed guarantee immediately** — no restart, and no need to restate `audit_required`.
+- A reload can also **disengage** it, by changing `audit_required`, `log_to_s3` or `log_bucket`. To prevent that, set `AOW_AUDIT_REQUIRED`, `AOW_LOG_TO_S3` and `AOW_LOG_BUCKET`; environment variables outrank the overlay.
 - To opt out of fail-closed behaviour even with S3 logging configured, set `audit_required: false` explicitly.
 
 ## Production hardening recommendation
