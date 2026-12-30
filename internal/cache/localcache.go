@@ -9,6 +9,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	gtvaws "github.com/boogy/aws-oidc-warden/internal/aws"
 	"github.com/boogy/aws-oidc-warden/internal/logevent"
 	"github.com/boogy/aws-oidc-warden/internal/types"
 	"github.com/boogy/aws-oidc-warden/internal/utils"
@@ -158,7 +159,8 @@ func (c *localCache) evictLRU(ctx context.Context) {
 
 // loadAWSConfig loads the default AWS config; backend labels errors.
 func loadAWSConfig(ctx context.Context, backend string, opts ...func(*config.LoadOptions) error) (aws.Config, error) {
-	cfg, err := config.LoadDefaultConfig(ctx, append(opts, config.WithRetryMaxAttempts(Defaults.MaxRetries))...)
+	cfg, err := config.LoadDefaultConfig(ctx, append(opts,
+		config.WithRetryMaxAttempts(Defaults.MaxRetries), config.WithLogger(gtvaws.SDKLogger{}))...)
 	if err != nil {
 		logevent.Error(ctx, nil, logevent.AppInitFailure, "failed to load AWS config",
 			slog.String("component", "aws_config"), backendAttr(backend), slog.String("error", err.Error()))

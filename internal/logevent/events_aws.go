@@ -10,6 +10,9 @@ var AWSS3GetFailure = newEvent("aws.s3.get.failure")
 // (Warn).
 var AWSS3ObjectOversize = newEvent("aws.s3.object.oversize")
 
+// AWSSDKMessage carries a message the AWS SDK logs itself (Debug or Warn).
+var AWSSDKMessage = newEvent("aws.sdk.message")
+
 // AWSIAMGetRoleSuccess is emitted when an IAM GetRole call succeeds (Debug).
 var AWSIAMGetRoleSuccess = newEvent("aws.iam.get_role.success")
 
