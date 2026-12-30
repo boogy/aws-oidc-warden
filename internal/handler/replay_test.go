@@ -204,7 +204,7 @@ func TestReplayProtectionIdP(t *testing.T) {
 	for _, only := range []bool{false, true} {
 		t.Run(map[bool]string{false: "idp_token", true: "idp.only"}[only], func(t *testing.T) {
 			cfg := idpConfig(t, true, "", func(c *config.Config) {
-				c.JTIReplayProtection = true
+				c.JTIReplayProtection, c.LogClaimValues = true, true
 				c.Cache = &config.Cache{Type: "dynamodb", DynamoDBTable: "jwks"}
 				c.IdP.Only = only
 			})
@@ -221,7 +221,10 @@ func TestReplayProtectionIdP(t *testing.T) {
 			assert.Equal(t, 1, cons.wiCalls)
 			assert.Zero(t, cons.assumeCalls)
 			assert.Equal(t, 2, g.calls)
-			assert.Equal(t, "replay", sink.last(t)["stage"])
+			rec := sink.last(t)
+			assert.Equal(t, "replay", rec["stage"])
+			assert.NotEmpty(t, rec["tokenId"])
+			assert.NotEmpty(t, rec["sourceIdentity"])
 		})
 	}
 }

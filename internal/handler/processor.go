@@ -107,10 +107,11 @@ func (r *RequestProcessor) authorizeRequest(ctx context.Context, requestData *Re
 	jwtMode := inputMode(input)
 
 	rec := &auditRecord{
-		RequestID:     requestID,
-		Frontend:      r.frontend,
-		JWTMode:       jwtMode,
-		RequestedRole: requestData.Role,
+		RequestID:                requestID,
+		Frontend:                 r.frontend,
+		JWTMode:                  jwtMode,
+		RequestedRole:            requestData.Role,
+		RequestedDurationSeconds: int(requestData.DurationSeconds),
 	}
 	rec.SourceIP, _ = ctx.Value(SourceIPContextKey).(string)
 	rec.SourceIPFrom, _ = ctx.Value(SourceIPSourceContextKey).(string)
@@ -283,7 +284,6 @@ func (r *RequestProcessor) ProcessRequest(ctx context.Context, requestData *Requ
 	if err != nil {
 		return nil, err
 	}
-	o.rec.RequestedDurationSeconds = int(requestData.DurationSeconds)
 	if err := checkDuration(requestData.DurationSeconds); err != nil {
 		return nil, r.refuse(ctx, o, "duration", "invalid or excessive duration", "Duration refused", err)
 	}

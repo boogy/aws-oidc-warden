@@ -146,13 +146,13 @@ func (r *RequestProcessor) issueIdP(ctx context.Context, o *authzOutcome, role s
 		slog.String("roleArn", role),
 		slog.String("kid", tok.KeyID),
 		slog.Time("expiresAt", tok.ExpiresAt))
+	rec.TokenID = tok.ID
+	rec.SourceIdentity, rec.SourceIdentityTruncated = sourceIdentity, truncated
 
 	if err := r.consumeJTI(ctx, o); err != nil {
 		return nil, err
 	}
 	creds, err := r.consumer.AssumeRoleWithWebIdentity(ctx, role, sessionName, tok.Value, sessionPolicy, duration)
-	rec.TokenID = tok.ID
-	rec.SourceIdentity, rec.SourceIdentityTruncated = sourceIdentity, truncated
 	if errors.Is(err, aws.ErrAccountNotAllowed) {
 		return nil, r.refuse(ctx, o, "account_check", reasonAccountNotAllowed, "Target account not allowed", ErrAccountNotAllowed)
 	}
