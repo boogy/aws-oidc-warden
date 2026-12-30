@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The retry pause after a failed JWKS, ALB key or IdP key load now ends on either clock, so a suspended host cannot extend it.
 - A token whose `nbf` is too large to be a date is now rejected as not yet valid; the value overflowed and was read as a past date.
 - In `apigw` mode a subject or required claim that arrives as the text `<nil>`, how a null may be forwarded, is now rejected as missing.
+- Messages from the AWS SDK are now JSON log events (`aws.sdk.message`) instead of plain text on stderr.
 
 ### Dependencies
 

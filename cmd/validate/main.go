@@ -332,14 +332,14 @@ func readCapped(path string, limit int) ([]byte, error) {
 	return utils.ReadAllCapped(f, int64(limit), path)
 }
 
-// warnCounter passes records through and counts those at Warn or above, except the delegated-mode notice every apigw/alb config logs.
+// warnCounter counts records at Warn or above, except the notice every apigw/alb config logs and the AWS SDK's own messages.
 type warnCounter struct {
 	slog.Handler
 	n *atomic.Int64
 }
 
 func (w warnCounter) Handle(ctx context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelWarn && !isEvent(r, logevent.ConfigJWTValidationDelegated) {
+	if r.Level >= slog.LevelWarn && !isEvent(r, logevent.ConfigJWTValidationDelegated) && !isEvent(r, logevent.AWSSDKMessage) {
 		w.n.Add(1)
 	}
 	return w.Handler.Handle(ctx, r)

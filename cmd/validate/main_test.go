@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/smithy-go/logging"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -545,6 +546,19 @@ func TestCountWarnings(t *testing.T) {
 			assert.Equal(t, tt.warns, n.Load() > 0)
 		})
 	}
+}
+
+func TestCountWarnings_SkipsAWSSDKMessages(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	var out bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	n := countWarnings()
+
+	aws.SDKLogger{}.Logf(logging.Warn, "Skipped validation of multipart checksum.")
+
+	assert.Contains(t, out.String(), "level=WARN")
+	assert.Zero(t, n.Load())
 }
 
 type noFetch struct{ aws.AwsConsumerInterface }

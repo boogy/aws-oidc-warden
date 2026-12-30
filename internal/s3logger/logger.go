@@ -159,6 +159,7 @@ func (l *S3Logger) loadS3Client(ctx context.Context) (s3ClientInterface, error) 
 	awsConfig, err := config.LoadDefaultConfig(ctx,
 		config.WithRetryMaxAttempts(l.s3Config.MaxRetries),
 		config.WithHTTPClient(gtvaws.NewHTTPClient()),
+		config.WithLogger(gtvaws.SDKLogger{}),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load AWS config for S3 logger: %w", err)
