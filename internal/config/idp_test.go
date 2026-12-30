@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -217,6 +218,38 @@ func TestIdPValidateRejectsHashInInboundIssuer(t *testing.T) {
 	c.applyDefaults()
 	err := c.validate(false, []IssuerConfig{{Issuer: "https://evil.example.com/a#b"}})
 	require.ErrorContains(t, err, "#")
+}
+
+func TestIdPPathNeedingEncodingWarns(t *testing.T) {
+	const jwksURI = "https://keys.example.com/jwks.json"
+	tests := []struct {
+		name, issuer, jwks, jwksURI string
+		want                        []string
+	}{
+		{name: "default paths"},
+		{name: "url-safe punctuation", jwks: "/a-b_c.d~e/k:1@x"},
+		{name: "space", jwks: "/my keys", want: []string{"idp.paths.jwks"}},
+		{name: "non-ascii", jwks: "/k\u00e9ys", want: []string{"idp.paths.jwks"}},
+		{name: "query mark", jwks: "/keys?v=1", jwksURI: jwksURI, want: []string{"idp.paths.jwks"}},
+		{name: "literal escape", jwks: "/my%20keys", jwksURI: jwksURI, want: []string{"idp.paths.jwks"}},
+		{name: "issuer path", issuer: "https://idp.example.com/a b", want: []string{"idp.paths.discovery", "idp.paths.jwks"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := validIdP()
+			c.Issuer = cmp.Or(tt.issuer, c.Issuer)
+			c.Paths = IdPPaths{JWKS: tt.jwks}
+			c.JWKSURI = tt.jwksURI
+			c.applyDefaults()
+			var err error
+			out := captureWarnings(t, func() { err = c.validate(false, nil) })
+			require.NoError(t, err)
+			require.Equal(t, len(tt.want), strings.Count(out, "idp_path_needs_encoding"), out)
+			for _, key := range tt.want {
+				require.Contains(t, out, key)
+			}
+		})
+	}
 }
 
 func TestIdPDefaults(t *testing.T) {

@@ -85,6 +85,7 @@ STS fetches `idp.issuer` + `/.well-known/openid-configuration` (here `https://id
 - Throttle the discovery/JWKS routes separately from `/verify`.
 - The routes must carry **no authorizer** (required in `apigw` delegated mode; STS cannot present a token).
 - `idp.paths.*` must match the path the caller requests. An HTTP API v2 with a named stage includes it (`/prod/.well-known/jwks.json`) and returns 404 unless configured that way. A REST API (v1) routes on `requestContext.path`, which keeps the stage on the `execute-api` domain and the base-path mapping on a custom domain.
+- Use only URL-safe characters in `idp.paths.*` and the `idp.issuer` path. A path that needs percent-encoding (a space, a non-ASCII letter, `?`, `%`) logs an `idp_path_needs_encoding` warning, because a front end that does not decode the request path never matches it.
 - Only the two `idp.paths.*` are exposed. Any other near miss of them (other case, trailing slash, one extra leading segment) returns 404 `idp_path_not_found`. A method other than `GET`/`HEAD` returns 405 `method_not_allowed` with an `Allow` header.
 - Every other path is a credential request. `Validate()` rejects `idp.paths.*` that shadow `/verify` (any case, at any depth such as `/prod/verify`), but it cannot see your front-end routes: if you serve credentials elsewhere, keep `idp.paths.*` off that path yourself.
 

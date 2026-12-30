@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Audit records of refused requests now always include `requestedDurationSeconds` when the caller sent a duration.
 - Replay denials on IdP requests now record `tokenId` and `sourceIdentity`.
 - An overlay that changes `cache.type`, `cache.dynamodb_table` or a `cache.s3_*` key now logs a `config.warning` (`overlay_base_only_keys_ignored`) instead of being ignored silently.
+- An `idp.paths.*` or `idp.issuer` path that needs percent-encoding now logs a `config.warning` (`idp_path_needs_encoding`), since some front ends may never serve it.
 
 ## [5.3.0] - 2026-12-30
 
