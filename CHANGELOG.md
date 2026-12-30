@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A set `AOW_*` variable that names no setting read from the environment now logs a `config.warning` (`unknown_env`), so a misspelled restriction is no longer ignored silently and fails `validate -strict`.
 - An unquoted YAML number or boolean in a condition or subject that is read as different text (`007123` as `3667`, `True` as `true`) now logs a `config.warning` (`pattern_value_rewritten`), so a `none_of` entry cannot silently miss.
+- An AWS `InvalidToken` error on a role tag or session policy read is now final (`403` or `500`) instead of a retryable `503`, since a retry cannot clear it.
 
 ### Fixed
 
