@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/pem"
 	"io"
 	"net"
@@ -128,6 +129,7 @@ func TestNewAwsServiceWrapper_BoundsConnections(t *testing.T) {
 	assert.Equal(t, awsConnectTimeout, hc.GetDialer().Timeout)
 	assert.Equal(t, awsConnectTimeout, hc.GetTransport().TLSHandshakeTimeout)
 	assert.Equal(t, awsResponseHeaderTimeout, hc.GetTransport().ResponseHeaderTimeout)
+	assert.GreaterOrEqual(t, hc.GetTransport().TLSClientConfig.MinVersion, uint16(tls.VersionTLS12))
 }
 
 func TestKMS_HeaderTimeoutFollowsSignTimeout(t *testing.T) {

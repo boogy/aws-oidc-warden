@@ -868,7 +868,7 @@ func TestSecureHTTPClient_VerifiesCertificates(t *testing.T) {
 	require.ErrorAs(t, err, &certErr)
 }
 
-func TestOutboundClientsRefuseLoopbackByDefault(t *testing.T) {
+func TestOutboundClients_RefuseLoopbackAndTimeOutByDefault(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
 	provider := config.NewStaticProvider(&config.Config{})
@@ -887,6 +887,7 @@ func TestOutboundClientsRefuseLoopbackByDefault(t *testing.T) {
 				_ = resp.Body.Close()
 			}
 			require.ErrorContains(t, err, "blocked")
+			assert.Equal(t, 5*time.Second, tt.client.Timeout)
 		})
 	}
 }
